@@ -2392,6 +2392,63 @@ def canon(d: dict) -> str:
     return json.dumps(d, sort_keys=True, default=str)
 
 
+# ---------- pick up where you left off ----------
+# Each person's last page, program, matching event and language, kept in the database under their Google
+# email (or the name typed at the gate), so opening the app later lands back where they were.
+
+def _place_id() -> str:
+    who = (_user_field("email") if auth_on() else "") or (ss().get("user_name") or "")
+    who = who.strip().lower()
+    return "user:" + hashlib.sha1(who.encode("utf-8")).hexdigest()[:16] if who else ""
+
+
+def place_restore(nav) -> None:
+    """Once per visit, right after sign-in: go back to the last place. A link that names a place wins."""
+    if ss().get("_place_done"):
+        return
+    ss()._place_done = True
+    S, pid = store(), _place_id()
+    here = getattr(nav, "url_path", "") or "programs"
+    if not S or not pid or st.query_params.get("program") or here != "programs":
+        return
+    try:
+        row = S.doc_get("settings", pid)
+        place = json.loads(row["data"]) if row else {}
+    except Exception:  # noqa: BLE001
+        return
+    ss()._place_saved = canon(place)
+    if place.get("lang") in LANGS and not st.query_params.get("lang"):
+        ss().lang = place["lang"]
+    if place.get("event"):
+        ss().ev_want = place["event"]
+    if place.get("program"):
+        ss().pg_open, ss().pg_closed = place["program"], False
+        st.query_params["program"] = place["program"]
+    page = place.get("page")
+    if page in ("companies", "matching") and page in PAGES:
+        st.switch_page(PAGES[page])
+
+
+def place_save(nav) -> None:
+    """Remember where this person is now. Writes only when the place changed."""
+    S, pid = store(), _place_id()
+    if not S or not pid:
+        return
+    here = getattr(nav, "url_path", "") or "programs"
+    place = {"page": here, "program": ss().get("pg_open") or "", "event": ss().get("event_id") or "",
+             "lang": lang()}
+    c = canon(place)
+    if c == ss().get("_place_saved"):
+        return
+    try:
+        v = S.doc_version("settings", pid)
+        if S.doc_put("settings", pid, c, v, me(), name="last place") is not None:
+            ss()._place_saved = c
+    except Exception:  # noqa: BLE001
+        pass   # remembering the place is a convenience; never stop the app for it
+
+
+
 def items_map() -> dict:
     m = {(k, "status"): v for k, v in ss().statuses.items() if v in STATUSES}
     m.update({(k, "note"): v for k, v in ss().get("pol_notes", {}).items() if v})
@@ -5118,6 +5175,7 @@ def main():
         gate()
         footer()
         return
+    place_restore(nav)
     install_view_only()
     ss()["_viewer"] = not can_edit()
     init_dir()
@@ -5129,6 +5187,7 @@ def main():
     db_banner()
     top_bar(True)
     nav.run()
+    place_save(nav)
     if ss().pop("pf_dirty", False):
         dir_autosave()
     footer()
@@ -5231,8 +5290,10 @@ def matching_page():
                 st.toast(msg)
         if not ss().get("event_id"):
             evs = S.list_events()
+            want = ss().pop("ev_want", None)
             if evs:
-                open_event(evs[0]["id"])
+                ids = [e["id"] for e in evs]
+                open_event(want if want in ids else ids[0])
             else:
                 set_frames(*sample_frames())
                 ss().result, ss().statuses, ss().pol_notes = None, {}, {}

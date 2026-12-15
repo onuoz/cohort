@@ -288,7 +288,7 @@ that happens. Any Postgres works, for example Neon.
 1. Open **https://console.cloud.google.com**, create a project, then **APIs & Services → OAuth consent screen**.
    If your company uses Google Workspace, choose **Internal** so only company accounts can sign in.
 2. **Credentials → Create credentials → OAuth client ID → Web application**.
-   Add the authorised redirect URI `https://bizmatching.streamlit.app/oauth2callback`
+   Add the authorised redirect URI `https://cohort.streamlit.app/oauth2callback`
    (and `http://localhost:8501/oauth2callback` for local testing).
 3. Copy the client ID and client secret.
 
@@ -301,7 +301,7 @@ Open the app on **https://share.streamlit.io**, then **⋮ → Settings → Secr
 url = "postgresql://postgres.abcdefgh:YOUR_PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
 
 [auth]
-redirect_uri = "https://bizmatching.streamlit.app/oauth2callback"
+redirect_uri = "https://cohort.streamlit.app/oauth2callback"
 cookie_secret = "any long random text, e.g. from: python -c 'import secrets; print(secrets.token_hex(32))'"
 client_id = "1234-abc.apps.googleusercontent.com"
 client_secret = "GOCSPX-..."
@@ -310,9 +310,14 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 [access]
 allowed_domains = ["yourcompany.com"]     # anyone with an email at these domains may sign in
 allowed_emails = ["partner@gmail.com"]    # plus these individual addresses
+editors = ["you@yourcompany.com"]          # these accounts edit without typing the edit passcode
 ```
 
 Save, and the app restarts with the team workspace. Leave out `[access]` to let any Google account in.
+
+Google sign-in is remembered for 30 days in that browser, and the app remembers each person's last page,
+program, matching event and language, so opening it again lands back where they left off. A link that points
+somewhere else (for example `/matching` or `?program=...`) still wins.
 
 **Quicker start without Google**: leave out `[auth]` and set a shared passcode instead. Each person types the
 passcode and their name. This is fine for trying it out, but Google login is safer for real participant data.
