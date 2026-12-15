@@ -109,8 +109,8 @@ STR = {
     "c_company": ("Company", "회사"), "c_kr": ("Korean name", "국문명"), "c_tags": ("Tags", "분야"),
     "c_intake": ("Intake", "Intake"), "c_meet": ("Meetings", "미팅"), "c_done": ("Done", "완료"),
     "c_out": ("Outcomes", "성과"), "c_stage": ("Stage", "투자 단계"),
-    "booklet_dl": ("Company booklet (한글)", "참가기업 소개 자료 (한글)"),
-    "booklet_help": ("These startups in one 한글 file: a summary table, then a profile of each, from Companies.",
+    "booklet_dl": ("Company booklet (Hangul)", "참가기업 소개 자료 (한글)"),
+    "booklet_help": ("These startups in one Hangul file: a summary table, then a profile of each, from Companies.",
                      "이 프로그램 참가사를 한글 파일 하나로 받아요. 회사 정보의 내용으로 현황표와 기업별 소개를 만들어요."),
     "by_stage": ("By funding stage", "투자 단계별"),
     "ik_none": ("Add startups to the program first (Startups tab).", "먼저 참가사 탭에서 스타트업을 넣어주세요."),
@@ -155,7 +155,7 @@ STR = {
     "rp_quote_hint": ("The budget section uses the items in Quote.", "예산 섹션은 견적서의 항목으로 채워져요."),
     "gv_front": ("Cover and letter of submission", "표지·제출문"),
     "gv_front_cap": ("The cover, the letter (제출문) and a table of contents go before the report, as government "
-                     "offices ask. 한글 fills the contents' page numbers when the file opens.",
+                     "offices ask. Hangul fills the contents' page numbers when the file opens.",
                      "정부 제출 양식대로 보고서 앞에 표지, 제출문, 목차가 들어가요. 목차 쪽 번호는 한글에서 열 때 채워져요."),
     "gv_title": ("Program name on the cover", "표지 사업명"), "gv_to": ("Submitted to", "제출처 (귀하)"),
     "gv_to_ph": ("e.g. 대전정보문화산업진흥원장", "예: 대전정보문화산업진흥원장"),
@@ -182,7 +182,7 @@ STR = {
     "gm_none": ("Nothing usable was found. Check the file, or paste the text.", "쓸 만한 내용을 못 찾았어요. 파일을 확인하거나 내용을 붙여넣어 주세요."),
     "gm_scanned": ("This PDF is a picture of the letter, so there is no text to read. Paste the text instead.",
                    "이 PDF는 공문을 사진처럼 찍은 파일이라 글자를 읽을 수 없어요. 내용을 복사해서 붙여넣어 주세요."),
-    "gm_type": ("This file type cannot be read. Use PDF, 한글 (.hwp, .hwpx), Word (.docx) or text.",
+    "gm_type": ("This file type cannot be read. Use PDF, Hangul (.hwp, .hwpx), Word (.docx) or text.",
                 "이 형식은 읽을 수 없어요. PDF, 한글(.hwp, .hwpx), 워드(.docx), 텍스트 파일을 올려 주세요."),
     "gm_fail": ("Could not read the file: {e}", "파일을 읽지 못했어요: {e}"),
     "gm_apply": ("Fill the quote", "견적서에 채우기"), "gm_apply_prog": ("Also fill the program details", "프로그램 정보에도 넣기"),
@@ -204,7 +204,7 @@ STR = {
     "qt_notes_ph": ("One per line", "한 줄에 하나씩"), "qt_items": ("Items", "견적 항목"),
     "qt_spec": ("Spec", "규격"), "qt_budget_ref": ("Budget in the 공문", "공문 예산"),
     "qt_left": ("Left in the budget", "예산 대비 남은 금액"), "qt_over": ("Over the budget", "예산 초과"),
-    "qt_dl": ("Download the quote (한글)", "견적서 받기 (한글)"),
+    "qt_dl": ("Download the quote (Hangul)", "견적서 받기 (한글)"),
     "qt_words": ("In words", "한글 금액"),
     "qt_split": ("Spread the rest of the budget over empty prices", "남은 예산을 빈 단가에 나눠 넣기"),
     "qt_split_help": ("A starting point: the budget left after the priced items, shared evenly (VAT taken out when it "
@@ -229,10 +229,10 @@ STR = {
     "rp_help": ("Each section starts filled from the program data. Edit on the left, see how it reads on the right "
                 "('- ' bullets, two spaces for sub bullets, | tables |).", "섹션마다 프로그램 데이터로 먼저 채워져요. "
                 "왼쪽에서 고치면 오른쪽에 어떻게 보이는지 바로 나와요 ('- ' 글머리표, 두 칸 들여쓰면 하위 항목, | 표 |)."),
-    "rp_download": ("한글 file (.hwpx)", "한글 파일 받기"),
-    "rp_hwp_note": ("Opens in 한글 2014 or later. HWPX is now the standard for Korean public offices, so it can be "
+    "rp_download": ("Hangul file (.hwpx)", "한글 파일 받기"),
+    "rp_hwp_note": ("Opens in Hangul 2014 or later. HWPX is now the standard for Korean public offices, so it can be "
                     "submitted as it is.", "한글 2014 이상에서 열려요. 공공기관은 이제 HWPX가 표준 형식이라 그대로 제출하면 돼요."),
-    "rp_preview": ("Page preview (approximate: 한글 draws the □ and - bullets, this preview does not)",
+    "rp_preview": ("Page preview (approximate: Hangul draws the □ and - bullets, this preview does not)",
                    "쪽 미리보기 (대략적인 모습이에요. □, - 글머리표는 한글에서 열면 보여요)"),
     "rp_issues": ("The file check found problems: {e}", "파일 점검에서 문제가 나왔어요: {e}"),
     "rp_ai_done": ("AI drafts are in. Check numbers and names before sending.", "AI 초안을 넣었어요. 보내기 전에 숫자와 이름을 꼭 확인해 주세요."),
@@ -328,6 +328,49 @@ KPIS = [  # (name en, name ko, target, unit en, unit ko, source)
     ("Investments closed", "투자 유치", 2, "", "건", "outcome:inv_closed"),
     ("Startup satisfaction", "참가기업 만족도", 4.5, "/ 5", "점", ""),
 ]
+
+
+def _say_pairs():
+    for sec, q in QUESTIONS:
+        yield sec
+        yield q
+    for k in KPIS:
+        yield (k[0], k[1])
+    for tpl in TEMPLATES.values():
+        yield tpl[0]
+        for names, *_rest in tpl[1]:
+            yield names
+
+
+_SAY: dict = {}
+for _en, _ko in _say_pairs():
+    _SAY.setdefault(("en", _ko), _en)
+    _SAY.setdefault(("ko", _en), _ko)
+
+
+def say(text):
+    """A name or question the app filled in itself (from a template), in the language on screen. Anything a
+    person typed or changed is shown as it is."""
+    if not isinstance(text, str) or not text.strip():
+        return text
+    return _SAY.get((lang(), text.strip()), text)
+
+
+def say_kpi(k: dict) -> tuple[str, str]:
+    """A KPI's name and unit in the language on screen, when they are still the template's."""
+    name, unit = k.get("name") or "", k.get("unit") or ""
+    for row in KPIS:
+        if name.strip() in (row[0], row[1]):
+            if unit in (row[3], row[4]):
+                unit = row[3] if lang() == "en" else row[4]
+            return (row[0] if lang() == "en" else row[1]), unit
+    return name, unit
+
+
+def with_unit(v, unit: str) -> str:
+    if not unit or unit.startswith("/"):
+        return v
+    return f"{v} {unit}" if unit[0].isascii() and unit[0].isalnum() else f"{v}{unit}"
 
 
 def new_id(prefix: str = "") -> str:
@@ -1029,12 +1072,10 @@ def kpi_values(d: dict, match: dict, intakes: dict) -> list[dict]:
             rate = float(actual) / float(k["target"]) if k.get("target") not in (None, "", 0) and actual not in (None, "") else None
         except (TypeError, ValueError, ZeroDivisionError):
             rate = None
-        unit = k.get("unit") or ""
-        rows.append({**k, "actual": actual, "rate": rate,
-                     "target_s": f"{fmt_num(k.get('target'))}{unit if unit and not unit.startswith('/') else ''}"
-                     if k.get("target") not in (None, "") else "-",
-                     "actual_s": f"{fmt_num(actual)}{unit if unit and not unit.startswith('/') else ''}"
-                     if actual not in (None, "") else "-",
+        name, unit = say_kpi(k)
+        rows.append({**k, "name": name, "unit": unit, "actual": actual, "rate": rate,
+                     "target_s": with_unit(fmt_num(k.get("target")), unit) if k.get("target") not in (None, "") else "-",
+                     "actual_s": with_unit(fmt_num(actual), unit) if actual not in (None, "") else "-",
                      "rate_s": f"{rate * 100:.1f}%" if rate is not None else "-"})
     return rows
 
@@ -1311,7 +1352,7 @@ def hub():
     def due_row(dd, p, s_, late: bool):
         a, b, c = st.columns([0.7, 6, 1.4], vertical_alignment="center")
         a.markdown(f":{'red' if late else 'orange' if (dd - t).days <= 3 else 'blue'}-badge[{dday(dd)}]")
-        b.markdown(f"**{s_.get('name')}** · {p['data'].get('name')}"
+        b.markdown(f"**{say(s_.get('name'))}** · {p['data'].get('name')}"
                    + (f" · {s_['owner']}" if s_.get("owner") else ""))
         with c.container(horizontal=True, horizontal_alignment="right", gap="small"):
             if late:
@@ -1345,9 +1386,9 @@ def hub():
                         text=T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "")
             lines = []
             if sm["now"]:
-                lines.append(T("stage_now", s=sm["now"]["name"]))
+                lines.append(T("stage_now", s=say(sm["now"]["name"])))
             if sm["next"]:
-                lines.append(T("next_due", s=sm["next"]["name"], d=dday(pdate(sm["next"]["due"]))))
+                lines.append(T("next_due", s=say(sm["next"]["name"]), d=dday(pdate(sm["next"]["due"]))))
             elif sm["n"] and sm["done"] == sm["n"]:
                 lines.append(T("all_done"))
             if sm["late"]:
@@ -1560,7 +1601,7 @@ def tab_startups(pid: str, d: dict):
     for s_ in srows:
         m = match["startups"].get(s_["key"], {})
         table.append({T("c_company"): s_["name"], T("c_kr"): s_["kr"],
-                      T("c_stage"): company.stage_label(s_["stage"], lang()), T("c_tags"): company.tags_of(s_["tags"]),
+                      T("c_stage"): company.stage_label(s_["stage"], lang()), T("c_tags"): [t for t in docgen.tags_text(s_["tags"], lang()).split(", ") if t],
                       T("c_intake"): "✅" if intakes.get(s_["key"], {}).get("status") == "done" else "·",
                       T("c_meet"): m.get("total", 0), T("c_done"): m.get("done", 0),
                       T("c_out"): sum(1 for o in outs if norm(o.get("startup")) == s_["key"])})
@@ -1579,6 +1620,10 @@ def tab_startups(pid: str, d: dict):
 
 
 # ---------------------------------------------------------------- intake interviews
+def said_questions(d: dict) -> list[dict]:
+    return [{**q, "section": say(q.get("section")), "text": say(q.get("text"))} for q in d.get("questions") or []]
+
+
 def intake_default(d: dict, pick: str, date_: str | None = None) -> dict:
     return {"startup": pick, "date": today().isoformat() if date_ is None else date_, "interviewer": who(),
             "attendees": "", "status": "todo", "answers": {q["id"]: "" for q in d.get("questions") or []},
@@ -1665,8 +1710,8 @@ def tab_intake(pid: str, d: dict, g: int):
     for q in d.get("questions") or []:
         if q.get("section") and q["section"] != section:
             section = q["section"]
-            st.markdown(f"**{section}**")
-        text_box("ik_w", st, q["text"], q["id"], area=True, height=80)
+            st.markdown(f"**{say(section)}**")
+        text_box("ik_w", st, say(q["text"]), q["id"], area=True, height=80)
     text_box("ik_w", st, T("ik_notes"), "notes", area=True, height=80)
 
     bar = st.container(horizontal=True, vertical_alignment="center")
@@ -1683,12 +1728,12 @@ def tab_intake(pid: str, d: dict, g: int):
                 st.rerun()
             except Exception as e:  # noqa: BLE001
                 st.error(T("ai_fail", e=e))
-    md_one = docgen.intake_markdown(srow, r, d.get("questions") or [], lang())
+    md_one = docgen.intake_markdown(srow, r, said_questions(d), lang())
     c2.download_button(T("ik_doc"), deferred_hwpx(md_one), fname(f"Intake_{pick}"), key=f"ik_{rg}_dl",
                        mime=HWPX_MIME, icon=":material/download:", on_click="ignore")
     allr = intake_map(pid)
     md_all = f"# {docgen.esc(d.get('name'))} Intake Interview\n\n" + "\n".join(
-        docgen.intake_markdown(s_, allr.get(s_["key"], {}), d.get("questions") or [], lang(), heading=2) for s_ in srows)
+        docgen.intake_markdown(s_, allr.get(s_["key"], {}), said_questions(d), lang(), heading=2) for s_ in srows)
     c3.download_button(T("ik_doc_all"), deferred_hwpx(md_all), fname(f"Intake_{d.get('name')}"), key=f"ik_{rg}_all",
                        mime=HWPX_MIME, icon=":material/download:", on_click="ignore")
 

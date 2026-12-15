@@ -261,7 +261,7 @@ def build_section(key: str, c: dict) -> str:
         return build_gov(key, c)
     lg, p = c["lang"], c["program"]
     if key == "overview":
-        tags = Counter(t.strip() for s in c["startups"] for t in (s.get("tags") or "").split(",") if t.strip())
+        tags = Counter(t for s in c["startups"] for t in tags_text(s.get("tags"), lg).split(", ") if t)
         top = ", ".join(f"{k} {v}" for k, v in tags.most_common(6))
         lines = [f"- {tr('name', lg)} : {esc(p.get('name'))}"]
         if p.get("client"):
@@ -308,7 +308,7 @@ def build_section(key: str, c: dict) -> str:
         for s in c["startups"]:
             ms = c["matching"]["startups"].get(s["key"], {})
             outs = [o for o in c["outcomes"] if o.get("startup_key") == s["key"]]
-            rows.append([s["name"], s.get("tags"), company.stage_label(s.get("stage") or "", lg),
+            rows.append([s["name"], tags_text(s.get("tags"), lg), company.stage_label(s.get("stage") or "", lg),
                          tr("done_intake" if c["intake"].get(s["key"], {}).get("status") == "done" else "todo_intake", lg),
                          f"{ms.get('done', 0)}/{ms.get('total', 0)}",
                          ", ".join(f"{o.get('type_label')} ({o.get('partner')})" for o in outs[:3])])
@@ -596,7 +596,7 @@ def intake_markdown(startup: dict, rec: dict, questions: list[dict], lang: str, 
     out = [f"{h} {esc(startup.get('name'))}" + (f" ({esc(startup.get('kr'))})" if startup.get("kr") else ""), ""]
     out += [f"{h}# {tr('info', lg)}", "",
             md_table([tr("company", lg), tr("kr", lg), tr("ceo", lg), tr("fields", lg), tr("invest", lg), tr("web", lg)],
-                     [[startup.get("name"), startup.get("kr"), startup.get("ceo"), startup.get("tags"),
+                     [[startup.get("name"), startup.get("kr"), startup.get("ceo"), tags_text(startup.get("tags"), lg),
                        company.stage_label(startup.get("stage") or "", lg), startup.get("web")]]), ""]
     out += [f"{h}# {tr('overview_i', lg)}", "",
             f"- {tr('i_date', lg)} : {kdate(rec.get('date')) or '-'}",
@@ -710,11 +710,11 @@ def company_booklet(rows: list[dict], lg: str, title: str = "", asof=None, conta
     dist = stage_line([r.get("Stage") for r in rows], lg)
     if dist:
         out.append(f"  - {tr('invest', lg)} : {esc(dist)}")
-    tags = Counter(t for r in rows for t in company.tags_of(r.get("Tags")))
+    tags = Counter(t for r in rows for t in tags_text(r.get("Tags"), lg).split(", ") if t)
     if tags:
         out.append(f"  - {tr('fields', lg)} : {esc(', '.join(f'{k} {v}' for k, v in tags.most_common(8)))}")
     out += ["", md_table([tr("no", lg), tr("company", lg), tr("fields", lg), tr("invest", lg), tr("ceo", lg)],
-                         [[i, co_name(r), r.get("Tags"), company.stage_label(r.get("Stage") or "", lg), co_ceo(r)]
+                         [[i, co_name(r), tags_text(r.get("Tags"), lg), company.stage_label(r.get("Stage") or "", lg), co_ceo(r)]
                           for i, r in enumerate(rows, 1)]), ""]
     out += [f"## {tr('co_each', lg)}", ""]
     for i, r in enumerate(rows, 1):
@@ -797,7 +797,7 @@ def to_hwpx(md: str, byline: str | None = None) -> tuple[bytes, list[str]]:
 
 
 def preview_html(hwpx_bytes: bytes) -> str:
-    """An approximate page preview (drawn by python-hwpx-automation, not by 한글)."""
+    """An approximate page preview (drawn by python-hwpx-automation, not by Hangul)."""
     from hwpx_automation.preview import render_layout_preview
     return render_layout_preview(hwpx_bytes).html
 
