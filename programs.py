@@ -117,6 +117,14 @@ STR = {
     "ik_pick": ("Startup", "스타트업"), "ik_progress": ("{d} of {n} interviews done", "{n}곳 중 {d}곳 인터뷰 완료"),
     "ik_date": ("Date", "일시"), "ik_by": ("Interviewer", "면담자"), "ik_with": ("Attendees (startup side)", "참석자 (스타트업)"),
     "ik_status": ("Status", "상태"), "ik_todo": ("Planned", "예정"), "ik_done": ("Done", "완료"),
+    "ik_bulk": ("Mark several done", "한꺼번에 완료"),
+    "ik_bulk_help": ("For interviews that already took place. Only the status changes; anything written stays.",
+                     "이미 마친 인터뷰를 한 번에 완료로 바꿔요. 상태만 바뀌고 적어 둔 내용은 그대로예요."),
+    "ik_bulk_pick": ("Startups", "스타트업"), "ik_bulk_date": ("Interview date (leave empty if unsure)",
+                                                             "인터뷰 날짜 (모르면 비워 두기)"),
+    "ik_bulk_go": ("Mark {n} done", "{n}곳 완료로 표시"), "ik_bulk_none": ("Every interview is marked done.",
+                                                                     "모든 인터뷰가 완료로 표시돼 있어요."),
+    "ik_bulk_ok": ("Marked {n} interviews done.", "인터뷰 {n}곳을 완료로 표시했어요."),
     "ik_notes": ("Other notes", "기타 메모"), "ik_questions": ("Questions", "질문 관리"),
     "ik_q_help": ("The same questions are used for every startup in this program.", "이 프로그램의 모든 스타트업에 같은 질문을 써요."),
     "q_section": ("Section", "구분"), "q_text": ("Question", "질문"),
@@ -1571,6 +1579,42 @@ def tab_startups(pid: str, d: dict):
 
 
 # ---------------------------------------------------------------- intake interviews
+def intake_default(d: dict, pick: str, date_: str | None = None) -> dict:
+    return {"startup": pick, "date": today().isoformat() if date_ is None else date_, "interviewer": who(),
+            "attendees": "", "status": "todo", "answers": {q["id"]: "" for q in d.get("questions") or []},
+            "notes": "", "summary": "", "suggest": {}}
+
+
+def cb_intake_bulk(pid: str, d: dict, chosen: list[str]):
+    """Mark the chosen startups' interviews done in one go (they already took place). A record that exists keeps
+    everything written in it; a missing one is created with only the status (and the date, if given)."""
+    docs = Docs()
+    when = ss().get(f"ik_bulk_date_{pid}")
+    when = when.isoformat() if isinstance(when, date) else ""
+    n = 0
+    for name in chosen:
+        did = f"{pid}:{name}"
+        for _ in range(3):   # a teammate may be saving the same interview: read again and retry
+            rec, v, _m = docs.get("intake", did)
+            if rec is None:
+                rec, v = intake_default(d, name, when), 0
+                rec["interviewer"] = ""
+            elif rec.get("status") == "done":
+                break
+            rec["status"] = "done"
+            if when and not rec.get("date"):
+                rec["date"] = when
+            if docs.put("intake", did, rec, v, pid, name) is not None:
+                n += 1
+                break
+    _cache().pop(("ik", pid), None)
+    w = ss().get("ik_w")
+    if isinstance(w, Working) and w.parent == pid and w.data is not None and h(w.data) == w.saved:   # show the new status
+        w.reload()
+    ss().pop(f"ik_bulk_{pid}", None)
+    ss()["pg_flash"] = ("success", T("ik_bulk_ok", n=n))
+
+
 def tab_intake(pid: str, d: dict, g: int):
     srows = startup_rows(d)
     if not srows:
@@ -1592,12 +1636,21 @@ def tab_intake(pid: str, d: dict, g: int):
                       questions_to_doc(g), num_rows="dynamic", hide_index=True, width="stretch",
                       column_config={"id": None, "section": st.column_config.TextColumn(T("q_section"), width="small"),
                                      "text": st.column_config.TextColumn(T("q_text"), width="large")})
+        todo = [n for n in names if intakes.get(norm(n), {}).get("status") != "done"]
+        with st.popover(T("ik_bulk"), icon=":material/done_all:"):
+            if not todo:
+                st.caption(T("ik_bulk_none"))
+            else:
+                st.caption(T("ik_bulk_help"))
+                bk = f"ik_bulk_{pid}"
+                drop_if_invalid(bk, lambda v: isinstance(v, list) and all(x in todo for x in v))
+                chosen = st.multiselect(T("ik_bulk_pick"), todo, default=todo if bk not in ss() else None, key=bk)
+                st.date_input(T("ik_bulk_date"), value=None, key=f"ik_bulk_date_{pid}")
+                st.button(T("ik_bulk_go", n=len(chosen)), key=f"ik_bulk_go_{pid}", type="primary", width="stretch",
+                          disabled=not chosen, on_click=cb_intake_bulk, args=(pid, d, chosen))
     mem[pid] = pick
     srow = next(s_ for s_ in srows if s_["name"] == pick)
-    default = {"startup": pick, "date": today().isoformat(), "interviewer": who(),
-               "attendees": "", "status": "todo", "answers": {q["id"]: "" for q in d.get("questions") or []},
-               "notes": "", "summary": "", "suggest": {}}
-    w = wc("ik_w", "intake", f"{pid}:{pick}", pid, default)
+    w = wc("ik_w", "intake", f"{pid}:{pick}", pid, intake_default(d, pick))
     r, rg = w.data, w.gen
     a1, a2, a3, a4 = st.columns([1, 1.2, 2, 1])
     date_box("ik_w", a1, T("ik_date"), "date", r)
