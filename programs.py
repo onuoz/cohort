@@ -21,6 +21,7 @@ import ai
 import company
 import docgen
 from i18n import lang
+from zoneinfo import ZoneInfo
 
 API: dict = {}   # store, me, norm, dir_rows, dir_name, dir_update, matching_stats, event_choices, pages
 
@@ -73,7 +74,12 @@ STR = {
                   "아직 프로그램이 없어요. 템플릿으로 새로 만들거나, 예시 프로그램으로 둘러보세요."),
     "example": ("Create an example program", "예시 프로그램 만들기"),
     "upcoming": ("Coming up", "다가오는 마감"), "nothing_due": ("Nothing due in the next two weeks.", "2주 안에 마감되는 단계가 없어요."),
-    "overdue": ("overdue {n}d", "{n}일 지남"), "dday": ("D-{n}", "D-{n}"), "today": ("today", "오늘"),
+    "overdue": ("{n}d ago", "{n}일 지남"), "dday": ("D-{n}", "D-{n}"), "today": ("today", "오늘"),
+    "past_head": ("Date passed, not marked done", "날짜가 지났는데 완료 표시가 안 된 단계"),
+    "past_hint": ("If it already happened, mark it done. If it moved, change the date in the program.",
+                  "이미 끝났다면 완료로, 일정이 바뀌었다면 프로그램에서 날짜를 고쳐 주세요."),
+    "mark_done": ("Done", "완료"), "marked_done": ("Marked '{s}' done.", "'{s}' 완료로 표시했어요."),
+    "late_n": ("{n} past date, not marked done", "날짜 지난 단계 {n}개 완료 표시 필요"),
     "open": ("Open", "열기"), "back": ("← All programs", "← 프로그램 목록"),
     "n_startups": ("{n} startups", "{n}개사"), "stage_now": ("Now: {s}", "진행 중: {s}"),
     "next_due": ("Next: {s} {d}", "다음 마감: {s} {d}"), "progress": ("{d}/{n} stages done", "{n}단계 중 {d}단계 완료"),
@@ -323,7 +329,7 @@ def new_id(prefix: str = "") -> str:
 def make_program(name: str, tpl: str, start: date | None, end: date | None, client: str = "",
                  startups: list | None = None) -> dict:
     ko = lang() == "ko"
-    start = start or date.today()
+    start = start or today()
     end = end if end and end > start else start + timedelta(days=90)
     span = (end - start).days
     stages = []
@@ -841,16 +847,32 @@ def fmt_num(v) -> str:
     return f"{int(f):,}" if f == int(f) else f"{f:,.1f}"
 
 
+def today() -> date:
+    """Today where the person looking is (their browser's time zone), not on the server, which runs on UTC:
+    otherwise a Seoul morning still counts as yesterday and every D-day is off by one."""
+    try:
+        tz = st.context.timezone
+        if tz:
+            from datetime import datetime
+            return datetime.now(ZoneInfo(tz)).date()
+    except Exception:  # noqa: BLE001
+        pass
+    return date.today()
+
+
 def stage_summary(d: dict) -> dict:
     st_ = d.get("stages") or []
+    t = today()
     done = sum(1 for s in st_ if s.get("status") == "done")
     now = next((s for s in st_ if s.get("status") == "doing"), None)
-    nxt = sorted([s for s in st_ if s.get("status") != "done" and pdate(s.get("due"))], key=lambda s: s["due"])
-    return {"n": len(st_), "done": done, "now": now, "next": nxt[0] if nxt else None}
+    open_ = [s for s in st_ if s.get("status") != "done" and pdate(s.get("due"))]
+    nxt = sorted([s for s in open_ if pdate(s["due"]) >= t], key=lambda s: s["due"])
+    late = [s for s in open_ if pdate(s["due"]) < t]
+    return {"n": len(st_), "done": done, "now": now, "next": nxt[0] if nxt else None, "late": len(late)}
 
 
 def dday(due: date) -> str:
-    n = (due - date.today()).days
+    n = (due - today()).days
     return T("today") if n == 0 else T("dday", n=n) if n > 0 else T("overdue", n=-n)
 
 
@@ -1129,6 +1151,23 @@ def page():
         st.rerun()
 
 
+def cb_stage_done(pid: str, sid: str):
+    """Mark one stage done straight from the list of programs (a workshop that already took place)."""
+    docs = Docs()
+    for _ in range(3):   # someone may be saving the same program right now: read again and retry
+        d, v, _m = docs.get("program", pid)
+        if not d:
+            return
+        hit = next((s_ for s_ in d.get("stages") or [] if s_.get("id") == sid), None)
+        if not hit:
+            return
+        hit["status"] = "done"
+        if docs.put("program", pid, d, v, name=d.get("name", "")) is not None:
+            ss()["pg_flash"] = ("success", T("marked_done", s=hit.get("name") or ""))
+            return
+    ss()["pg_flash"] = ("warning", T("conflict", who="?"))
+
+
 def cb_open(pid: str):
     ss().pg_open = pid
     ss().pg_closed = False
@@ -1146,17 +1185,17 @@ def cb_create(example: bool = False):
     s = ss()
     name = (s.get("np_name") or "").strip()
     if example:
-        today = date.today()
+        t0 = today()
         names = [API["dir_name"]("startup", r) for r in directory_startups()][:33]
         d = make_program("예시 · CES 2027 참가 지원" if lang() == "ko" else "Example · CES 2027 delegation", "expo",
-                         today - timedelta(days=40), today + timedelta(days=60), "창업진흥원" if lang() == "ko" else "Client",
+                         t0 - timedelta(days=40), t0 + timedelta(days=60), "창업진흥원" if lang() == "ko" else "Client",
                          names)
         for st_ in d["stages"]:   # stages before today look done, the current one in progress
-            if pdate(st_["due"]) < today:
+            if pdate(st_["due"]) < t0:
                 st_["status"] = "done"
                 for c in st_["checklist"]:
                     c["done"] = True
-            elif pdate(st_["start"]) <= today:
+            elif pdate(st_["start"]) <= t0:
                 st_["status"] = "doing"
     else:
         if not name:
@@ -1224,9 +1263,9 @@ def new_program_form():
     st.selectbox(T("p_template"), list(TEMPLATES), key="np_tpl", format_func=lambda k: L2(TEMPLATES[k][0]))
     a, b = st.columns(2)
     if "np_start" not in ss():   # defaults set here, so a 공문 can fill them without a clash
-        ss()["np_start"] = date.today()
+        ss()["np_start"] = today()
     if "np_end" not in ss():
-        ss()["np_end"] = date.today() + timedelta(days=90)
+        ss()["np_end"] = today() + timedelta(days=90)
     a.date_input(T("p_start"), key="np_start")
     b.date_input(T("p_end"), key="np_end")
     n = len(directory_startups())
@@ -1248,27 +1287,43 @@ def hub():
         st.button(T("example"), on_click=cb_create, args=(True,))
         return
 
-    # deadlines across every program
-    today = date.today()
-    due = []
+    # deadlines across every program: what is coming up, and apart from it what slipped by without being marked done
+    t = today()
+    soon, past = [], []
     for p in progs:
         for s_ in p["data"].get("stages") or []:
             dd = pdate(s_.get("due"))
-            if s_.get("status") != "done" and dd and dd <= today + timedelta(days=14):
-                due.append((dd, p, s_))
+            if s_.get("status") == "done" or not dd:
+                continue
+            if dd < t:
+                past.append((dd, p, s_))
+            elif dd <= t + timedelta(days=14):
+                soon.append((dd, p, s_))
+
+    def due_row(dd, p, s_, late: bool):
+        a, b, c = st.columns([0.7, 6, 1.4], vertical_alignment="center")
+        a.markdown(f":{'red' if late else 'orange' if (dd - t).days <= 3 else 'blue'}-badge[{dday(dd)}]")
+        b.markdown(f"**{s_.get('name')}** · {p['data'].get('name')}"
+                   + (f" · {s_['owner']}" if s_.get("owner") else ""))
+        with c.container(horizontal=True, horizontal_alignment="right", gap="small"):
+            if late:
+                st.button(T("mark_done"), key=f"done_{p['id']}_{s_.get('id')}", on_click=cb_stage_done,
+                          args=(p["id"], s_.get("id")), type="tertiary", icon=":material/check:")
+            st.button(T("open"), key=f"due_{p['id']}_{s_.get('id')}", on_click=cb_open, args=(p["id"],),
+                      type="tertiary", icon=":material/arrow_forward:", icon_position="right")
+
     with st.container(border=True):
         st.markdown(f"**{T('upcoming')}**")
-        if not due:
+        if not soon:
             st.caption(T("nothing_due"))
-        for dd, p, s_ in sorted(due, key=lambda x: x[0])[:10]:
-            late = dd < today
-            a, b, c = st.columns([0.7, 6, 1], vertical_alignment="center")
-            a.markdown(f":{'red' if late else 'orange' if (dd - today).days <= 3 else 'blue'}-badge[{dday(dd)}]")
-            b.markdown(f"**{s_.get('name')}** · {p['data'].get('name')}"
-                       + (f" · {s_['owner']}" if s_.get("owner") else ""))
-            with c.container(horizontal=True, horizontal_alignment="right"):
-                st.button(T("open"), key=f"due_{p['id']}_{s_.get('id')}", on_click=cb_open, args=(p["id"],),
-                          type="tertiary", icon=":material/arrow_forward:", icon_position="right")
+        for dd, p, s_ in sorted(soon, key=lambda x: x[0])[:10]:
+            due_row(dd, p, s_, False)
+    if past:
+        with st.container(border=True):
+            st.markdown(f"**{T('past_head')}**")
+            st.caption(T("past_hint"))
+            for dd, p, s_ in sorted(past, key=lambda x: x[0], reverse=True)[:10]:
+                due_row(dd, p, s_, True)
 
     cols = st.columns(3)
     for i, p in enumerate(progs):
@@ -1285,8 +1340,10 @@ def hub():
                 lines.append(T("stage_now", s=sm["now"]["name"]))
             if sm["next"]:
                 lines.append(T("next_due", s=sm["next"]["name"], d=dday(pdate(sm["next"]["due"]))))
-            elif sm["n"]:
+            elif sm["n"] and sm["done"] == sm["n"]:
                 lines.append(T("all_done"))
+            if sm["late"]:
+                lines.append(f":red[{T('late_n', n=sm['late'])}]")
             if lines:
                 st.markdown("  \n".join(lines))
             st.button(T("open"), key=f"open_{p['id']}", on_click=cb_open, args=(p["id"],), width="stretch")
@@ -1407,7 +1464,7 @@ def tab_stages(d: dict, g: int):
     with top.popover(T("sched_add"), icon=":material/event:", type="primary"):
         st.text_input(T("sched_name"), key="sc_name", placeholder=T("sched_ph"))
         a, b = st.columns(2)
-        a.date_input(T("sched_from"), value=date.today() + timedelta(days=1), key="sc_from")
+        a.date_input(T("sched_from"), value=today() + timedelta(days=1), key="sc_from")
         b.date_input(T("sched_to"), value=None, key="sc_to")
         st.text_input(T("sched_owner"), key="sc_owner")
         st.text_input(T("sched_note"), key="sc_note", placeholder=T("sched_note_ph"))
@@ -1437,7 +1494,7 @@ def tab_stages(d: dict, g: int):
             color=alt.Color("status:N", title=None, legend=alt.Legend(orient="top"),
                             scale=alt.Scale(domain=[L2(v) for v in STATUS.values()], range=list(STATUS_COLORS.values()))),
             tooltip=["stage", "status", "owner", alt.Tooltip("from:T", format="%Y-%m-%d"), alt.Tooltip("to:T", format="%Y-%m-%d")])
-        rule = alt.Chart(pd.DataFrame({"t": [pd.Timestamp(date.today())]})).mark_rule(color="#E5484D", strokeDash=[4, 3]).encode(x="t:T")
+        rule = alt.Chart(pd.DataFrame({"t": [pd.Timestamp(today())]})).mark_rule(color="#E5484D", strokeDash=[4, 3]).encode(x="t:T")
         st.altair_chart((bars + rule).properties(height=max(160, 30 * len(tl) + 30)), width="stretch")
     else:
         st.caption(T("no_dates"))
@@ -1537,7 +1594,7 @@ def tab_intake(pid: str, d: dict, g: int):
                                      "text": st.column_config.TextColumn(T("q_text"), width="large")})
     mem[pid] = pick
     srow = next(s_ for s_ in srows if s_["name"] == pick)
-    default = {"startup": pick, "date": date.today().isoformat(), "interviewer": who(),
+    default = {"startup": pick, "date": today().isoformat(), "interviewer": who(),
                "attendees": "", "status": "todo", "answers": {q["id"]: "" for q in d.get("questions") or []},
                "notes": "", "summary": "", "suggest": {}}
     w = wc("ik_w", "intake", f"{pid}:{pick}", pid, default)
@@ -1949,10 +2006,10 @@ def quote_fields(q: dict) -> None:
     c1, c2, c3, c4 = st.columns([3, 1.4, 1.4, 1])
     box(c1, T("qt_to"), "to", placeholder=T("qt_to_ph"))
     if not q.get("no"):
-        q["no"] = f"PNP-{date.today():%Y%m%d}-01"
+        q["no"] = f"PNP-{today():%Y%m%d}-01"
     box(c2, T("qt_no"), "no")
-    v = c3.date_input(T("qt_date"), value=pdate(q.get("date")) or date.today(), key=wkey("pg_w", "q_date"))
-    q["date"] = v.isoformat() if isinstance(v, date) else date.today().isoformat()
+    v = c3.date_input(T("qt_date"), value=pdate(q.get("date")) or today(), key=wkey("pg_w", "q_date"))
+    q["date"] = v.isoformat() if isinstance(v, date) else today().isoformat()
     q["valid_days"] = int(c4.number_input(T("qt_valid"), min_value=1, max_value=365, step=1,
                                           value=int(q.get("valid_days") or 30), key=wkey("pg_w", "q_valid")))
     c1, c2, c3 = st.columns([3, 2, 2])
@@ -2074,7 +2131,7 @@ def gov_front_defaults(d: dict) -> dict:
     to = q.get("to") or (f"{d['client']}장" if ko and d.get("client") and str(d["client"]).endswith("원") else d.get("client") or "")
     return {"title": f"「{d.get('name') or ''}」" if ko else str(d.get("name") or ""), "project": d.get("name") or "",
             "to": to, "org": o.get("name") or "", "ceo": o.get("ceo") or "",
-            "date": d.get("end") or date.today().isoformat()}
+            "date": d.get("end") or today().isoformat()}
 
 
 def gov_front_box(r: dict, d: dict) -> dict:
@@ -2093,7 +2150,7 @@ def gov_front_box(r: dict, d: dict) -> dict:
         c1, c2, c3 = st.columns([2, 2, 1.3])
         fr["org"] = c1.text_input(T("gv_org"), value=fr.get("org", ""), key=f"gv_{g}_org")
         fr["ceo"] = c2.text_input(T("gv_ceo"), value=fr.get("ceo", ""), key=f"gv_{g}_ceo")
-        v = c3.date_input(T("gv_date"), value=pdate(fr.get("date")) or date.today(), key=f"gv_{g}_date")
+        v = c3.date_input(T("gv_date"), value=pdate(fr.get("date")) or today(), key=f"gv_{g}_date")
         fr["date"] = v.isoformat() if isinstance(v, date) else fr.get("date")
     return {**fr, "doc_name": T("rp_doc_final"), "toc": True, "letter": True}
 
@@ -2135,8 +2192,8 @@ def tab_report(pid: str, d: dict, g: int):
         return
     gov = kind == "final"
     titles = docgen.section_titles(kind, lang())
-    default = {"kind": kind, "title": f"{d.get('name')} {T('rp_doc_' + kind)}", "asof": date.today().isoformat(),
-               "byline": f"{docgen.kdate(date.today())}  {d.get('pm') or 'Plug and Play'}", "sections": {}, "auto": {}}
+    default = {"kind": kind, "title": f"{d.get('name')} {T('rp_doc_' + kind)}", "asof": today().isoformat(),
+               "byline": f"{docgen.kdate(today())}  {d.get('pm') or 'Plug and Play'}", "sections": {}, "auto": {}}
     w = wc("rp_w", "report", f"{pid}:{kind}", pid, default)
     r = w.data
     if kind == "proposal":
@@ -2151,7 +2208,7 @@ def tab_report(pid: str, d: dict, g: int):
     # Sections nobody has edited follow the program data. That is not a change worth saving: anyone who opens
     # the report gets them rebuilt the same way, so the document is only written once someone edits it.
     in_sync = h(r) == w.saved
-    if refresh_auto(r, titles, context(pdate(r.get("asof")) or date.today())):
+    if refresh_auto(r, titles, context(pdate(r.get("asof")) or today())):
         w.rebase()
         if in_sync:
             w.saved = h(r)
@@ -2160,12 +2217,12 @@ def tab_report(pid: str, d: dict, g: int):
         front = gov_front_box(r, d)
         a1, a2 = st.columns([4, 1])
         text_box("rp_w", a1, T("rp_title"), "title")
-        asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or date.today()
+        asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
     else:
         front = None
         a1, a2, a3 = st.columns([3, 1, 2])
         text_box("rp_w", a1, T("rp_title"), "title")
-        asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or date.today()
+        asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
         text_box("rp_w", a3, T("rp_byline"), "byline")
     c = context(asof)
 
