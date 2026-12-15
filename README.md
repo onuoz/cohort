@@ -311,6 +311,7 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 allowed_domains = ["yourcompany.com"]     # anyone with an email at these domains may sign in
 allowed_emails = ["partner@gmail.com"]    # plus these individual addresses
 editors = ["you@yourcompany.com"]          # these accounts edit without typing the edit passcode
+passcode = "team-passcode"                 # optional: any other Google account gets in by giving this once
 ```
 
 Save, and the app restarts with the team workspace. Leave out `[access]` to let any Google account in.

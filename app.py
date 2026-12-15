@@ -2337,6 +2337,38 @@ def email_allowed(email: str) -> bool:
     return email in emails or email.split("@")[-1] in doms
 
 
+def _pass_doc_id(email: str) -> str:
+    return "pass:" + hashlib.sha1(email.encode("utf-8")).hexdigest()[:16]
+
+
+def pass_remembered(email: str) -> bool:
+    """A Google account outside the allowed list that gave the team passcode once, remembered for good."""
+    if ss().get("_pass_ok_for") == email:
+        return True
+    S = store()
+    if not (S and email and _secret("access", "passcode")):
+        return False
+    try:
+        ok = bool(S.doc_get("settings", _pass_doc_id(email)))
+    except Exception:  # noqa: BLE001
+        ok = False
+    if ok:
+        ss()._pass_ok_for = email
+    return ok
+
+
+def cb_outside_pass(email: str):
+    if str(ss().get("outside_pass") or "") == str(_secret("access", "passcode") or "\0"):
+        try:
+            store().doc_put("settings", _pass_doc_id(email), canon({"email": email, "at": _time.time()}), 0,
+                            email, name="passcode given")
+        except Exception:  # noqa: BLE001
+            pass
+        ss()._pass_ok_for = email
+    else:
+        ss()._pass_wrong = True
+
+
 def gate_ready() -> bool:
     """Is this person already through the login / passcode? (no UI)"""
     if not store():
@@ -2345,7 +2377,7 @@ def gate_ready() -> bool:
         if not getattr(st.user, "is_logged_in", False):
             return False
         email = _user_field("email").lower()
-        if not email_allowed(email):
+        if not (email_allowed(email) or pass_remembered(email)):
             return False
         ss().user_name = _user_field("name") or email
         return True
@@ -2366,10 +2398,18 @@ def gate() -> bool:
                 st.button(T("login_google"), type="primary", on_click=st.login, width="stretch")
             return False
         email = _user_field("email").lower()
-        if not email_allowed(email):
+        if not (email_allowed(email) or pass_remembered(email)):
             with mid.container(border=True):
-                st.error(T("not_allowed", email=email))
-                st.button(T("logout"), on_click=st.logout)
+                if _secret("access", "passcode"):   # any Google account may come in with the team passcode, once
+                    st.markdown(f"#### {T('ws_signin')}")
+                    st.caption(T("outside_pass", email=email))
+                    st.text_input(T("passcode"), type="password", key="outside_pass")
+                    st.button(T("enter"), type="primary", width="stretch", on_click=cb_outside_pass, args=(email,))
+                    if ss().pop("_pass_wrong", False):
+                        st.error(T("pass_wrong_only"))
+                else:
+                    st.error(T("not_allowed", email=email))
+                st.button(T("logout"), on_click=st.logout, type="tertiary")
             return False
         ss().user_name = _user_field("name") or email
         return True
