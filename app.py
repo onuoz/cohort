@@ -2188,17 +2188,15 @@ def db_banner() -> None:
 
 
 # ---------------------------------------------------------------- view only by default (team workspace)
-# With an edit passcode in Secrets ([access] edit_passcode = "..."), people open the workspace to look: every box,
-# table and action that would change something is greyed out and nothing is saved, until they enter the passcode
-# ("Edit" at the top right). With Google sign-in, [access] editors = ["a@x.com", "yourcompany.com", ...] can edit
-# without it (an entry without a name before the @ means everyone at that domain), and anyone else who gives the
-# edit passcode once is remembered for that Google account until the passcode changes.
+# Who can change things. The team workspace opens in view mode, so a stray click changes nothing, and the Edit
+# button at the top right switches to editing. With Google sign-in that one click is enough: whoever got past
+# sign-in may edit. Without it, [access] edit_passcode (if set) is asked first. [access] editors = ["a@x.com",
+# "yourcompany.com", ...] open in edit mode straight away (an entry with nothing before the @ is a whole domain).
 def edit_passcode() -> str:
-    return str(_secret("access", "edit_passcode") or "")
+    return "" if auth_on() else str(_secret("access", "edit_passcode") or "")
 
 
 def is_editor(email: str) -> bool:
-    """[access] editors lists addresses ("a@x.com") and whole domains ("x.com" or "@x.com")."""
     eds = _secret("access", "editors")
     if not (eds and email):
         return False
@@ -2211,66 +2209,29 @@ def is_editor(email: str) -> bool:
     return False
 
 
-def _edit_doc_id(email: str) -> str:
-    return "edit:" + hashlib.sha1(email.encode("utf-8")).hexdigest()[:16]
-
-
-def _edit_pass_tag() -> str:
-    return hashlib.sha256(("cohort-edit:" + edit_passcode()).encode("utf-8")).hexdigest()[:16]
-
-
-def edit_remembered(email: str) -> bool:
-    """A Google account that gave the edit passcode once (and the passcode has not changed since)."""
-    if not (email and edit_passcode()):
-        return False
-    tag = _edit_pass_tag()
-    if ss().get("_edit_ok_for") == (email, tag):
-        return True
-    S = store()
-    if not S:
-        return False
-    try:
-        row = S.doc_get("settings", _edit_doc_id(email))
-        ok = bool(row) and json.loads(row.get("data") or "{}").get("tag") == tag
-    except Exception:  # noqa: BLE001
-        ok = False
-    if ok:
-        ss()._edit_ok_for = (email, tag)
-    return ok
-
-
 def can_edit() -> bool:
     if not store():
         return True                      # personal mode: the data lives in this browser only
-    if auth_on():
-        email = _user_field("email").lower()
-        if is_editor(email):
-            return True
-        if not ss().get("_edit_locked") and edit_remembered(email):
-            return True
-    if not edit_passcode():
-        return not (auth_on() and _secret("access", "editors"))   # nothing set up: everyone edits, as before
-    return bool(ss().get("edit_ok"))
+    if ss().get("edit_ok"):
+        return True
+    if ss().get("_edit_locked"):
+        return False
+    return auth_on() and is_editor(_user_field("email"))
 
 
 def viewer() -> bool:
     return bool(ss().get("_viewer"))
 
 
+def cb_edit_start():
+    ss().edit_ok = True
+    ss()._edit_locked = False
+
+
 def cb_edit_unlock():
     if str(ss().get("edit_pass") or "") == edit_passcode() and edit_passcode():
-        ss().edit_ok = True
-        ss()._edit_locked = False
+        cb_edit_start()
         ss().flash = ("success", T("edit_on"))
-        email = _user_field("email").lower() if auth_on() else ""
-        if email and store():                # signed in with Google: no need to type it again on this account
-            try:
-                did = _edit_doc_id(email)
-                store().doc_put("settings", did, canon({"email": email, "tag": _edit_pass_tag(), "at": _time.time()}),
-                                store().doc_version("settings", did), email, name="edit passcode given")
-            except Exception:  # noqa: BLE001
-                pass
-            ss()._edit_ok_for = (email, _edit_pass_tag())
     else:
         ss().edit_wrong = True
     ss().pop("edit_pass", None)
@@ -2283,11 +2244,11 @@ def cb_edit_lock():
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
 VIEW_SAFE = {"cb_dir_pick", "cb_pf_more", "cb_or_more", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
-             "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched"}
+             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched"}
 VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
              "file_uploader", "checkbox", "toggle", "color_picker", "slider", "select_slider")
-RO_REV = 2
+RO_REV = 3
 
 
 def install_view_only() -> None:
@@ -2349,20 +2310,24 @@ def top_bar(ready: bool) -> None:
     language."""
     st.html(TOP_CSS)
     with st.container(key="topbar", horizontal=True, vertical_alignment="center", gap="small", width="content"):
-        if ready and store() and edit_passcode():
+        if ready and store():
             if can_edit():
                 st.caption(f":material/edit: {T('mode_edit')}")
-                if not (auth_on() and is_editor(_user_field("email"))):
-                    st.button(T("mode_to_view"), key="edit_lock", type="tertiary", on_click=cb_edit_lock)
+                st.button(T("mode_to_view"), key="edit_lock", icon=":material/visibility:", type="tertiary",
+                          on_click=cb_edit_lock)
             else:
                 st.caption(f":material/visibility: {T('mode_view')}")
-                with st.popover(T("mode_to_edit"), icon=":material/lock_open:"):
-                    st.caption(T("edit_need"))
-                    st.text_input(T("edit_pass"), type="password", key="edit_pass", label_visibility="collapsed",
-                                  placeholder=T("edit_pass"))
-                    st.button(T("edit_go"), key="edit_go", type="primary", on_click=cb_edit_unlock, width="stretch")
-                    if ss().pop("edit_wrong", False):
-                        st.error(T("pass_wrong"))
+                if edit_passcode():
+                    with st.popover(T("mode_to_edit"), icon=":material/edit:"):
+                        st.caption(T("edit_need"))
+                        st.text_input(T("edit_pass"), type="password", key="edit_pass", label_visibility="collapsed",
+                                      placeholder=T("edit_pass"))
+                        st.button(T("edit_go"), key="edit_go", type="primary", on_click=cb_edit_unlock,
+                                  width="stretch")
+                        if ss().pop("edit_wrong", False):
+                            st.error(T("pass_wrong"))
+                else:
+                    st.button(T("mode_to_edit"), key="edit_start", icon=":material/edit:", on_click=cb_edit_start)
         st.menu_button("Language", list(LANGS), key="lang_menu", on_click=cb_lang, icon=":material/language:",
                        format_func=lambda k: f"{LANGS[k]}  ✓" if k == lang() else LANGS[k])
 
