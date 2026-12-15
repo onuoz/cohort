@@ -2728,42 +2728,50 @@ def cb_lang():
         st.query_params["lang"] = pick
 
 
+def cb_gap():
+    """One gap field in minutes (0.5 steps) kept in the two values the schedule uses."""
+    v = max(0.0, float(ss().get("gap_f") or 0))
+    ss().buffer_m, ss().buffer_s = int(v), int(round((v - int(v)) * 60))
+
+
 def setup_tab():
     s = ss()
     st.subheader(T("event"))
-    c1, c2, c3 = st.columns([1.2, 1, 1])
+    n1, n2 = st.columns([2, 1])
+    n1.text_input(T("event_name"), key="ev_name")
+    n2.selectbox(T("tz"), TIMEZONES, key="tz", help=T("tz_help"),
+                 format_func=lambda z: TZ_HINT.get(z, z))
+
+    c1, c2 = st.columns([1, 1.9], gap="large")
     with c1:
-        st.text_input(T("event_name"), key="ev_name")
         s.days_df = st.data_editor(
-            s.days_base, key=f"days_{s.ver}", num_rows="dynamic", hide_index=True,
-            column_config={"Label": st.column_config.TextColumn(T("col_day"), required=True),
+            s.days_base, key=f"days_{s.ver}", num_rows="dynamic", hide_index=True, use_container_width=True,
+            column_config={"Label": st.column_config.TextColumn(T("col_day"), required=True, width="small"),
                            "Date": st.column_config.DateColumn(T("col_date"), format="ddd D MMM YYYY",
                                                                help=T("date_help"))})
     with c2:
-        a, b = st.columns(2)
+        a, b, c, d = st.columns(4)
         a.time_input(T("day_starts"), key="t_start", step=timedelta(minutes=5))
         b.time_input(T("day_ends"), key="t_end", step=timedelta(minutes=5))
-        a.number_input(T("meeting_len"), 5, 180, step=1, key="interval")
-        g1, g2 = b.columns(2)
-        g1.number_input(T("gap_min"), 0, 60, step=1, key="buffer_m", help=T("gap_help"))
-        g2.number_input(T("gap_sec"), 0, 50, step=10, key="buffer_s")
-        st.number_input(T("tables"), 1, 200, step=1, key="tables")
-    with c3:
-        st.checkbox(T("lunch"), key="lunch_on")
-        a, b = st.columns(2)
-        a.time_input(T("lunch_from"), key="t_lunch_s", step=timedelta(minutes=5), disabled=not s.lunch_on)
-        b.time_input(T("lunch_until"), key="t_lunch_e", step=timedelta(minutes=5), disabled=not s.lunch_on)
-        st.selectbox(T("tz"), TIMEZONES, key="tz", help=T("tz_help"),
-                     format_func=lambda z: TZ_HINT.get(z, z))
+        c.number_input(T("meeting_len"), 5, 180, step=1, key="interval")
+        s.gap_f = float(int(s.get("buffer_m") or 0) + int(s.get("buffer_s") or 0) / 60)
+        d.number_input(T("gap_min"), 0.0, 60.0, step=0.5, format="%g", key="gap_f",
+                       help=T("gap_help"), on_change=cb_gap)
+        e, f, g, h = st.columns(4, vertical_alignment="bottom")
+        e.number_input(T("tables"), 1, 200, step=1, key="tables", help=T("tables_help"))
+        f.toggle(T("lunch"), key="lunch_on")
+        g.time_input(T("lunch_from"), key="t_lunch_s", step=timedelta(minutes=5), disabled=not s.lunch_on)
+        h.time_input(T("lunch_until"), key="t_lunch_e", step=timedelta(minutes=5), disabled=not s.lunch_on)
 
-    cfg = current_cfg()
-    slots = build_slots(cfg)
-    per_day = len(slots) // max(1, len(cfg.days))
-    if slots:
-        times = " ".join(fmt(x.start) for x in slots if x.day == 0)
-        st.caption(T("slots_caption", per=per_day, days=len(cfg.days), n=len(slots), times=times))
-    else:
-        st.warning(T("no_slot"))
+        cfg = current_cfg()
+        slots = build_slots(cfg)
+        per_day = len(slots) // max(1, len(cfg.days))
+        if slots:
+            first = [x for x in slots if x.day == 0]
+            st.caption(T("slots_caption", per=per_day, days=len(cfg.days), n=len(slots),
+                         first=fmt(first[0].start), last=fmt(first[-1].start)))
+        else:
+            st.warning(T("no_slot"))
 
     st.subheader(T("sess_pol"))
     c1, c2 = st.columns([1, 1.4])
