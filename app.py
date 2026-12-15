@@ -2592,7 +2592,7 @@ def workspace_bar():
     c4.caption(T("ws_saved", when=when.strftime("%d %b %H:%M"), who=ss().get("ev_by") or "-") + "  \n"
                + T("ws_user", who=me()))
     if auth_on():
-        c4.button(T("logout"), on_click=st.logout)
+        c4.button(T("logout"), on_click=st.logout, type="tertiary", icon=":material/logout:")
 
 
 def autosave():
