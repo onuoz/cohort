@@ -136,9 +136,13 @@ STR = {
     "ik_doc_all": ("All startups (.hwpx)", "전체 기업 한글 파일"),
     "ik_summary_help": ("Edit freely. It goes into the intake file and the reports.", "자유롭게 고쳐도 돼요. intake 파일과 보고서에 들어가요."),
     "ai_fail": ("The AI call failed: {e}", "AI 호출이 실패했어요: {e}"),
-    "kpi_title": ("Indicators", "성과 지표"), "kpi_edit": ("Set up indicators (targets, how they count)", "지표 설정 (목표, 집계 방식)"), "kpi_help": ("Auto indicators count from meetings, interviews and the outcome log. "
-                                                        "Manual ones use the number you type.",
-                                                        "자동 지표는 미팅, 인터뷰, 성과 기록에서 세고, 수동 지표는 적은 숫자를 써요."),
+    "kpi_title": ("Indicators", "성과 지표"), "kpi_edit": ("Change or add indicators", "지표 고치기·추가"),
+    "kpi_help": ("Set a target and how to count it. The app counts meetings, interviews and the outcome log by itself; "
+                 "for anything else, type the number.",
+                 "목표와 세는 방법만 정하면 돼요. 미팅, 인터뷰, 성과 기록은 앱이 알아서 세고, 나머지는 숫자를 직접 적으면 돼요."),
+    "k_how": ("How to count", "세는 방법"), "k_now": ("Now", "지금 실적"), "k_auto": ("{v} (counted)", "{v} (자동)"),
+    "k_add": ("Add an indicator", "지표 추가"), "k_del": ("Remove this indicator", "이 지표 지우기"),
+    "k_quick": ("Common ones", "자주 쓰는 지표"), "k_new": ("New indicator", "새 지표"),
     "k_name": ("Indicator", "지표"), "k_target": ("Target", "목표"), "k_unit": ("Unit", "단위"),
     "k_source": ("Counts from", "집계 방식"), "k_manual": ("Value (manual ones)", "실적 (수동 지표만)"),
     "k_actual": ("Actual", "실적"), "k_rate": ("Achieved", "달성률"),
@@ -248,11 +252,14 @@ OUTCOMES = {"followup": ("Follow-up meeting", "후속 미팅"), "nda": ("NDA", "
             "poc": ("PoC", "PoC"), "inv_review": ("Investment review", "투자 검토"),
             "inv_closed": ("Investment closed", "투자 유치"), "contract": ("Contract / sales", "계약·매출"),
             "other": ("Other", "기타")}
-SOURCES = {"": ("Manual", "수동 입력"), "meetings_done": ("Matching: meetings done", "비즈매칭 완료 미팅 수"),
-           "meetings_all": ("Matching: all meetings", "비즈매칭 전체 미팅 수"), "intake_done": ("Intake interviews done", "Intake 완료 기업 수"),
-           **{f"outcome:{k}": (f"Outcome log: {v[0]}", f"성과 기록: {v[1]}") for k, v in OUTCOMES.items()},
-           "amount:inv_closed": ("Outcome log: investment amount", "성과 기록: 투자 유치 금액 합계"),
-           "amount:contract": ("Outcome log: contract amount", "성과 기록: 계약·매출 금액 합계")}
+SOURCES = {"": ("I'll type the number", "숫자를 직접 적을게요"),
+           "meetings_done": ("Count matching meetings held", "비즈매칭 미팅 중 끝난 것 세기"),
+           "meetings_all": ("Count all matching meetings", "비즈매칭 미팅 전부 세기"),
+           "intake_done": ("Count finished intake interviews", "인터뷰 마친 기업 세기"),
+           **{f"outcome:{k}": (f"Count '{v[0]}' in the outcome log", f"성과 기록에서 '{v[1]}' 세기")
+              for k, v in OUTCOMES.items()},
+           "amount:inv_closed": ("Add up investment amounts in the outcome log", "성과 기록의 투자 유치 금액 더하기"),
+           "amount:contract": ("Add up contract amounts in the outcome log", "성과 기록의 계약·매출 금액 더하기")}
 
 
 def label_of(table: dict, code: str) -> str:
@@ -1055,6 +1062,8 @@ def kpi_values(d: dict, match: dict, intakes: dict) -> list[dict]:
     outs = d.get("outcomes") or []
     rows = []
     for k in d.get("kpis") or []:
+        if not str(k.get("name") or "").strip():
+            continue
         src = k.get("source") or ""
         if src == "meetings_done":
             actual = match["by"].get("Done", 0)
@@ -1130,23 +1139,6 @@ def questions_to_doc(g: int):
     def conv(data: dict, recs: list[dict]) -> None:
         data["questions"] = [{"id": _rid(r, "q", g, i), "section": txt(r.get("section")), "text": txt(r.get("text"))}
                              for i, r in enumerate(recs) if txt(r.get("text"))]
-    return conv
-
-
-def kpi_rows(src_labels: dict):
-    def rows_of(data: dict) -> list[dict]:
-        return [{"id": k.get("id"), "name": k.get("name"), "target": k.get("target"), "unit": k.get("unit"),
-                 "source": src_labels.get(k.get("source") or "", k.get("source")), "manual": num_text(k.get("manual"))}
-                for k in data.get("kpis") or []]
-    return rows_of
-
-
-def kpis_to_doc(g: int, inv: dict):
-    def conv(data: dict, recs: list[dict]) -> None:
-        data["kpis"] = [{"id": _rid(r, "k", g, i), "name": txt(r.get("name")), "target": num(r.get("target")),
-                         "unit": txt(r.get("unit")), "source": inv.get(txt(r.get("source")), ""),
-                         "manual": num(r.get("manual"))}
-                        for i, r in enumerate(recs) if txt(r.get("name"))]
     return conv
 
 
@@ -1777,6 +1769,92 @@ def fname(name: str, ext: str = "hwpx") -> str:
 
 
 # ---------------------------------------------------------------- results and KPIs
+def _kpi_list() -> list[dict] | None:
+    w = ss().get("pg_w")
+    return w.data.setdefault("kpis", []) if isinstance(w, Working) and isinstance(w.data, dict) else None
+
+
+def cb_kpi_set(kid: str, f: str, key: str):
+    v = ss().get(key)
+    for k in _kpi_list() or []:
+        if k.get("id") == kid:
+            if f in ("target", "manual"):
+                k[f] = None if v is None else (int(v) if float(v).is_integer() else float(v))
+            elif f == "source":
+                k[f] = v or ""
+            else:
+                k[f] = str(v or "").strip()
+
+
+def cb_kpi_del(kid: str):
+    ks = _kpi_list()
+    if ks is not None:
+        ks[:] = [k for k in ks if k.get("id") != kid]
+
+
+def cb_kpi_add(pick_key: str | None = None):
+    ks = _kpi_list()
+    if ks is None:
+        return
+    ks[:] = [k for k in ks if str(k.get("name") or "").strip() or k.get("target") is not None]   # drop untouched blanks
+    row = {"id": new_id("k"), "name": "", "target": None, "unit": "", "source": "", "manual": None}
+    if pick_key:   # one of the common indicators
+        name = ss().get(pick_key)
+        ss()[pick_key] = None
+        k = next((r for r in KPIS if name in (r[0], r[1])), None)
+        if not k:
+            return
+        ko = lang() == "ko"
+        row.update(name=k[1] if ko else k[0], target=k[2], unit=k[4] if ko else k[3], source=k[5])
+    ks.append(row)
+
+
+def _fnum(v) -> float | None:
+    n = num(v)
+    return None if n is None else max(0.0, float(n))
+
+
+def kpi_editor(d: dict, g: int, vals: dict):
+    """One line per indicator: its name, target and unit, how it is counted, and (when counted by hand) the
+    number so far. Plain boxes instead of a table, so it reads like a form."""
+    ro = bool(API.get("viewer") and API["viewer"]())
+    st.caption(T("kpi_help"))
+    codes = list(SOURCES)
+    widths = [2.6, 1, 0.8, 2.6, 1.1, 0.35]
+    for i, k in enumerate(d.get("kpis") or []):
+        kid = k.get("id") or f"x{i}"
+        name, unit = say_kpi(k) if str(k.get("name") or "").strip() else ("", k.get("unit") or "")
+        c = st.columns(widths, vertical_alignment="bottom")
+        lab = "visible" if i == 0 else "collapsed"
+        key = f"kp_{g}_{kid}_"
+        c[0].text_input(T("k_name"), value=name, key=key + "name", label_visibility=lab, placeholder=T("k_new"),
+                        on_change=cb_kpi_set, args=(kid, "name", key + "name"))
+        c[1].number_input(T("k_target"), value=_fnum(k.get("target")), min_value=0.0, step=1.0, format="%g",
+                          key=key + "target", label_visibility=lab, on_change=cb_kpi_set, args=(kid, "target", key + "target"))
+        c[2].text_input(T("k_unit"), value=unit, key=key + "unit", label_visibility=lab,
+                        on_change=cb_kpi_set, args=(kid, "unit", key + "unit"))
+        src = k.get("source") or ""
+        c[3].selectbox(T("k_how"), codes, index=codes.index(src) if src in codes else 0,
+                       format_func=lambda x: L2(SOURCES[x]), key=key + "source", label_visibility=lab, disabled=ro,
+                       on_change=cb_kpi_set, args=(kid, "source", key + "source"))
+        if src:
+            v = vals.get(kid, {}).get("actual")
+            c[4].text_input(T("k_now"), value=T("k_auto", v=fmt_num(v) if v not in (None, "") else "0"),
+                            key=key + f"auto_{v}", label_visibility=lab, disabled=True)
+        else:
+            c[4].number_input(T("k_now"), value=_fnum(k.get("manual")), min_value=0.0, step=1.0, format="%g",
+                              key=key + "manual", label_visibility=lab, on_change=cb_kpi_set, args=(kid, "manual", key + "manual"))
+        c[5].button("", icon=":material/delete:", key=key + "del", help=T("k_del"), type="tertiary",
+                    on_click=cb_kpi_del, args=(kid,))
+    have = {str(k.get("name") or "").strip() for k in d.get("kpis") or []}
+    left = [r[1] if lang() == "ko" else r[0] for r in KPIS if not ({r[0], r[1]} & have)]
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.button(T("k_add"), icon=":material/add:", key=f"kp_{g}_add", on_click=cb_kpi_add)
+        if left:
+            st.pills(T("k_quick"), left, key=f"kp_{g}_quick", label_visibility="collapsed", disabled=ro,
+                     on_change=cb_kpi_add, args=(f"kp_{g}_quick",))
+
+
 def tab_kpi(pid: str, d: dict, g: int):
     match = matching_for(d)
     intakes = intake_map(pid)
@@ -1799,17 +1877,8 @@ def tab_kpi(pid: str, d: dict, g: int):
                                     T("k_rate"): min(1.0, v["rate"]) if v["rate"] is not None else None} for v in vals]),
                      hide_index=True, width="stretch",
                      column_config={T("k_rate"): st.column_config.ProgressColumn(T("k_rate"), min_value=0.0, max_value=1.0, format="percent")})
-    src_labels = {k: L2(v) for k, v in SOURCES.items()}
-    inv = {v: k for k, v in src_labels.items()}
-    with st.expander(T("kpi_edit"), icon=":material/tune:", expanded=not vals):
-        st.caption(T("kpi_help"))
-        table_box("pg_w", st, "kpis", kpi_rows(src_labels), ["id", "name", "target", "unit", "source", "manual"],
-                  kpis_to_doc(g, inv), num_rows="dynamic", hide_index=True, width="stretch",
-                  column_config={"id": None, "name": st.column_config.TextColumn(T("k_name"), width="medium"),
-                                 "target": st.column_config.NumberColumn(T("k_target")),
-                                 "unit": st.column_config.TextColumn(T("k_unit"), width="small"),
-                                 "source": st.column_config.SelectboxColumn(T("k_source"), options=list(src_labels.values()), width="medium"),
-                                 "manual": st.column_config.TextColumn(T("k_manual"))})
+    with st.expander(T("kpi_edit"), icon=":material/tune:", expanded=not vals, key=f"kp_open_{pid}"):
+        kpi_editor(d, g, {v["id"]: v for v in vals})
 
     st.markdown(f"**{T('out_title')}**")
     st.caption(T("out_help"))
