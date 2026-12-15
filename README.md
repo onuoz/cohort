@@ -245,9 +245,9 @@ Your browser will open at http://localhost:8501. The app starts with a sample ev
 
 ## Deploy free on Streamlit Community Cloud
 
-1. The code lives in **github.com/jayjunhyoung-crypto/bizmatching** (branch `main`, file `app.py`).
+1. The code lives in **github.com/onuoz/bizmatching** (branch `main`, file `app.py`).
 2. Go to **https://share.streamlit.io** and sign in with GitHub.
-3. Click **Create app**, choose **Deploy a public app from GitHub**, and select `jayjunhyoung-crypto/bizmatching`, branch `main` and main file `app.py`. Pick an app URL such as `bizmatching`.
+3. Click **Create app**, choose **Deploy a public app from GitHub**, and select `onuoz/bizmatching`, branch `main` and main file `app.py`. Pick an app URL such as `bizmatching`.
 4. Open **Advanced settings** and set **Python version** to 3.12. The default may be older.
 5. Click **Deploy**. The first build installs OR-Tools and takes a few minutes. You get a URL like `https://<name>.streamlit.app`.
 6. **Keep it inside the team.** In the app, click **Share** at the top right (or open App settings and go to **Sharing**), make the app private and invite your colleagues by email. Viewers sign in to open it. A free account can have one private app.
