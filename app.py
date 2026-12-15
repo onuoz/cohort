@@ -2190,21 +2190,64 @@ def db_banner() -> None:
 # ---------------------------------------------------------------- view only by default (team workspace)
 # With an edit passcode in Secrets ([access] edit_passcode = "..."), people open the workspace to look: every box,
 # table and action that would change something is greyed out and nothing is saved, until they enter the passcode
-# ("Edit" at the top right). With Google sign-in, [access] editors = ["a@x.com", ...] can edit without it.
+# ("Edit" at the top right). With Google sign-in, [access] editors = ["a@x.com", "yourcompany.com", ...] can edit
+# without it (an entry without a name before the @ means everyone at that domain), and anyone else who gives the
+# edit passcode once is remembered for that Google account until the passcode changes.
 def edit_passcode() -> str:
     return str(_secret("access", "edit_passcode") or "")
+
+
+def is_editor(email: str) -> bool:
+    """[access] editors lists addresses ("a@x.com") and whole domains ("x.com" or "@x.com")."""
+    eds = _secret("access", "editors")
+    if not (eds and email):
+        return False
+    if isinstance(eds, str):
+        eds = [e for e in re.split(r"[,\s]+", eds) if e]
+    email = email.lower()
+    for e in (str(x).strip().lower() for x in eds):
+        if e == email or ("@" not in e.lstrip("@") and email.split("@")[-1] == e.lstrip("@")):
+            return True
+    return False
+
+
+def _edit_doc_id(email: str) -> str:
+    return "edit:" + hashlib.sha1(email.encode("utf-8")).hexdigest()[:16]
+
+
+def _edit_pass_tag() -> str:
+    return hashlib.sha256(("cohort-edit:" + edit_passcode()).encode("utf-8")).hexdigest()[:16]
+
+
+def edit_remembered(email: str) -> bool:
+    """A Google account that gave the edit passcode once (and the passcode has not changed since)."""
+    if not (email and edit_passcode()):
+        return False
+    tag = _edit_pass_tag()
+    if ss().get("_edit_ok_for") == (email, tag):
+        return True
+    S = store()
+    if not S:
+        return False
+    try:
+        row = S.doc_get("settings", _edit_doc_id(email))
+        ok = bool(row) and json.loads(row.get("data") or "{}").get("tag") == tag
+    except Exception:  # noqa: BLE001
+        ok = False
+    if ok:
+        ss()._edit_ok_for = (email, tag)
+    return ok
 
 
 def can_edit() -> bool:
     if not store():
         return True                      # personal mode: the data lives in this browser only
     if auth_on():
-        eds = _secret("access", "editors")
-        if eds:
-            if isinstance(eds, str):
-                eds = [e for e in re.split(r"[,\s]+", eds) if e]
-            if _user_field("email").lower() in {str(e).lower() for e in eds}:
-                return True
+        email = _user_field("email").lower()
+        if is_editor(email):
+            return True
+        if not ss().get("_edit_locked") and edit_remembered(email):
+            return True
     if not edit_passcode():
         return not (auth_on() and _secret("access", "editors"))   # nothing set up: everyone edits, as before
     return bool(ss().get("edit_ok"))
@@ -2217,7 +2260,17 @@ def viewer() -> bool:
 def cb_edit_unlock():
     if str(ss().get("edit_pass") or "") == edit_passcode() and edit_passcode():
         ss().edit_ok = True
+        ss()._edit_locked = False
         ss().flash = ("success", T("edit_on"))
+        email = _user_field("email").lower() if auth_on() else ""
+        if email and store():                # signed in with Google: no need to type it again on this account
+            try:
+                did = _edit_doc_id(email)
+                store().doc_put("settings", did, canon({"email": email, "tag": _edit_pass_tag(), "at": _time.time()}),
+                                store().doc_version("settings", did), email, name="edit passcode given")
+            except Exception:  # noqa: BLE001
+                pass
+            ss()._edit_ok_for = (email, _edit_pass_tag())
     else:
         ss().edit_wrong = True
     ss().pop("edit_pass", None)
@@ -2225,6 +2278,7 @@ def cb_edit_unlock():
 
 def cb_edit_lock():
     ss().edit_ok = False
+    ss()._edit_locked = True
 
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
@@ -2298,7 +2352,7 @@ def top_bar(ready: bool) -> None:
         if ready and store() and edit_passcode():
             if can_edit():
                 st.caption(f":material/edit: {T('mode_edit')}")
-                if not (auth_on() and _secret("access", "editors")):
+                if not (auth_on() and is_editor(_user_field("email"))):
                     st.button(T("mode_to_view"), key="edit_lock", type="tertiary", on_click=cb_edit_lock)
             else:
                 st.caption(f":material/visibility: {T('mode_view')}")

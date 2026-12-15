@@ -310,11 +310,14 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 [access]
 allowed_domains = ["yourcompany.com"]     # anyone with an email at these domains may sign in
 allowed_emails = ["partner@gmail.com"]    # plus these individual addresses
-editors = ["you@yourcompany.com"]          # these accounts edit without typing the edit passcode
+editors = ["yourcompany.com"]             # these accounts (or whole domains) edit without the edit passcode
 passcode = "team-passcode"                 # optional: any other Google account gets in by giving this once
 ```
 
 Save, and the app restarts with the team workspace. Leave out `[access]` to let any Google account in.
+
+With `edit_passcode` set in `[access]`, everyone else opens the workspace to look. Anyone not in `editors` who
+types the edit passcode once (top right, "Edit") is remembered for that Google account, until the passcode changes.
 
 Google sign-in is remembered for 30 days in that browser, and the app remembers each person's last page,
 program, matching event and language, so opening it again lands back where they left off. A link that points
