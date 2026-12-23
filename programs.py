@@ -64,6 +64,18 @@ STR = {
     "sched_from": ("Date", "날짜"), "sched_to": ("Until (leave empty for one day)", "끝나는 날 (하루면 비워두기)"),
     "sched_owner": ("Owner", "담당"), "sched_note": ("Note", "메모"), "sched_note_ph": ("Place, time, speakers", "장소, 시간, 연사"),
     "sched_go": ("Add", "추가하기"), "sched_added": ("{n} added to the schedule.", "일정에 추가했어요 ({n})."),
+    "qu_done": ("Log what we did", "한 일 기록"), "qu_side": ("Add side event", "Side event 추가"),
+    "qu_what": ("What did we do?", "어떤 일정인가요?"), "qu_new": ("Something not on the list", "목록에 없는 일정 직접 입력"),
+    "qu_name": ("Name", "이름"), "qu_by": ("Who ran it", "진행한 사람"), "qu_by_ph": ("Lital", "Lital"),
+    "qu_date": ("Date", "날짜"), "qu_memo": ("Note (optional)", "메모 (선택)"),
+    "qu_save_done": ("Save as done", "완료로 저장"), "qu_logged": ("Saved as done: {n}", "완료로 기록했어요 ({n})."),
+    "se_head": ("Side events", "Side events"), "se_place": ("Place", "장소"), "se_link": ("Link", "링크"),
+    "se_who": ("Who is going", "가는 사람"), "se_time": ("Time", "시간"), "se_save": ("Add", "추가하기"),
+    "se_added": ("Side event added: {n}", "Side event를 추가했어요 ({n})."),
+    "se_need": ("Give the event a name.", "행사 이름을 넣어주세요."),
+    "se_going": ("Going", "참석 예정"), "se_went": ("Attended", "다녀옴"),
+    "se_mark": ("We went", "다녀왔어요"), "se_undo": ("Undo", "되돌리기"), "se_del": ("Delete", "삭제"),
+    "se_nodate": ("Date to be set", "날짜 미정"), "qu_view": ("Press Edit at the top to record.", "위의 편집 버튼을 누르면 기록할 수 있어요."),
     "sched_need": ("Give it a name and a date.", "일정 이름과 날짜를 넣어주세요."),
     "p_name": ("Program name", "프로그램 이름"), "p_client": ("Client", "발주처"),
     "p_template": ("Template", "템플릿"), "p_start": ("Start", "시작일"), "p_end": ("End", "종료일"),
@@ -1112,7 +1124,7 @@ def stages_to_doc(g: int):
             if not txt(r.get("name")):
                 continue
             sid = _rid(r, "s", g, i)
-            out.append({"id": sid, "name": txt(r.get("name")), "status": code_of(STATUS, txt(r.get("status"))) or "todo",
+            out.append({**(cur.get(sid) or {}), "id": sid, "name": txt(r.get("name")), "status": code_of(STATUS, txt(r.get("status"))) or "todo",
                         "start": iso(r.get("start")), "due": iso(r.get("due")), "owner": txt(r.get("owner")),
                         "note": txt(r.get("note")), "checklist": (cur.get(sid) or {}).get("checklist", [])})
         data["stages"] = out
@@ -1402,6 +1414,144 @@ def period_md(d: dict) -> str:
     return f"{docgen.kdate(d.get('start'))} ~ {docgen.kdate(d.get('end'))}".replace(". ", "\\. ", 1)
 
 
+# ---------------------------------------------------------------- quick updates (what we did, side events)
+def cb_log_done(pid: str):
+    s = ss()
+    sid = s.get("qu_pick") or ""
+    name = " ".join((s.get("qu_name") or "").split())
+    if not sid and not name:
+        s.pg_flash = ("error", T("sched_need"))
+        return
+    s["pg_op"] = (pid, "done", {"id": sid, "name": name, "date": iso(s.get("qu_date")),
+                                "by": (s.get("qu_by") or "").strip(), "memo": (s.get("qu_memo") or "").strip()})
+    for k in ("qu_name", "qu_by", "qu_memo"):
+        s[k] = ""
+    s["qu_pick"] = ""
+
+
+def cb_side_add(pid: str):
+    s = ss()
+    name = " ".join((s.get("se_name") or "").split())
+    if not name:
+        s.pg_flash = ("error", T("se_need"))
+        return
+    ev = {"id": new_id("e"), "name": name, "date": iso(s.get("se_date")), "status": "going"}
+    for f in ("time", "place", "link", "who"):
+        ev[f] = (s.get(f"se_{f}") or "").strip()
+        s[f"se_{f}"] = ""
+    s["pg_op"] = (pid, "side_add", ev)
+    s["se_name"], s["se_date"] = "", None
+
+
+def cb_side(pid: str, what: str, eid: str):
+    ss()["pg_op"] = (pid, what, {"id": eid})
+
+
+def apply_op(pid: str, d: dict) -> None:
+    """Put the change a button asked for into the open program, before anything of it is drawn."""
+    op = ss().pop("pg_op", None)
+    if not op or op[0] != pid or (API.get("viewer") and API["viewer"]()):
+        return
+    _, what, x = op
+    if what == "done":
+        stages = [dict(s_) for s_ in d.get("stages") or []]
+        hit = next((s_ for s_ in stages if x["id"] and s_.get("id") == x["id"]), None)
+        if hit is None:
+            if not x["name"]:
+                return
+            hit = {"id": new_id("s"), "name": x["name"], "start": x["date"], "due": x["date"], "owner": "",
+                   "note": "", "checklist": []}
+            at = next((i for i, o in enumerate(stages) if (o.get("start") or o.get("due") or "9") > x["date"]), len(stages))
+            stages.insert(at, hit)
+        elif x["date"]:   # the day it really happened
+            span = hit.get("start") and hit.get("due") and hit["start"] != hit["due"]
+            if not span:
+                hit["start"] = x["date"]
+            hit["due"] = x["date"]
+        hit["status"] = "done"
+        if x["by"]:
+            hit["owner"] = x["by"]
+        if x["memo"]:
+            hit["note"] = x["memo"]
+        d["stages"] = stages
+        for key, e in ss()["pg_w"].reg.items():
+            if key.startswith(wkey("pg_w", "stages")):
+                e["restart"] = True
+        ss().pg_flash = ("success", T("qu_logged", n=hit.get("name")))
+    else:
+        events = [dict(e) for e in d.get("side_events") or []]
+        if what == "side_add":
+            events.append(x)
+            ss().pg_flash = ("success", T("se_added", n=x["name"]))
+        elif what == "side_del":
+            events = [e for e in events if e.get("id") != x["id"]]
+        else:
+            for e in events:
+                if e.get("id") == x["id"]:
+                    e["status"] = "went" if what == "side_went" else "going"
+        d["side_events"] = sorted(events, key=lambda e: (e.get("date") or "9999", e.get("time") or ""))
+    ss()["_pg_rerun"] = True
+
+
+def quick_bar(pid: str, d: dict) -> None:
+    if API.get("viewer") and API["viewer"]():
+        st.caption(T("qu_view"))
+        return
+    bar = st.container(horizontal=True, gap="small")
+    with bar.popover(T("qu_done"), icon=":material/task_alt:", type="primary"):
+        open_ = {s_["id"]: say(s_.get("name")) for s_ in d.get("stages") or [] if s_.get("status") != "done"}
+        drop_if_invalid("qu_pick", lambda v: v == "" or v in open_)
+        pick = st.selectbox(T("qu_what"), ["", *open_], format_func=lambda x: open_.get(x) or T("qu_new"), key="qu_pick")
+        if not pick:
+            st.text_input(T("qu_name"), key="qu_name", placeholder=T("sched_ph"))
+        a, b = st.columns(2)
+        a.text_input(T("qu_by"), key="qu_by", placeholder=T("qu_by_ph"))
+        b.date_input(T("qu_date"), value=today(), key="qu_date")
+        st.text_input(T("qu_memo"), key="qu_memo")
+        st.button(T("qu_save_done"), type="primary", on_click=cb_log_done, args=(pid,), key="qu_go")
+    with bar.popover(T("qu_side"), icon=":material/local_activity:"):
+        st.text_input(T("qu_name"), key="se_name", placeholder="Korea Night @ CES")
+        a, b = st.columns(2)
+        a.date_input(T("qu_date"), value=None, key="se_date")
+        b.text_input(T("se_time"), key="se_time", placeholder="18:00")
+        st.text_input(T("se_place"), key="se_place")
+        st.text_input(T("se_link"), key="se_link", placeholder="https://")
+        st.text_input(T("se_who"), key="se_who")
+        st.button(T("se_save"), type="primary", on_click=cb_side_add, args=(pid,), key="se_go")
+
+
+def side_list(pid: str, d: dict) -> None:
+    events = d.get("side_events") or []
+    if not events:
+        return
+    view = bool(API.get("viewer") and API["viewer"]())
+    with st.container(border=True):
+        st.markdown(f"**{T('se_head')}** · {len(events)}")
+        for e in events:
+            a, b = st.columns([6, 2.4], vertical_alignment="center")
+            went = e.get("status") == "went"
+            when = " ".join(x for x in (e.get("date"), e.get("time")) if x) or T("se_nodate")
+            bits = [plain(x) for x in (when, e.get("place"), e.get("who")) if x]
+            link = e.get("link") or ""
+            if link.startswith(("https://", "http://")) and not any(c in link for c in " ()<>"):
+                bits.append(f"[{T('se_link')}]({link})")
+            badge = f":green-badge[{T('se_went')}]" if went else f":blue-badge[{T('se_going')}]"
+            b_text = f"{badge} **{plain(e.get('name'))}**  \n{' · '.join(bits)}"
+            a.markdown(b_text)
+            if view:
+                continue
+            with b.container(horizontal=True, horizontal_alignment="right", gap="small"):
+                st.button(T("se_undo") if went else T("se_mark"), key=f"se_t_{e['id']}", type="tertiary",
+                          on_click=cb_side, args=(pid, "side_undo" if went else "side_went", e["id"]))
+                st.button(T("se_del"), key=f"se_x_{e['id']}", type="tertiary", icon=":material/delete:",
+                          on_click=cb_side, args=(pid, "side_del", e["id"]))
+
+
+def plain(x) -> str:
+    """Typed text shown inside Markdown as plain text."""
+    return re.sub(r"([\\`*_{}\[\]<>#|~$:])", r"\\\1", str(x or ""))
+
+
 def program_view(pid: str):
     w = wc("pg_w", "program", pid)
     if w.data is None:
@@ -1409,6 +1559,7 @@ def program_view(pid: str):
         st.button(T("back"), on_click=cb_close)
         return
     d, g = w.data, w.gen
+    apply_op(pid, d)
     top1, top2 = st.columns([5, 1.6], vertical_alignment="center")
     top1.button(T("back"), on_click=cb_close, type="tertiary")
     if w.meta.get("updated_at"):
@@ -1420,6 +1571,8 @@ def program_view(pid: str):
     st.caption(" · ".join(x for x in (d.get("client"), period_md(d),
                                       T("n_startups", n=len(d.get('startups') or [])),
                                       T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "") if x))
+    quick_bar(pid, d)
+    side_list(pid, d)
     # The open tab survives reruns (it is tracked by key) and coming back from another page (remembered here).
     # It is remembered by position, so switching the language keeps the same tab open.
     labels = [T(k) for k in TAB_KEYS]

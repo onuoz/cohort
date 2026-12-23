@@ -33,6 +33,10 @@ template and everything in it can be changed.
 * The page lists **deadlines in the next two weeks** across all programs and a card per program with its
   progress.
 * Inside a program:
+  * **Log what we did** (above the tabs): pick a stage or type a new one, who ran it, the date and a note, and it is
+    saved as done.
+  * **Side events**: events the team plans to attend (date, time, place, link, who is going), marked attended with
+    one click. They are kept apart from the stages, so they do not change progress or reports.
   * **Overview**: name, client, dates, PM, team, objective, budget, and the business matching events that
     belong to the program (their meetings count toward the KPIs and reports).
   * **Stages & schedule**: a table of stages with status, dates, owner and notes, a timeline with today marked,
