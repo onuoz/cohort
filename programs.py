@@ -20,6 +20,7 @@ import streamlit.components.v1 as components
 import ai
 import company
 import docgen
+import sides
 from i18n import lang
 from zoneinfo import ZoneInfo
 
@@ -86,7 +87,7 @@ STR = {
     "all_done": ("All stages done", "모든 단계 완료"),
     "tab_overview": ("Overview", "개요"), "tab_stages": ("Stages & schedule", "단계·일정"),
     "tab_startups": ("Startups", "참가사"), "tab_intake": ("Intake interview", "Intake interview"),
-    "tab_kpi": ("Results & KPIs", "성과·KPI"), "tab_report": ("Reports", "보고서"),
+    "tab_kpi": ("Results & KPIs", "성과·KPI"), "tab_report": ("Reports", "보고서"), "tab_sides": ("Side events", "부대행사"),
     "events_link": ("Business matching events in this program", "이 프로그램의 비즈매칭 일정"),
     "events_help": ("Their meetings count toward KPIs and reports.", "여기서 고른 일정의 미팅이 KPI와 보고서에 들어가요."),
     "no_events": ("No business matching schedule yet. Make one on the Business matching page.",
@@ -651,11 +652,19 @@ def _get(slot: str, data: dict, f: str) -> str:
         return (data.get("answers") or {}).get(f) or ""
     if slot == "rp_w" and f not in ("title", "byline"):
         return (data.get("sections") or {}).get(f) or ""
+    if slot == "pg_w" and f.startswith("side/"):   # a box of a side event: side/<event id>/<field>
+        _, eid, name = f.split("/", 2)
+        return str(((data.get("sides") or {}).get(eid) or {}).get(name) or "")
     return data.get(f) or ""
 
 
 def _put(slot: str, data: dict, f: str, v: str) -> None:
-    if slot == "pg_w":
+    if slot == "pg_w" and f.startswith("side/"):
+        _, eid, name = f.split("/", 2)
+        ev = (data.get("sides") or {}).get(eid)
+        if ev is not None and (name != "name" or v.strip()) and str(ev.get(name) or "") != v:
+            ev[name] = v
+    elif slot == "pg_w":
         if f != "name" or v.strip():
             data[f] = v
     elif slot == "ik_w":
@@ -1340,6 +1349,7 @@ def hub():
                 past.append((dd, p, s_))
             elif dd <= t + timedelta(days=14):
                 soon.append((dd, p, s_))
+        soon += [(dd, p, x) for dd, x in sides.due_soon(p, t)]   # side events and their to-dos
 
     def due_row(dd, p, s_, late: bool):
         a, b, c = st.columns([0.7, 6, 1.4], vertical_alignment="center")
@@ -1391,7 +1401,7 @@ def hub():
 
 
 # ---------------------------------------------------------------- one program
-TAB_KEYS = ("tab_overview", "tab_stages", "tab_startups", "tab_intake", "tab_kpi", "tab_report")
+TAB_KEYS = ("tab_overview", "tab_stages", "tab_startups", "tab_intake", "tab_kpi", "tab_report", "tab_sides")   # new tabs go last: the open tab is remembered by position
 
 
 def period_md(d: dict) -> str:
@@ -1429,7 +1439,8 @@ def program_view(pid: str):
     if ss().get(tkey) in labels:
         mem[pid] = labels.index(ss()[tkey])
     parts = (lambda: tab_overview(pid, d), lambda: tab_stages(d, g), lambda: tab_startups(pid, d),
-             lambda: tab_intake(pid, d, g), lambda: tab_kpi(pid, d, g), lambda: tab_report(pid, d, g))
+             lambda: tab_intake(pid, d, g), lambda: tab_kpi(pid, d, g), lambda: tab_report(pid, d, g),
+             lambda: sides.tab(pid, d))
     for tab, draw in zip(tabs, parts):
         if tab.open is False:   # only the open tab is drawn: a click on another tab reruns anyway
             continue

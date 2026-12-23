@@ -45,7 +45,7 @@ def _fresh(names: tuple) -> None:
         mod._src_mtime = mt
 
 
-_fresh(("i18n", "company", "store", "docgen", "ai", "programs"))   # dependencies first
+_fresh(("i18n", "company", "store", "docgen", "ai", "sides", "programs"))   # dependencies first
 
 from i18n import COL_LABELS, DIR_LABELS, LANGS, SUMMARY_KO, T, lang   # noqa: E402
 from store import Store   # noqa: E402

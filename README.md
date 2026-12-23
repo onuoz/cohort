@@ -10,6 +10,7 @@ booklets and one-page profiles. It also builds optimal, conflict-free 1:1 busine
 bizmatching/
 ├── app.py                 # pages, company directory, business matching (CP-SAT model, board, Excel export)
 ├── programs.py            # Programs page: stages, startups, intake, KPIs and outcomes, documents
+├── sides.py               # side events: details, budget, run of show, guests and check-in, to-dos, invitation
 ├── company.py             # company fields, profile layout and investment stages
 ├── docgen.py              # documents from the data (reports, intake, company booklet), Markdown -> .hwpx (한글)
 ├── ai.py                  # optional AI drafts (Claude API)
@@ -64,6 +65,12 @@ template and everything in it can be changed.
       부가세 and 합계, and conditions. **Our company** holds the supplier details once for the whole team.
     * **New program** can also start from a 공문: the name, client and dates fill in, and the budget, tasks and
       quote come along.
+
+  * **Side events**: networking parties, dinners and demo nights. Paste a chat message or an email and the date,
+    time, head count, budget, sponsor and venue fill in (no AI). Each event has a budget (planned, actual and what
+    is left), a run of show, to-dos, a guest list (paste rows from a sheet, or add the partners in Companies), a
+    check-in screen for phones with walk-ins, and an invitation in English and Korean. **Excel** downloads it all.
+    Its to-dos and the event day show under the deadlines on the first page.
 
 Everything is saved as you type. In the team workspace programs are shared (table `bm_docs`); when two people
 change the same program at the same moment, both changes are kept unless they touched the same field, in which
