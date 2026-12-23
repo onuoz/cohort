@@ -64,18 +64,16 @@ STR = {
     "sched_from": ("Date", "날짜"), "sched_to": ("Until (leave empty for one day)", "끝나는 날 (하루면 비워두기)"),
     "sched_owner": ("Owner", "담당"), "sched_note": ("Note", "메모"), "sched_note_ph": ("Place, time, speakers", "장소, 시간, 연사"),
     "sched_go": ("Add", "추가하기"), "sched_added": ("{n} added to the schedule.", "일정에 추가했어요 ({n})."),
-    "qu_done": ("Log what we did", "한 일 기록"), "qu_side": ("Add side event", "Side event 추가"),
-    "qu_what": ("What did we do?", "어떤 일정인가요?"), "qu_new": ("Something not on the list", "목록에 없는 일정 직접 입력"),
-    "qu_name": ("Name", "이름"), "qu_by": ("Who ran it", "진행한 사람"), "qu_by_ph": ("Lital", "Lital"),
-    "qu_date": ("Date", "날짜"), "qu_memo": ("Note (optional)", "메모 (선택)"),
-    "qu_save_done": ("Save as done", "완료로 저장"), "qu_logged": ("Saved as done: {n}", "완료로 기록했어요 ({n})."),
+    "td_head": ("To do", "남은 일정"), "td_done": ("Done", "완료"), "qu_side": ("Add side event", "Side event 추가"),
+    "qu_name": ("Name", "이름"),
+    "qu_date": ("Date", "날짜"),
     "se_head": ("Side events", "Side events"), "se_place": ("Place", "장소"), "se_link": ("Link", "링크"),
     "se_who": ("Who is going", "가는 사람"), "se_time": ("Time", "시간"), "se_save": ("Add", "추가하기"),
     "se_added": ("Side event added: {n}", "Side event를 추가했어요 ({n})."),
     "se_need": ("Give the event a name.", "행사 이름을 넣어주세요."),
     "se_going": ("Going", "참석 예정"), "se_went": ("Attended", "다녀옴"),
     "se_mark": ("We went", "다녀왔어요"), "se_undo": ("Undo", "되돌리기"), "se_del": ("Delete", "삭제"),
-    "se_nodate": ("Date to be set", "날짜 미정"), "qu_view": ("Press Edit at the top to record.", "위의 편집 버튼을 누르면 기록할 수 있어요."),
+    "se_nodate": ("Date to be set", "날짜 미정"), "qu_view": ("Press Edit at the top to change things.", "위의 편집 버튼을 누르면 바꿀 수 있어요."),
     "sched_need": ("Give it a name and a date.", "일정 이름과 날짜를 넣어주세요."),
     "p_name": ("Program name", "프로그램 이름"), "p_client": ("Client", "발주처"),
     "p_template": ("Template", "템플릿"), "p_start": ("Start", "시작일"), "p_end": ("End", "종료일"),
@@ -1415,20 +1413,6 @@ def period_md(d: dict) -> str:
 
 
 # ---------------------------------------------------------------- quick updates (what we did, side events)
-def cb_log_done(pid: str):
-    s = ss()
-    sid = s.get("qu_pick") or ""
-    name = " ".join((s.get("qu_name") or "").split())
-    if not sid and not name:
-        s.pg_flash = ("error", T("sched_need"))
-        return
-    s["pg_op"] = (pid, "done", {"id": sid, "name": name, "date": iso(s.get("qu_date")),
-                                "by": (s.get("qu_by") or "").strip(), "memo": (s.get("qu_memo") or "").strip()})
-    for k in ("qu_name", "qu_by", "qu_memo"):
-        s[k] = ""
-    s["qu_pick"] = ""
-
-
 def cb_side_add(pid: str):
     s = ss()
     name = " ".join((s.get("se_name") or "").split())
@@ -1455,29 +1439,15 @@ def apply_op(pid: str, d: dict) -> None:
     _, what, x = op
     if what == "done":
         stages = [dict(s_) for s_ in d.get("stages") or []]
-        hit = next((s_ for s_ in stages if x["id"] and s_.get("id") == x["id"]), None)
+        hit = next((s_ for s_ in stages if s_.get("id") == x["id"]), None)
         if hit is None:
-            if not x["name"]:
-                return
-            hit = {"id": new_id("s"), "name": x["name"], "start": x["date"], "due": x["date"], "owner": "",
-                   "note": "", "checklist": []}
-            at = next((i for i, o in enumerate(stages) if (o.get("start") or o.get("due") or "9") > x["date"]), len(stages))
-            stages.insert(at, hit)
-        elif x["date"]:   # the day it really happened
-            span = hit.get("start") and hit.get("due") and hit["start"] != hit["due"]
-            if not span:
-                hit["start"] = x["date"]
-            hit["due"] = x["date"]
+            return
         hit["status"] = "done"
-        if x["by"]:
-            hit["owner"] = x["by"]
-        if x["memo"]:
-            hit["note"] = x["memo"]
         d["stages"] = stages
         for key, e in ss()["pg_w"].reg.items():
             if key.startswith(wkey("pg_w", "stages")):
                 e["restart"] = True
-        ss().pg_flash = ("success", T("qu_logged", n=hit.get("name")))
+        ss().pg_flash = ("success", T("marked_done", s=say(hit.get("name"))))
     else:
         events = [dict(e) for e in d.get("side_events") or []]
         if what == "side_add":
@@ -1493,22 +1463,33 @@ def apply_op(pid: str, d: dict) -> None:
     ss()["_pg_rerun"] = True
 
 
+def todo_list(pid: str, d: dict) -> None:
+    """Stages already due, and the next two coming up, each with a button that marks it done."""
+    t = today()
+    open_ = sorted((s_ for s_ in d.get("stages") or [] if s_.get("status") != "done" and pdate(s_.get("due"))),
+                   key=lambda s_: pdate(s_["due"]))
+    show = [s_ for s_ in open_ if pdate(s_["due"]) <= t] + [s_ for s_ in open_ if pdate(s_["due"]) > t][:2]
+    if not show:
+        return
+    view = bool(API.get("viewer") and API["viewer"]())
+    with st.container(border=True):
+        st.markdown(f"**{T('td_head')}**")
+        for s_ in show:
+            a, b = st.columns([6, 1.2], vertical_alignment="center")
+            due = pdate(s_["due"])
+            color = "red" if due < t else "blue"
+            a.markdown(f":{color}-badge[{dday(due)}] **{plain(say(s_.get('name')))}** · {due.isoformat()}")
+            if not view:
+                with b.container(horizontal=True, horizontal_alignment="right"):
+                    st.button(T("td_done"), key=f"td_{pid}_{s_.get('id')}", icon=":material/check:",
+                              on_click=cb_side, args=(pid, "done", s_.get("id")))
+
+
 def quick_bar(pid: str, d: dict) -> None:
     if API.get("viewer") and API["viewer"]():
         st.caption(T("qu_view"))
         return
     bar = st.container(horizontal=True, gap="small")
-    with bar.popover(T("qu_done"), icon=":material/task_alt:", type="primary"):
-        open_ = {s_["id"]: say(s_.get("name")) for s_ in d.get("stages") or [] if s_.get("status") != "done"}
-        drop_if_invalid("qu_pick", lambda v: v == "" or v in open_)
-        pick = st.selectbox(T("qu_what"), ["", *open_], format_func=lambda x: open_.get(x) or T("qu_new"), key="qu_pick")
-        if not pick:
-            st.text_input(T("qu_name"), key="qu_name", placeholder=T("sched_ph"))
-        a, b = st.columns(2)
-        a.text_input(T("qu_by"), key="qu_by", placeholder=T("qu_by_ph"))
-        b.date_input(T("qu_date"), value=today(), key="qu_date")
-        st.text_input(T("qu_memo"), key="qu_memo")
-        st.button(T("qu_save_done"), type="primary", on_click=cb_log_done, args=(pid,), key="qu_go")
     with bar.popover(T("qu_side"), icon=":material/local_activity:"):
         st.text_input(T("qu_name"), key="se_name", placeholder="Korea Night @ CES")
         a, b = st.columns(2)
@@ -1571,6 +1552,7 @@ def program_view(pid: str):
     st.caption(" · ".join(x for x in (d.get("client"), period_md(d),
                                       T("n_startups", n=len(d.get('startups') or [])),
                                       T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "") if x))
+    todo_list(pid, d)
     quick_bar(pid, d)
     side_list(pid, d)
     # The open tab survives reruns (it is tracked by key) and coming back from another page (remembered here).
