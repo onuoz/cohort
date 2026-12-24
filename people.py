@@ -52,8 +52,18 @@ STR = {
     "find_cap": ("Search looks at public web results only, so recent posts are often missing. To see the newest posts, "
                  "open the search on LinkedIn and paste what you find below.",
                  "찾기는 웹에 공개된 결과만 보여줘서 최근 글은 빠질 때가 많아요. 최신 글은 LinkedIn에서 열어 보고 아래에 붙여넣으세요."),
-    "find_off": ("Search needs a Claude API key in the app's secrets (see README). Opening LinkedIn and pasting links "
-                 "work without it.", "찾기는 앱 설정에 Claude API 키를 넣어야 쓸 수 있어요 (README 참고). LinkedIn에서 열기와 링크 붙여넣기는 키 없이도 돼요."),
+    "find_free": ("1. Open the search on LinkedIn (newest posts of the last month; sign in there first).  \n"
+                  "2. On a post by someone worth meeting, press ⋯ and copy the link to the post.  \n"
+                  "3. Paste the links below, as many as you like. Names and dates are filled in from them.",
+                  "1. LinkedIn에서 열기를 누르세요. 최근 한 달 글이 최신순으로 나와요. LinkedIn에 먼저 로그인하세요.  \n"
+                  "2. 만나고 싶은 사람의 글에서 ⋯를 누르고 글 링크를 복사하세요.  \n"
+                  "3. 아래에 링크를 여러 개 붙여넣으세요. 이름과 쓴 날짜가 자동으로 채워져요."),
+    "need_links": ("No links to posts or profiles were found. Copy the link from the ⋯ menu of a post.",
+                   "글이나 프로필 링크를 찾지 못했어요. 글의 ⋯ 메뉴에서 링크를 복사해 붙여넣어 주세요."),
+    "no_author": ("{n} links do not say who wrote the post. Paste that person's profile link instead.",
+                  "링크 {n}개는 누가 썼는지 알 수 없어요. 그 사람의 프로필 링크를 붙여넣어 주세요."),
+    "paste_free": ("Paste LinkedIn links", "LinkedIn 링크 붙여넣기"),
+    "paste_free_ph": ("Links to posts or profiles, one per line", "글이나 프로필 링크를 한 줄에 하나씩"),
     "finding": ("Searching…", "찾는 중이에요…"),
     "paste": ("Paste what you found on LinkedIn", "LinkedIn에서 본 내용 붙여넣기"),
     "paste_ph": ("Post or profile links, or the text of the results page copied as it is",
@@ -423,18 +433,19 @@ def cb_delete(pid: str):
 
 def _show_found(rows: list[dict], none: str) -> None:
     s = ss()
-    s.ppl_finding = True   # stays open for the next search
     s.ppl_found = {"pid": s.get("ppl_pid"), "rows": rows, "n": (s.get("ppl_found") or {}).get("n", 0) + 1} if rows else None
     if not rows:
         s.pg_flash = ("info", T(none))
 
 
 def cb_paste():
+    ss().ppl_finding = True   # a message above the box must not fold it up
     text = str(ss().get("ppl_paste") or "")
     rows = from_links(text)
     if not rows and text.strip():
         if not ai.available():
-            ss().pg_flash = ("info", T("find_off"))
+            n = len(_LINK.findall(text))
+            ss().pg_flash = ("info", T("no_author", n=n) if n else T("need_links"))
             return
         if len(text) > PASTE_MAX:
             ss().pg_flash = ("warning", T("paste_long"))
@@ -448,9 +459,13 @@ def cb_paste():
     _show_found(rows, "paste_none")
     if rows:
         ss().ppl_paste = ""
+        lost = sum(1 for u in _LINK.findall(text) if not from_link(u))
+        if lost:
+            ss().pg_flash = ("info", T("no_author", n=lost))
 
 
 def cb_find():
+    ss().ppl_finding = True   # a message above the box must not fold it up
     q = " ".join(str(ss().get("ppl_kw") or "").split())
     if not q:
         return
@@ -524,13 +539,18 @@ def _finder(ev: dict) -> None:
         row = st.container(horizontal=True, vertical_alignment="bottom")
         s.setdefault("ppl_kw", f'"{ev["name"]}" attending' if ev["name"] else "")
         kw = row.text_input(T("kw"), key="ppl_kw").strip()
-        row.button(T("go_find"), key="ppl_find", type="primary", icon=":material/search:", on_click=cb_find,
-                   disabled=not on or not kw)
+        if on:   # costs money per search, so it is only there once a key is set
+            row.button(T("go_find"), key="ppl_find", type="primary", icon=":material/search:", on_click=cb_find,
+                       disabled=not kw)
         row.link_button(T("open_li"), f"https://www.linkedin.com/search/results/content/?keywords={quote(kw)}"
                         "&datePosted=%22past-month%22&sortBy=%22date_posted%22", icon=":material/open_in_new:",
-                        disabled=not kw)
-        st.caption(T("find_cap" if on else "find_off"))
-        st.text_area(T("paste"), key="ppl_paste", placeholder=T("paste_ph"), height=90)
+                        type="secondary" if on else "primary", disabled=not kw)
+        if on:
+            st.caption(T("find_cap"))
+        else:
+            st.markdown(T("find_free"))
+        st.text_area(T("paste" if on else "paste_free"), key="ppl_paste", placeholder=T("paste_ph" if on else "paste_free_ph"),
+                     height=110)
         st.button(T("go_paste"), key="ppl_go_paste", icon=":material/person_search:", on_click=cb_paste)
         found = s.get("ppl_found")
         if not found or found["pid"] != s.get("ppl_pid"):
