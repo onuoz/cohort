@@ -16,7 +16,8 @@ bizmatching/
 ├── ai.py                  # optional AI drafts (Claude API)
 ├── store.py               # team workspace database (events, directory, program documents)
 ├── i18n.py                # English and Korean text
-├── board/ summary/ local/ # browser components: matching board, summary, browser backup
+├── eventmerge.py          # joins two people's changes to one event, so neither is lost
+├── board/ summary/ local/ onsite/ # browser components: matching board, summary, browser backup, on-site phone page
 ├── static/                # Pretendard font (SIL Open Font License) and the Cohort logo
 ├── requirements.txt
 └── .streamlit/config.toml # theme, font, upload limit
@@ -203,6 +204,13 @@ becomes a new field.
 - Status chips: `Scheduled`, `Ongoing`, `Done`, `No-Show`. On the event day, statuses follow the clock automatically and the current slot is marked NOW. The board refreshes every 30 s.
 - The live status board lets you override any meeting, for example to mark a No-Show. A manual status always wins over the clock.
 - An independent verifier re-checks every hard rule on the final schedule and shows the result.
+
+**On-site page** (`/onsite`, built for a phone)
+- One time slot at a time, with a list of tables. *Done* and *No show* are one tap each.
+- After a no-show it asks who is missing, then lists who can step in now. *Put in* swaps the meeting on the shared schedule, and *Undo* puts it back.
+- After *Done*, one tap records an outcome (NDA, MOU, PoC and so on) in the linked program. Tap again to remove it.
+- *Practice* runs the same screen without saving anything.
+- When two people change the same event at once, both changes are kept. If they pick the same team, the first one keeps it and the other is asked to choose again.
 - Startup summary (name, total meetings, partners matched on each day) and host summary.
 - **The board is the page**: it is as tall as the day's schedule, so you scroll the page and the header row follows you. **Full screen** in the board toolbar puts the board over the whole browser window for the event day (Esc to leave).
 - **Find and highlight** on the live board: type or pick a startup or partner and everything else fades, with a line showing their meeting count, polishing time and next meeting. Clicking a waiting startup or a free partner tag does the same.

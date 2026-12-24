@@ -273,7 +273,7 @@ details.fold>summary:hover .sec{color:var(--ink)}
   const PIN = '<svg class="pin" viewBox="0 0 16 16"><path fill="currentColor" d="M10.4 1.2l4.4 4.4-1.5.7-2.5 2.5.3 3.2-1.4 1.4-2.9-2.9L2.6 14.7l-1.3-1.3 4.2-4.2-2.9-2.9L4 4.9l3.2.3 2.5-2.5z"/></svg>';
   let D = null;            // static data for the day (people, rows, colours)
   let S = null;            // editable state: meetings, parked, polish, statuses
-  let version = null;
+  let version = null, loaded = null;   // loaded: the last version that came from the server
   const mine = new Set();  // versions this board produced (to ignore stale echoes)
   const hist = [];
   const openWait = new Set();
@@ -535,7 +535,7 @@ details.fold>summary:hover .sec{color:var(--ink)}
     lastFlash = flash || null;
     version = "js-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7);
     mine.add(version);
-    ST.value({ version: version, day: D.day, meetings: S.meetings, parked: S.parked, polish: S.polish, statuses: S.statuses });
+    ST.value({ version: version, base: loaded, day: D.day, meetings: S.meetings, parked: S.parked, polish: S.polish, statuses: S.statuses });
     render();
   }
   function undo() {
@@ -543,7 +543,7 @@ details.fold>summary:hover .sec{color:var(--ink)}
     const h = hist.pop();
     S.meetings = h.meetings; S.parked = h.parked; S.polish = h.polish; S.statuses = h.statuses;
     version = "js-" + Date.now() + "-u"; mine.add(version);
-    ST.value({ version: version, day: D.day, meetings: S.meetings, parked: S.parked, polish: S.polish, statuses: S.statuses });
+    ST.value({ version: version, base: loaded, day: D.day, meetings: S.meetings, parked: S.parked, polish: S.polish, statuses: S.statuses });
     render(); toast(tr("Undone"));
   }
 
@@ -1210,7 +1210,7 @@ details.fold>summary:hover .sec{color:var(--ink)}
     data.hosts.forEach((h) => (D.hosts[h.name] = { avail: toSet(h.avail), color: h.color, text: h.text, contact: h.contact,
       kind: h.kind || "", only: h.only || "", prefer: h.prefer || "", maxM: h.maxM }));
     S = { meetings: data.meetings || [], parked: data.parked || [], polish: data.polish || [], statuses: data.statuses || {} };
-    version = data.version; hist.length = 0;
+    version = loaded = data.version; mine.clear(); hist.length = 0;
     fillList();
     hookStick();
     if (full) { try { window.frameElement.classList.add("bm-fs"); } catch (e) {} }

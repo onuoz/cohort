@@ -9,6 +9,7 @@ Run locally:   streamlit run app.py
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import json
@@ -45,7 +46,7 @@ def _fresh(names: tuple) -> None:
         mod._src_mtime = mt
 
 
-_fresh(("i18n", "company", "store", "docgen", "ai", "sides", "programs"))   # dependencies first
+_fresh(("i18n", "company", "store", "docgen", "ai", "sides", "programs", "eventmerge"))   # dependencies first
 
 from i18n import COL_LABELS, DIR_LABELS, LANGS, SUMMARY_KO, T, lang   # noqa: E402
 from store import Store   # noqa: E402
@@ -53,6 +54,7 @@ import company   # noqa: E402
 import ai   # noqa: E402
 import docgen   # noqa: E402
 import programs   # noqa: E402
+import eventmerge   # noqa: E402
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -70,6 +72,7 @@ APP_TITLE = "Cohort"
 BRAND = Path(__file__).parent / "static" / "brand"
 LOCAL = components.declare_component("bizmatch_local", path=str(Path(__file__).parent / "local"))
 SUMMARY = components.declare_component("bizmatch_summary", path=str(Path(__file__).parent / "summary"))
+ONSITE = components.declare_component("bizmatch_onsite", path=str(Path(__file__).parent / "onsite"))
 BOARD = components.declare_component("bizmatch_board", path=str(Path(__file__).parent / "board"))
 STATUSES = ["Scheduled", "Ongoing", "Done", "No-Show"]
 STATUS_CHOICES = ["Auto"] + STATUSES
@@ -2484,7 +2487,7 @@ def place_restore(nav) -> None:
         ss().pg_open, ss().pg_closed = place["program"], False
         st.query_params["program"] = place["program"]
     page = place.get("page")
-    if page in ("companies", "matching") and page in PAGES:
+    if page in ("companies", "matching", "onsite") and page in PAGES:
         st.switch_page(PAGES[page])
 
 
@@ -2522,7 +2525,12 @@ def open_event(eid: str) -> bool:
         ss().flash = ("error", T("ws_missing"))
         ss().event_id = None
         return False
+    old = ss().get("result") if ss().get("event_id") == eid else None
     load_project(json.loads(row["data"]), live=False)
+    if old and ss().result:   # the same event again: the board on screen stays, so an edit on its way still counts
+        ss().result.update({k: old[k] for k in ("id", "applied", "sum_applied", "seen", "last") if k in old})
+        ss().result["version"] = f"py-load-{int(_time.time() * 1000)}"
+    ss().ev_base = json.loads(row["data"])
     items = S.items(eid)
     ss().statuses = {r["item_id"]: r["value"] for r in items if r["kind"] == "status" and r["value"] in STATUSES}
     ss().pol_notes = {r["item_id"]: r["value"] for r in items if r["kind"] == "note" and r["value"]}
@@ -2603,25 +2611,44 @@ def autosave():
     d = project_dict(live=False)
     txt = canon(d)
     h = hashlib.sha1(txt.encode()).hexdigest()
+    again = False
     if ss().get("saved_hash") is None:
-        ss().saved_hash = h
+        ss().saved_hash, ss().ev_base = h, json.loads(txt)
     elif h != ss().saved_hash:
         v = S.save(eid, d["config"]["name"], txt, ss().ev_version, me())
         if v:
             ss().ev_version, ss().saved_hash, ss().ev_by, ss().ev_at = v, h, me(), _time.time()
+            ss().ev_base = json.loads(txt)
         else:
-            row = S.get(eid)
-            if row and canon(json.loads(row["data"])) == txt:
-                ss().ev_version, ss().saved_hash = row["version"], h
-            else:
-                ss().pending_reload = ("conflict", (row or {}).get("updated_by") or "")
-                st.rerun()
+            again = merge_save(S, eid, json.loads(txt), h)
     cur, old = items_map(), ss().get("items_synced", {})
     rows = [(k[0], k[1], v) for k, v in cur.items() if old.get(k) != v] + \
            [(k[0], k[1], "") for k in old if k not in cur]
     if rows:
         S.put_items(eid, rows, me())
         ss().items_synced = cur
+    if again:   # after the statuses are saved: opening the event again reads them back
+        st.rerun()
+
+
+def merge_save(S: Store, eid: str, mine: dict, h: str) -> bool:
+    """Somebody else saved first: put what changed here on top of their version. True when the event has to be
+    opened again to show the result."""
+    base = ss().get("ev_base") or mine
+    for _ in range(4):
+        row = S.get(eid)
+        if not row or row.get("archived"):
+            break
+        theirs = json.loads(row["data"])
+        if theirs == mine:
+            ss().ev_version, ss().saved_hash, ss().ev_base = row["version"], h, mine
+            return False
+        doc, lost = eventmerge.merge_event(base, mine, theirs)
+        if doc == theirs or S.save(eid, doc["config"]["name"], canon(doc), row["version"], me()):
+            ss().pending_reload = ("conflict" if lost else "merged", row.get("updated_by") or "")
+            return True
+    ss().pending_reload = ("conflict", "")
+    return True
 
 
 @st.fragment(run_every=10)
@@ -2741,6 +2768,29 @@ def board_payload(day, cfg, slots, startups, hosts, r) -> dict:
     }
 
 
+def board_state(r, day: int) -> dict:
+    """What the board of one day shows, to compare with later."""
+    return copy.deepcopy({**{k: [m for m in r.get(k, []) if m["day"] == day] for k in eventmerge.LISTS},
+                          "statuses": dict(ss().statuses)})
+
+
+def board_seen(r, day: int, version: str) -> None:
+    """Remember what was sent to the board under this version. An edit names the version it started from."""
+    seen = r.setdefault("seen", {}).setdefault(day, {})
+    if version not in seen:
+        seen[version] = board_state(r, day)
+        for old in list(seen)[:-8]:
+            del seen[old]
+
+
+def board_base(r, day: int, val: dict) -> dict | None:
+    """The state the board's edits started from: its last edit handled here, else what it was sent."""
+    last = r.get("last", {}).get(day)
+    if last and last["base"] == val.get("base"):
+        return last["state"]
+    return r.get("seen", {}).get(day, {}).get(val.get("base"))
+
+
 def apply_board(r, cfg, slots, startups, hosts, day, val) -> bool:
     """Take the edits made on the board (moves, pushes, statuses) into the stored result."""
     if not isinstance(val, dict) or val.get("day") != day or not val.get("version"):
@@ -2749,6 +2799,7 @@ def apply_board(r, cfg, slots, startups, hosts, day, val) -> bool:
         return False
     r.setdefault("applied", []).append(val["version"])
     sl = {x.k: x for x in slots if x.day == day}
+    base, now_ = board_base(r, day, val), board_state(r, day)
     kept = [m for m in r["meetings"] if m["day"] != day]
     new = [asdict(Meeting(day, x["k"], sl[x["k"]].start, sl[x["k"]].end, x["startup"], x["host"],
                           int(x.get("table") or 0), bool(x.get("lock"))))
@@ -2762,6 +2813,18 @@ def apply_board(r, cfg, slots, startups, hosts, day, val) -> bool:
     r["polish"] = [asdict(p) for p in number_polish(pol)]
     ss().statuses = {k: v for k, v in (val.get("statuses") or {}).items() if v in STATUSES}
     r["version"] = val["version"]
+    sent = board_state(r, day)
+    r.setdefault("last", {})[day] = {"base": val.get("base"), "state": sent}
+    if base and base != now_:
+        # a change from another device came in after the board was drawn: keep both, or theirs if they do not fit
+        got = eventmerge.merge_schedule(base, sent, now_)
+        for k in eventmerge.LISTS:
+            r[k] = [m for m in r.get(k, []) if m["day"] != day] + (got or now_)[k]
+        r["polish"] = [asdict(p) for p in number_polish([Polish(**p) for p in r["polish"]])]
+        ss().statuses = programs.merge3(base["statuses"], sent["statuses"], now_["statuses"])[0]
+        r["version"] = f"py-merge-{int(_time.time() * 1000)}"
+        if got is None:
+            ss().flash = ("warning", T("ws_conflict", who="?"))
     r["issues"] = validate(cfg, slots, startups, hosts, [Meeting(**m) for m in r["meetings"]],
                            r.get("packing", "soft"), [Polish(**p) for p in r["polish"]])
     return True
@@ -3102,7 +3165,9 @@ def results_tab():
     for m in meetings:
         counts[m.startup] += 1
     att = [x for x in startups if not x.absent]
-    BOARD(data=board_payload(day, cfg, slots, startups, hosts, r), key=key, default=None)
+    data = board_payload(day, cfg, slots, startups, hosts, r)
+    board_seen(r, day, data["version"])
+    BOARD(data=data, key=key, default=None)
 
     c = st.columns(5)
     c[0].metric(T("m_meetings"), len(meetings), T("unplaced", n=len(parked)) if parked else None,
@@ -5228,6 +5293,7 @@ def main():
     PAGES["companies"] = st.Page(companies_page, title=T("nav_companies"), icon=":material/apartment:",
                                  url_path="companies")
     PAGES["matching"] = st.Page(matching_page, title=T("nav_matching"), icon=":material/handshake:", url_path="matching")
+    PAGES["onsite"] = st.Page(onsite_page, title=T("nav_onsite"), icon=":material/table_restaurant:", url_path="onsite")
     nav = st.navigation(list(PAGES.values()), position="top" if ready else "hidden")   # keeps /matching links after login
     if not ready:
         top_bar(False)
@@ -5336,7 +5402,189 @@ def data_popover():
                              args=("up_backup",), help=T("data_restore_cap"))
 
 
-def matching_page():
+# --------------------------------------------------------------------------------------
+# On site: every table of the running slot on a phone (custom component in ./onsite)
+# --------------------------------------------------------------------------------------
+# The screen sends small steps ("this pair did not come", "put her in") rather than its whole state. Each step is
+# done here on the newest schedule, saved, and only then confirmed back to the phone.
+
+def onsite_program(eid: str, startup: str = "") -> str | None:
+    """The program this event is linked to (the one that has the startup, when several are)."""
+    hits = [p for p in programs.Docs().list("program", with_data=True) if eid in (p["data"].get("events") or [])]
+    mine = [p for p in hits if norm(startup) in {norm(n) for n in p["data"].get("startups") or []}]
+    return (mine or hits or [{"id": None}])[0]["id"]
+
+
+def onsite_outcome(eid: str, op: dict, cfg: EventConfig) -> str | None:
+    """Add or take back one line of the program's outcome log. Returns a message key when it could not."""
+    docs, (startup, host) = programs.Docs(), op["mid"].split("|", 1)
+    pid = onsite_program(eid, startup)
+    if not pid:
+        return "on_noprog"
+    for _ in range(4):   # somebody may be saving the same program right now: read again and retry
+        d, v, _m = docs.get("program", pid)
+        if not d:
+            return "on_noprog"
+        outs = d.get("outcomes") or []
+        same = [o for o in outs if norm(o.get("startup")) == norm(startup) and norm(o.get("partner")) == norm(host)
+                and o.get("type") == op["type"]]
+        if bool(op.get("on")) == bool(same):
+            return None
+        if op.get("on"):
+            outs = outs + [{"id": programs.new_id("o"), "date": now_for(cfg).date().isoformat(), "startup": startup,
+                            "partner": host, "type": op["type"], "amount": None, "note": ""}]
+        elif any(o.get("note") or o.get("amount") for o in same):
+            return "on_keep"
+        else:
+            outs = [o for o in outs if o not in same]
+        d["outcomes"] = outs
+        if docs.put("program", pid, d, v, name=d.get("name", "")) is not None:
+            return None
+    return "on_gone"
+
+
+def onsite_step(r: dict, op: dict, slots: list[Slot]) -> tuple[str, str] | None:
+    """One status, substitution or undo on the stored result. Returns (message key, name) when it does not fit."""
+    sts, mid, sl = ss().statuses, op.get("mid"), {x.k: x for x in slots}
+
+    def status(i: str, v) -> None:
+        if v in STATUSES:
+            sts[i] = v
+        else:
+            sts.pop(i, None)
+
+    def key(m: dict) -> str:
+        return f"{m['startup']}|{m['host']}"
+
+    def fits(meetings: list, m: dict) -> str | None:   # who or what is in the way
+        for x in meetings:
+            if x["k"] == m["k"]:
+                for f in ("startup", "host", "table"):
+                    if x[f] == m[f]:
+                        return str(m[f])
+        if any(p["k"] == m["k"] and p["startup"] == m["startup"] for p in r.get("polish", [])):
+            return m["startup"]
+        return None
+
+    ms, parked = list(r["meetings"]), list(r.get("parked", []))
+    if op["t"] == "status":
+        status(mid, op.get("v"))
+        return None
+    if op["t"] == "swap":
+        a = next((m for m in ms if key(m) == mid), None)
+        if not a:
+            return "on_gone", ""
+        s, h = (op["who"], a["host"]) if op["side"] == "s" else (a["startup"], op["who"])
+        new = {**a, "startup": s, "host": h, "lock": False}
+        rest = [m for m in ms if key(m) not in (mid, key(new))]
+        if fits(rest, new):
+            return "on_taken", op["who"]
+        r["meetings"] = rest + [new]
+        r["parked"] = [m for m in parked if key(m) not in (mid, key(new))] + [
+            asdict(Meeting(a["day"], -1, 0, 0, a["startup"], a["host"]))]
+        status(mid, "No-Show")
+        status(key(new), None)
+        return None
+    if op["t"] == "unswap":   # the substitute goes back to where they were, the first pair gets the table again
+        put = [(op["mid"], op["k"], op["table"], op.get("lock"))]
+        if op.get("pull"):
+            put.append((op["nid"], *op["pull"]))
+        gone = {op["mid"], op["nid"]}
+        if not any(key(m) == op["nid"] and m["k"] == op["k"] for m in ms):
+            return "on_gone", ""
+        rest = [m for m in ms if key(m) not in gone]
+        for i, k, table, lock in put:
+            if k not in sl:
+                return "on_gone", ""
+            s, h = i.split("|", 1)
+            m = asdict(Meeting(sl[k].day, k, sl[k].start, sl[k].end, s, h, int(table), bool(lock)))
+            who = fits(rest, m)
+            if who:
+                return "on_taken", who
+            rest.append(m)
+        r["meetings"] = rest
+        r["parked"] = [m for m in parked if key(m) not in gone]
+        if op.get("parked"):   # the substitute pair was waiting in Unplaced before
+            r["parked"].append(asdict(Meeting(sl[op["k"]].day, -1, 0, 0, *op["nid"].split("|", 1))))
+        status(op["mid"], op.get("st"))
+        status(op["nid"], op.get("nst"))
+    return None
+
+
+def onsite_apply(r: dict, cfg: EventConfig, slots, startups, hosts, val) -> None:
+    done, moved = ss().setdefault("on_done", []), False
+    for op in (val or {}).get("ops", []) if isinstance(val, dict) else []:
+        if op.get("id") in done or op.get("ev") != str(ss().get("event_id") or "current"):
+            continue
+        done.append(op["id"])
+        if viewer():
+            continue
+        if op["t"] == "outcome":
+            bad = onsite_outcome(op["ev"], op, cfg)
+            bad = bad and (bad, "")
+        else:
+            bad, moved = onsite_step(r, op, slots), True
+        if bad:
+            ss().flash = ("warning", T(bad[0], who=bad[1]) if bad[0] == "on_taken" else T(bad[0]))
+    del done[:-400]
+    if moved:
+        r["meetings"].sort(key=lambda m: (m["k"], m["table"]))
+        r["version"] = f"py-{int(_time.time() * 1000)}"
+        r["issues"] = validate(cfg, slots, startups, hosts, [Meeting(**m) for m in r["meetings"]],
+                               r.get("packing", "soft"), [Polish(**p) for p in r.get("polish", [])])
+
+
+def onsite_day(cfg: EventConfig) -> int:
+    """Today on the show floor; before the event its first day, afterwards the last."""
+    today, dates = now_for(cfg).date(), [cfg.day_date(d) for d in range(len(cfg.days))]
+    return next((i for i, d in enumerate(dates) if d and d >= today), len(dates) - 1 if any(dates) else 0)
+
+
+def onsite_page():
+    st.markdown("<style>@media (max-width:640px){[data-testid='stMainBlockContainer']{padding:3.9rem .75rem 2rem !important}"
+                "[data-testid='stMainBlockContainer']>[data-testid='stVerticalBlock']{gap:.2rem}}"
+                "</style>", unsafe_allow_html=True)
+    ensure_event()
+    flash = ss().pop("flash", None)
+    if flash:
+        st.toast(flash[1], icon=":material/check_circle:" if flash[0] == "success" else ":material/warning:")
+    S, r = store(), ss().result
+    if not r or not r.get("meetings"):
+        st.info(T("gen_first"))
+    else:
+        cfg = EventConfig(**r["cfg"])
+        slots = build_slots(cfg)
+        startups, _ = parse_parties(r["s_df"], "startup", cfg.labels)
+        hosts, _ = parse_parties(r["h_df"], "host", cfg.labels)
+        eid = str(ss().get("event_id") or "current")
+        val = ss().get("onsite")
+        onsite_apply(r, cfg, slots, startups, hosts, val)
+    if S:
+        autosave()   # before the screen is drawn, so what it shows as saved is saved
+    if r and r.get("meetings"):
+        if ss().get("flash"):
+            st.rerun()
+        day = val.get("day") if isinstance(val, dict) and val.get("ev") == eid else None
+        day = day if isinstance(day, int) and 0 <= day < len(cfg.days) else onsite_day(cfg)
+        pid = onsite_program(eid)
+        prog = (programs.Docs().get("program", pid)[0] or {}) if pid else {}
+        ONSITE(data={**board_payload(day, cfg, slots, startups, hosts, r), "ev": eid, "event": cfg.name,
+                     "done": list(ss().get("on_done", [])), "ro": viewer(), "linked": bool(pid),
+                     "days": [{"title": cfg.days[d]["label"] + (f" · {dd.month}/{dd.day}" if (dd := cfg.day_date(d)) else "")}
+                              for d in range(len(cfg.days))],
+                     "types": [[k, v[1] if lang() == "ko" else v[0]] for k, v in programs.OUTCOMES.items()],
+                     "outs": [[f"{o.get('startup')}|{o.get('partner')}", o.get("type")] for o in prog.get("outcomes") or []]},
+               key="onsite", default=None)
+    if S:
+        names = {e["id"]: e["name"] or "Untitled" for e in S.list_events()}
+        if len(names) > 1 and ss().get("event_id") in names:
+            ss().ev_pick = ss().event_id
+            st.selectbox(T("on_pick"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick", on_change=cb_pick)
+        live_sync()
+
+
+def ensure_event() -> None:
+    """Open the shared event, again if somebody else changed it."""
     S = store()
     if S:
         pend = ss().pop("pending_reload", None)
@@ -5345,6 +5593,8 @@ def matching_page():
             msg = T("ws_conflict" if pend[0] == "conflict" else "ws_remote", who=pend[1] or "?")
             if pend[0] == "conflict":
                 ss().flash = ("warning", msg)
+            elif pend[0] == "merged":
+                st.toast(T("ws_merged"))
             elif pend[1] != me():
                 st.toast(msg)
         if not ss().get("event_id"):
@@ -5359,6 +5609,11 @@ def matching_page():
                 d = project_dict(live=False)
                 eid, _ = S.create(d["config"]["name"], canon(d), me())
                 open_event(eid)
+
+
+def matching_page():
+    S = store()
+    ensure_event()
     workspace_bar()
     box = st.container()   # a fixed slot, so a message never moves the tabs (moving them resets the open tab)
     show_flash(box, ss().pop("flash", None))

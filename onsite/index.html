@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Pretendard;font-weight:400;font-display:swap;src:url("../../app/static/fonts/Pretendard-Regular.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:600;font-display:swap;src:url("../../app/static/fonts/Pretendard-SemiBold.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:700;font-display:swap;src:url("../../app/static/fonts/Pretendard-Bold.subset.woff2") format("woff2")}
+:root{--ink:#191F28;--mut:#5F6B7A;--line:#E5E8EB;--panel:#fff;--zone:#F3F5F8;--cob:#2B65D9;--red:#C9333A;--redbg:#FDF0F0;--green:#14804A;--greenbg:#EAF7F0;--amberbg:#FFF5E0}
+body.dark{--ink:#e8ebf3;--mut:#9aa3b8;--line:#2a3350;--panel:#121725;--zone:#1b2234;--cob:#7DA5F5;--red:#FF8A8F;--redbg:#331a22;--green:#6FD6A0;--greenbg:#143024;--amberbg:#3a2f15}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:var(--ink);font:15px/1.35 Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:2px solid var(--cob);outline-offset:2px}
+.head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.head time{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.head .say{flex:1;min-width:0}
+.head b{display:block}.head small{color:var(--mut);display:block;font-size:13px}
+.b{min-height:44px;padding:0 13px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-weight:600;white-space:nowrap}
+.b.pri{background:var(--cob);border-color:var(--cob);color:#fff}
+body.dark .b.pri{color:#0e1117}
+.b.ok[aria-pressed=true]{background:var(--greenbg);border-color:transparent;color:var(--green)}
+.b.no[aria-pressed=true]{background:var(--redbg);border-color:transparent;color:var(--red)}
+.bar{display:flex;align-items:center;gap:10px;border-radius:12px;padding:8px 8px 8px 14px;margin-bottom:8px;background:var(--amberbg)}
+.bar span{flex:1}
+.days{display:flex;gap:6px;overflow-x:auto;margin-bottom:6px;scrollbar-width:none}
+.days button{min-height:40px;padding:0 12px;border-radius:10px;color:var(--mut);font-weight:600;white-space:nowrap}
+.days button[aria-pressed=true]{background:var(--zone);color:var(--ink)}
+.slot{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.slot .st{width:44px;height:44px;font-size:22px;border-radius:10px}
+.slot b{font-size:19px;font-variant-numeric:tabular-nums}.slot span{color:var(--mut);margin-right:auto;padding-left:4px}
+.slot .lk{color:var(--cob);font-weight:600;min-height:44px;padding:0 6px}
+ul{list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:26px 1fr auto;gap:0 8px;align-items:center;min-height:56px;padding:5px 0;border-bottom:1px solid var(--line)}
+.row .n{font-weight:700;font-size:17px;color:var(--mut);text-align:center;font-variant-numeric:tabular-nums}
+.pair{min-width:0}.pair b,.pair small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pair small{color:var(--mut);font-size:13px}
+.row.gone>.pair:not(.nx) b,.row.gone>.pair:not(.nx) small{text-decoration:line-through;color:var(--mut)}
+.row.empty .pair{color:var(--mut)}
+.acts{display:flex;gap:6px}.acts .b{padding:0 11px}
+.nx{display:none}
+.more{grid-column:1/-1;background:var(--zone);border-radius:12px;padding:12px;margin:6px 0 4px}
+.more p{margin:0 0 10px;font-weight:600}.more p small{display:block;color:var(--mut);font-weight:400;font-size:13px;margin-top:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two .b{white-space:normal;min-height:52px;padding:6px 10px}
+.two .b small{display:block;color:var(--mut);font-weight:400;font-size:12.5px}
+.sub{display:flex;align-items:center;gap:10px;padding:7px 0}.sub+.sub{border-top:1px solid var(--line)}
+.sub .pair{flex:1}.sub .pair small{white-space:normal}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips .b[aria-pressed=true]{background:var(--greenbg);color:var(--green);border-color:transparent}
+.link{color:var(--cob);font-weight:600;min-height:44px;padding:0 4px;margin-right:14px}
+.foot{display:flex;align-items:center;gap:8px;padding:12px 0 6px;color:var(--mut);font-size:13px}.foot span{flex:1}
+.foot.bad{color:var(--red);font-weight:600}
+@media (min-width:760px){.row{grid-template-columns:40px 1fr 1fr auto}.nx{display:block}.nx small::before{content:none}.sub{max-width:760px}.two{max-width:620px}}
+.more p,.now small,small{word-break:keep-all}
+</style></head><body><div id="app"></div>
+<script>
+(function () {
+  "use strict";
+  function send(type, data) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*"); }
+  let D = null, REAL = null, S = null;       // D: names and rules, REAL: last state from the server, S: what is shown
+  let queue = [], day = null;                // steps the server has not confirmed yet; the day asked for
+  let at = null, open = null, side = {}, left = {}, note = {}, all = {}, practice = null;
+  const T = (ko, en) => (D && D.lang === "ko" ? ko : en);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmt = (m) => pad(Math.floor(m / 60)) + ":" + pad(Math.floor(m % 60));
+  const slotOf = (k) => D.slots.find((x) => x.k === k);
+  const table = (n) => ((D.names && D.names.table) || "Table") + " " + n;
+
+  function now() {
+    if (practice) return { cmp: 0, m: practice.min };
+    try {
+      const p = {};
+      new Intl.DateTimeFormat("en-CA", { timeZone: D.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })
+        .formatToParts(new Date()).forEach((x) => (p[x.type] = x.value));
+      const t = p.year + "-" + p.month + "-" + p.day;
+      return { cmp: !D.date ? 1 : D.date < t ? -1 : D.date > t ? 1 : 0, m: (+p.hour % 24) * 60 + +p.minute };
+    } catch (e) { return { cmp: 1, m: 0 }; }
+  }
+  function phase(sl) { const n = now(); return n.cmp < 0 ? "past" : n.cmp > 0 ? "next" : n.m < sl.start ? "next" : n.m < sl.end ? "now" : "past"; }
+  function focus() {                         // the running slot, else the next one, else the last
+    return D.slots.find((x) => phase(x) === "now") || D.slots.find((x) => phase(x) === "next") || D.slots[D.slots.length - 1];
+  }
+
+  // ---------------- who can step in: the same rules and order as "Who steps in?" on the matching board ----------------
+  function busy(st, k) {
+    const s = new Set(), h = new Set();
+    st.meetings.forEach((m) => { if (m.k === k) { s.add(m.startup); h.add(m.host); } });
+    st.polish.forEach((p) => { if (p.k === k) s.add(p.startup); });
+    return { s: s, h: h };
+  }
+  function subs(m, sd) {
+    const k = m.k, b = busy(S, k), cnt = {}, out = [];
+    S.meetings.forEach((x) => { cnt[x.startup] = (cnt[x.startup] || 0) + 1; cnt[x.host] = (cnt[x.host] || 0) + 1; });
+    const st = sd === "s", list = st ? D.startups : D.hosts;
+    list.forEach((c) => {
+      const s = st ? c.name : m.startup, h = st ? m.host : c.name, S_ = D.startups.find((x) => x.name === s);
+      if (c.name === (st ? m.startup : m.host) || c.avail.indexOf(k) < 0 || !S_ || S_.no.indexOf(h) >= 0) return;
+      if ((st ? b.s : b.h).has(c.name)) return;
+      if (S.statuses[s + "|" + h] === "No-Show") return;                 // this pair already fell through once
+      const same = S.meetings.find((x) => x.startup === s && x.host === h);
+      if (same && (same.k <= k || same.lock)) return;
+      if (!same && D.other && D.other[s + "|" + h]) return;
+      if (!st && c.maxM != null && (cnt[h] || 0) >= c.maxM && !same) return;
+      out.push({ who: c.name, pull: same || null, pref: S_.pref.indexOf(h) >= 0, pri: st && c.priority, contact: c.contact,
+                 n: (cnt[c.name] || 0) + (st ? c.otherN || 0 : 0) });
+    });
+    const avg = out.length ? out.reduce((a, x) => a + x.n, 0) / out.length : 0;
+    out.forEach((x) => { x.score = (x.pull ? 1 : 3) + (x.pref ? 4 : 0) + (st ? (x.pri ? 2.5 : 0) + Math.max(-2, Math.min(2, (avg - x.n) / Math.max(1, avg) * 3)) : -x.n * 0.3); });
+    return out.sort((a, c) => c.score - a.score || a.who.localeCompare(c.who));
+  }
+
+  // ---------------- steps: shown at once, sent to the server, and repeated on its state until it confirms them ----------------
+  function play(st, op) {
+    const set = (i, v) => { if (v) st.statuses[i] = v; else delete st.statuses[i]; };
+    if (op.t === "status") set(op.mid, op.v);
+    if (op.t === "outcome") { st.outs = st.outs.filter((o) => !(o[0] === op.mid && o[1] === op.type)); if (op.on) st.outs.push([op.mid, op.type]); }
+    if (op.t === "swap") {
+      const a = st.meetings.find((m) => m.id === op.mid); if (!a) return;
+      const s = op.side === "s" ? op.who : a.startup, h = op.side === "s" ? a.host : op.who, id = s + "|" + h;
+      st.meetings = st.meetings.filter((m) => m.id !== a.id && m.id !== id).concat({ id: id, startup: s, host: h, k: a.k, table: a.table, lock: false });
+      set(a.id, "No-Show"); set(id, null);
+    }
+    if (op.t === "unswap") {
+      const mk = (i, k, t, l) => ({ id: i, startup: i.split("|")[0], host: i.split("|").slice(1).join("|"), k: k, table: t, lock: !!l });
+      st.meetings = st.meetings.filter((m) => m.id !== op.nid && m.id !== op.mid).concat(mk(op.mid, op.k, op.table, op.lock));
+      if (op.pull) st.meetings.push(mk(op.nid, op.pull[0], op.pull[1], op.pull[2]));
+      set(op.mid, op.st); set(op.nid, op.nst);
+    }
+  }
+  function push() { send("streamlit:setComponentValue", { value: { ev: D.ev, day: day, ops: queue.map((q) => q.op) }, dataType: "json" }); }
+  function step(op) {
+    if (practice) { play(S, op); draw(); return; }
+    if (D.ro) return;
+    op.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); op.ev = D.ev;
+    queue.push({ op: op, at: Date.now() });
+    play(S, op); push(); draw();
+  }
+  function rebuild() { S = clone(REAL); queue.forEach((q) => play(S, q.op)); }
+
+  // ---------------- drawing ----------------
+  const btn = (label, act, o) => { o = o || {}; return '<button class="' + (o.c || "b") + '" data-act="' + act + '"' + Object.keys(o.d || {}).map((k) => " data-" + k + '="' + esc(o.d[k]) + '"').join("")
+    + (o.p === undefined ? "" : ' aria-pressed="' + !!o.p + '"') + (o.off ? " disabled" : "") + (o.l ? ' aria-label="' + esc(o.l) + '"' : "") + ">" + label + "</button>"; };
+  const pair = (m) => (m ? "<b>" + esc(m.startup) + "</b><small>" + esc(m.host) + "</small>" : "<small>" + T("비어 있음", "Open") + "</small>");
+
+  function gap(m) {
+    const sd = side[m.id];
+    if (!sd) return '<div class="more"><p>' + T("누가 안 왔나요?", "Who is missing?") + '</p><div class="two">'
+      + btn(esc(m.startup) + "<small>" + T("스타트업", "Startup") + "</small>", "side", { d: { id: m.id, v: "s" } })
+      + btn(esc(m.host) + "<small>" + T("파트너", "Partner") + "</small>", "side", { d: { id: m.id, v: "h" } }) + "</div>"
+      + '<div>' + btn(T("비워 두기", "Leave it open"), "leave", { c: "link", d: { id: m.id } }) + "</div></div>";
+    const l = subs(m, sd), stay = sd === "s" ? m.host : m.startup;
+    return '<div class="more"><p>' + T("대신 들어갈 " + (sd === "s" ? "팀" : "파트너"), "Who can step in") + "<small>" + T(esc(stay) + " 쪽과 아직 만나지 않았고 지금 비어 있어요", "Free now and has not met " + esc(stay)) + "</small></p>"
+      + (l.length ? l.slice(0, all[m.id] ? 99 : 3).map((x) => {
+          const why = [x.pref && T("선호 분야가 맞아요", "Fits what they look for"), x.pri && T("우선 기업", "Priority"), x.pull && T(fmt(slotOf(x.pull.k).start) + " 미팅을 당겨요", "Moves up from " + fmt(slotOf(x.pull.k).start)),
+            T("미팅 " + x.n + "건", x.n + " meetings")].filter(Boolean).join(", ");
+          return '<div class="sub"><div class="pair"><b>' + esc(x.who) + "</b><small>" + (x.contact ? esc(x.contact) + ", " : "") + why + "</small></div>" + btn(T("투입", "Put in"), "put", { c: "b pri", d: { id: m.id, v: x.who } }) + "</div>"; }).join("")
+        : "<div>" + T("지금 들어갈 수 있는 곳이 없어요.", "Nobody can step in right now.") + "</div>")
+      + (l.length > 3 && !all[m.id] ? btn(T((l.length - 3) + "곳 더 보기", (l.length - 3) + " more"), "all", { c: "link", d: { id: m.id } }) : "")
+      + btn(T("다시 고르기", "Change who is missing"), "side", { c: "link", d: { id: m.id, v: "" } }) + btn(T("비워 두기", "Leave it open"), "leave", { c: "link", d: { id: m.id } }) + "</div>";
+  }
+  function results(m) {
+    if (!D.linked && !practice) return '<div class="more"><p style="margin:0">' + T("성과를 적으려면 연결이 필요해요", "Results need a program") + "<small>" + T("프로그램의 개요 탭에서 이 비즈매칭 일정을 골라 주세요.", "Pick this matching event on the program's Overview tab.") + "</small></p></div>";
+    return '<div class="more"><p>' + T("어떤 성과가 있었나요?", "What came of it?") + "<small>" + T("누르면 프로그램의 성과 기록에 들어가요", "Goes into the program's outcome log") + '</small></p><div class="chips">'
+      + D.types.map((t) => btn(esc(t[1]), "out", { p: S.outs.some((o) => o[0] === m.id && o[1] === t[0]), d: { id: m.id, v: t[0] } })).join("") + "</div></div>";
+  }
+  function row(n, sl, next) {
+    const m = S.meetings.find((x) => x.k === sl.k && x.table === n), nx = next && S.meetings.find((x) => x.k === next.k && x.table === n);
+    const s = m && S.statuses[m.id], no = s === "No-Show", ok = s === "Done", off = D.ro && !practice, u = m && note[m.id];
+    return '<li class="row' + (no ? " gone" : "") + (m ? "" : " empty") + '"><span class="n">' + n + '</span><div class="pair">' + pair(m) + '</div><div class="pair nx">' + (nx ? pair(nx) : "") + "</div>"
+      + '<div class="acts">' + (m ? btn(T("완료", "Done"), "mark", { c: "b ok", p: ok, off: off || phase(sl) === "next", d: { id: m.id, v: "Done" }, l: table(n) + " " + T("완료", "Done") })
+        + (ok ? btn(T("성과", "Result"), "res", { off: off, d: { id: m.id }, l: table(n) + " " + T("성과", "Result") })
+              : btn(T("안 옴", "No show"), "mark", { c: "b no", p: no, off: off, d: { id: m.id, v: "No-Show" }, l: table(n) + " " + T("안 옴", "No show") })) : "") + "</div>"
+      + (no && !left[m.id] && !off ? gap(m) : "") + (ok && open === m.id && !off ? results(m) : "")
+      + (u ? '<div class="more"><p style="margin:0">' + T(esc(u.who) + " 투입했어요", esc(u.who) + " is in") + "</p>" + btn(T("되돌리기", "Undo"), "undo", { c: "link", d: { id: m.id } }) + "</div>" : "") + "</li>";
+  }
+  function draw() {
+    if (!D || !D.slots.length) { document.getElementById("app").innerHTML = ""; return; }
+    const f = focus(), sl = (at != null && slotOf(at)) || f, i = D.slots.indexOf(sl), n = now(), ph = phase(sl), next = D.slots[i + 1];
+    const here = D.slots.find((x) => phase(x) === "now"), openT = here ? S.meetings.filter((m) => m.k === here.k && S.statuses[m.id] === "No-Show" && !left[m.id]) : [];
+    const soon = D.slots.find((x) => phase(x) === "next");
+    let say, sub;
+    if (openT.length) { say = T(openT.map((m) => table(m.table)).join(", ") + " 비었어요", openT.map((m) => table(m.table)).join(", ") + " open"); sub = T(fmt(here.start) + " 미팅에 대신 들어갈 곳을 골라 주세요", "Pick who steps in at " + fmt(here.start)); }
+    else if (here) { say = T("지금 " + fmt(here.start) + " 미팅 중", fmt(here.start) + " round is on"); sub = T(Math.ceil(here.end - n.m) + "분 남았어요", Math.ceil(here.end - n.m) + " min left"); }
+    else if (n.cmp > 0) { say = T("아직 시작 전이에요", "Not started yet"); sub = (D.days[D.day] || {}).title || ""; }
+    else if (soon) { say = T("쉬는 시간이에요", "On a break"); sub = T(fmt(soon.start) + "에 시작해요", "Starts at " + fmt(soon.start)); }
+    else { say = T("이날 일정이 끝났어요", "This day is over"); sub = (D.days[D.day] || {}).title || ""; }
+    const rows = []; for (let t = 1; t <= Math.max(D.tables, ...S.meetings.filter((m) => m.k === sl.k).map((m) => m.table)); t++) rows.push(row(t, sl, next));
+    const late = queue.length && Date.now() - queue[0].at > 9000;
+    document.getElementById("app").innerHTML =
+      (practice ? '<div class="bar"><span><b>' + T("연습 중", "Practice") + "</b> " + T("기록은 남지 않아요. 아무 테이블이나 안 옴을 눌러 보세요.", "Nothing is saved. Press No show on any table.") + "</span>" + btn(T("끝내기", "End"), "pend") + "</div>" : "")
+      + (D.ro && !practice ? '<div class="bar"><span style="padding:8px 0">' + T("보기 모드예요. 위의 편집 버튼을 누르면 기록할 수 있어요.", "View only. Press Edit at the top to record.") + "</span></div>" : "")
+      + '<div class="head">' + (n.cmp === 0 ? "<time>" + fmt(n.m) + "</time>" : "") + '<div class="say" role="status"><b>' + esc(say) + "</b><small>" + esc(sub) + "</small></div>" + (practice ? "" : btn(T("연습", "Practice"), "practice")) + "</div>"
+      + (D.days.length > 1 && !practice ? '<div class="days">' + D.days.map((d, j) => btn(esc(d.title), "day", { c: "", p: j === D.day, d: { v: j } })).join("") + "</div>" : "")
+      + '<div class="slot">' + btn("‹", "go", { c: "st", d: { v: i - 1 }, off: !i, l: T("이전 시간", "Earlier") }) + "<b>" + fmt(sl.start) + "</b><span>" + { now: T("지금", "Now"), past: T("지난 시간", "Past"), next: T("예정", "Coming up") }[ph] + "</span>"
+      + (sl !== f ? btn(T("지금으로", "Back to now"), "go", { c: "lk", d: { v: D.slots.indexOf(f) } }) : "") + btn("›", "go", { c: "st", d: { v: i + 1 }, off: !next, l: T("다음 시간", "Later") }) + "</div><ul>" + rows.join("") + "</ul>"
+      + '<div class="foot' + (late ? " bad" : "") + '" role="status"><span>' + (practice ? "" : late ? T("아직 저장되지 않았어요. 인터넷 연결을 확인해 주세요.", "Not saved yet. Check the internet connection.") : queue.length ? T("저장하는 중", "Saving") : T("모두 저장됐어요", "Everything is saved")) + "</span>" + "</div>";
+    send("streamlit:setFrameHeight", { height: document.getElementById("app").offsetHeight + 4 });
+  }
+
+  const A = {
+    go: (v) => { const x = D.slots[+v.v]; at = x && x !== focus() ? x.k : null; open = null; },
+    day: (v) => { day = +v.v; at = null; open = null; push(); },
+    mark: (v) => { const on = S.statuses[v.id] === v.v; delete left[v.id]; delete side[v.id]; delete all[v.id]; delete note[v.id]; open = !on && v.v === "Done" ? v.id : null; step({ t: "status", mid: v.id, v: on ? "" : v.v }); },
+    side: (v) => { side[v.id] = v.v; },
+    all: (v) => { all[v.id] = true; },
+    leave: (v) => { left[v.id] = true; },
+    res: (v) => { open = open === v.id ? null : v.id; },
+    out: (v) => step({ t: "outcome", mid: v.id, type: v.v, on: !S.outs.some((o) => o[0] === v.id && o[1] === v.v) }),
+    put: (v) => {
+      const m = S.meetings.find((x) => x.id === v.id), sd = side[v.id]; if (!m || !sd) return;
+      const nid = sd === "s" ? v.v + "|" + m.host : m.startup + "|" + v.v, was = S.meetings.find((x) => x.id === nid);
+      note = {}; note[nid] = { who: v.v, op: { t: "unswap", mid: m.id, nid: nid, k: m.k, table: m.table, lock: m.lock, st: "No-Show", nst: S.statuses[nid] || "",
+        pull: was ? [was.k, was.table, was.lock] : null, parked: !was && S.parked.some((x) => x.id === nid) } };
+      step({ t: "swap", mid: m.id, side: sd, who: v.v });
+    },
+    undo: (v) => { const u = note[v.id]; delete note[v.id]; if (u) step(u.op); },
+    practice: () => { const x = D.slots[Math.min(2, D.slots.length - 1)]; practice = { min: x.start + 2, keep: [side, left, note, all] }; side = {}; left = {}; note = {}; all = {}; S = clone(REAL); D.slots.forEach((q) => { if (q.k >= x.k) S.meetings.forEach((m) => { if (m.k === q.k) delete S.statuses[m.id]; }); }); at = null; open = null; },
+    pend: () => { [side, left, note, all] = practice.keep; practice = null; at = null; open = null; rebuild(); },
+  };
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; A[b.dataset.act](b.dataset); draw(); });
+  setInterval(() => { if (D) draw(); }, 5000);
+  new ResizeObserver(() => send("streamlit:setFrameHeight", { height: document.getElementById("app").offsetHeight + 4 })).observe(document.getElementById("app"));
+
+  window.addEventListener("message", (e) => {
+    const msg = e.data; if (!msg || msg.type !== "streamlit:render") return;
+    if (msg.theme && msg.theme.base) document.body.classList.toggle("dark", msg.theme.base === "dark");
+    const d = msg.args && msg.args.data; if (!d) return;
+    const known = new Set(d.done || []);
+    queue = queue.filter((q) => !known.has(q.op.id));
+    if (D && D.ev !== d.ev) { queue = []; day = at = open = practice = null; side = {}; left = {}; note = {}; all = {}; }
+    if (practice && D.day === d.day) { REAL = take(d); return; }   // practice goes on; the real records wait behind it
+    D = d; D.slots = d.rows.filter((r) => r.kind === "slot");
+    document.documentElement.lang = D.lang;
+    REAL = take(d); rebuild();
+    Object.keys(note).forEach((id) => { if (!S.meetings.some((m) => m.id === id)) delete note[id]; });
+    draw();
+  });
+  const take = (d) => clone({ meetings: d.meetings, parked: d.parked, polish: d.polish, statuses: d.statuses, outs: d.outs });
+  send("streamlit:componentReady", { apiVersion: 1 });
+})();
+</script></body></html>
