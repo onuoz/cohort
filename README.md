@@ -14,6 +14,7 @@ bizmatching/
 ├── company.py             # company fields, profile layout and investment stages
 ├── docgen.py              # documents from the data (reports, intake, company booklet), Markdown -> .hwpx (한글)
 ├── ai.py                  # optional AI drafts (Claude API)
+├── people.py              # outreach: people to contact before an event, per program
 ├── store.py               # team workspace database (events, directory, program documents)
 ├── i18n.py                # English and Korean text
 ├── board/ summary/ local/ # browser components: matching board, summary, browser backup
@@ -96,7 +97,22 @@ model = "claude-sonnet-5-5"   # optional
 
 Only what a section needs is sent (program details, stages, indicators, meeting counts, outcomes, intake notes).
 Drafts are written in the usual Korean report style and mark anything they cannot confirm with (확인 필요);
-check numbers and names before sending a report.
+check numbers and names before sending a report. The same key turns on the keyword search in **Outreach** (below),
+which sends the keyword or the pasted text. Each web search costs $0.01 on top of the tokens, at most four per click.
+
+## Outreach (연락할 사람)
+
+The people to contact before a program's event, one list per program, apart from the one contact per partner kept in
+Companies.
+
+* **Import a sheet** (Excel or CSV with a header row) or **Add a person**. People already on the list are skipped.
+* **Find people on LinkedIn**: a keyword is looked up in public web results, and the people found are listed to tick.
+  The app never opens or reads LinkedIn itself, because collecting from a signed-in account breaks its terms and can
+  get the account restricted. Public results miss many recent posts, so **Open on LinkedIn** runs the same search
+  there, and post links or the copied text of the page can be pasted back. Links work without an AI key.
+* The date of a post is read from its link. Posts from more than nine months before the event are marked as old.
+* Each person has a message to copy, LinkedIn and email buttons and a status. Nothing is sent by the app.
+* **Save as partner** copies someone into Companies. **Event** holds the event's name and days for the messages.
 
 ## Look and feel
 

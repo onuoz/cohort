@@ -1,0 +1,662 @@
+"""People to reach out to for a program: who is going to its event, how we know, what to send them, where it stands.
+
+The Companies directory keeps one contact per partner. Here there can be many people per company, most of whom
+never answer, so each program has a document of its own (kind `people`, same id as the program):
+{"event": {name, start, end}, "people": {id: row}}. Rows are keyed by id so two people marking different rows at
+the same moment both keep their change (programs.merge3). Once someone is worth keeping, `cb_partner` copies them
+into the directory, which stays the one place for contact details.
+
+Finding people: a keyword is looked up in public web results only (ai.search_linkedin). LinkedIn itself is never
+opened or read by the app, because collecting from a signed-in account breaks its terms and can get the account
+restricted. What someone sees there themselves they can paste, as links or as text.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import re
+import uuid
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote, unquote
+
+import pandas as pd
+import streamlit as st
+
+import ai
+import company
+import programs
+from i18n import lang
+
+STR = {
+    "title": ("People to reach ({n})", "연락할 사람 {n}명"),
+    "cap": ("People who are going to {e}. Open LinkedIn or email, send the message, then mark where it stands.",
+            "{e}에 오는 사람들이에요. LinkedIn이나 이메일로 메시지를 보내고, 어디까지 됐는지 표시하세요."),
+    "add": ("Add a person", "사람 추가"), "import": ("Import a sheet", "엑셀 가져오기"),
+    "add_cap": ("Paste the link of their LinkedIn post. The date it was written is read from the link.",
+                "LinkedIn 글 링크를 붙여넣으면 글을 쓴 날짜를 링크에서 읽어요."),
+    "f_name": ("Name", "이름"), "f_company": ("Company", "회사"), "f_title": ("Title", "직함"),
+    "f_post": ("Link to their post", "글 링크"), "f_linkedin": ("LinkedIn profile", "LinkedIn 프로필"),
+    "f_email": ("Email", "이메일"), "f_fits": ("Startups to introduce", "소개할 스타트업"), "f_note": ("Notes", "메모"),
+    "go_add": ("Add to the list", "명단에 넣기"), "need": ("Type a name first.", "이름을 먼저 적어주세요."),
+    "added": ("{n} added.", "{n}명을 넣었어요."), "dup": ("Already on the list: {n}", "이미 명단에 있어요: {n}"),
+    "old": ("This post is from {d}, so it may be about an earlier event. Check before you write to them.",
+            "{d}에 쓴 글이라 지난 행사 이야기일 수 있어요. 연락하기 전에 확인하세요."),
+    "imp_cap": ("Excel or CSV with a header row. People already on the list are skipped.",
+                "제목 줄이 있는 엑셀이나 CSV면 돼요. 이미 있는 사람은 건너뛰어요."),
+    "imp_done": ("{n} added, {d} already on the list.", "{n}명을 넣었어요. {d}명은 이미 있었어요."),
+    "imp_bad": ("No name column was found in this file.", "이 파일에서 이름 열을 찾지 못했어요."),
+    "imp_fail": ("This file could not be read.", "이 파일을 읽지 못했어요."),
+    "find": ("Find people on LinkedIn", "LinkedIn에서 찾기"),
+    "kw": ("Keyword", "검색어"), "go_find": ("Search", "찾기"), "open_li": ("Open on LinkedIn", "LinkedIn에서 열기"),
+    "find_cap": ("Search looks at public web results only, so recent posts are often missing. To see the newest posts, "
+                 "open the search on LinkedIn and paste what you find below.",
+                 "찾기는 웹에 공개된 결과만 보여줘서 최근 글은 빠질 때가 많아요. 최신 글은 LinkedIn에서 열어 보고 아래에 붙여넣으세요."),
+    "find_off": ("Search needs a Claude API key in the app's secrets (see README). Opening LinkedIn and pasting links "
+                 "work without it.", "찾기는 앱 설정에 Claude API 키를 넣어야 쓸 수 있어요 (README 참고). LinkedIn에서 열기와 링크 붙여넣기는 키 없이도 돼요."),
+    "finding": ("Searching…", "찾는 중이에요…"),
+    "paste": ("Paste what you found on LinkedIn", "LinkedIn에서 본 내용 붙여넣기"),
+    "paste_ph": ("Post or profile links, or the text of the results page copied as it is",
+                 "글이나 프로필 링크, 또는 검색 결과 화면을 그대로 복사한 글"),
+    "go_paste": ("Pick out the people", "사람 뽑기"),
+    "paste_none": ("Nobody was found in this.", "여기에서 사람을 찾지 못했어요."),
+    "paste_long": ("This is too long to read at once. Paste about half of it.", "한 번에 읽기에는 너무 길어요. 절반쯤 나눠서 붙여넣어 주세요."),
+    "find_none": ("No public results for this keyword. Try another one, or open it on LinkedIn.",
+                  "공개된 결과가 없어요. 다른 검색어를 쓰거나 LinkedIn에서 열어보세요."),
+    "find_err": ("The search did not work: {x}", "찾기가 되지 않았어요: {x}"),
+    "found": ("Found {n}. Tick who to add. Check the post before you write to them.",
+              "{n}명을 찾았어요. 넣을 사람을 고르세요. 연락하기 전에 글을 꼭 확인하세요."),
+    "c_pick": ("Add", "넣기"), "c_date": ("Written", "쓴 날짜"), "c_says": ("What it says", "내용"), "c_link": ("Link", "링크"), "go_link": ("Open", "열기"),
+    "go_found": ("Add the ticked people", "고른 사람 명단에 넣기"), "clear": ("Clear", "지우기"),
+    "the_event": ("the event", "행사"), "program": ("Program", "프로그램"), "event": ("Event", "행사 정보"), "ev_name": ("Event name", "행사 이름"),
+    "ev_start": ("First day", "시작일"), "ev_end": ("Last day", "종료일"),
+    "ev_cap": ("Used in the first search and in the messages. Posts from more than nine months before the first day are "
+               "marked as old.", "첫 검색어와 메시지에 쓰여요. 시작일보다 아홉 달 넘게 전에 쓴 글은 오래된 글로 표시해요."),
+    "li_find": ("Find on LinkedIn", "LinkedIn에서 이름 찾기"),
+    "search": ("Name, company or startup", "이름, 회사, 스타트업 검색"), "all": ("All", "전체"),
+    "empty": ("Nobody here yet. Import a sheet or add a person.", "아직 아무도 없어요. 엑셀을 가져오거나 사람을 추가하세요."),
+    "none": ("Nobody matches.", "맞는 사람이 없어요."), "more": ("Show {n} more", "{n}명 더 보기"),
+    "post": ("Source", "근거"), "posted": ("posted {d}", "{d} 작성"), "li": ("LinkedIn", "LinkedIn"),
+    "mail": ("Email", "메일 쓰기"), "mark": ("Mark as contacted", "연락함으로 표시"),
+    "edit": ("Edit", "수정"), "save": ("Save", "저장"), "del": ("Remove", "삭제"),
+    "del_ok": ("Remove this person", "이 사람을 명단에서 지울게요"),
+    "partner": ("Save as partner", "파트너로 등록"),
+    "partner_new": ("{n} is now the contact for {o} in Companies.", "회사 정보의 {o} 담당자로 {n} 님을 넣었어요."),
+    "partner_note": ("{o} already has a contact, so {n} was added to its notes.",
+                     "{o}에는 이미 담당자가 있어서 {n} 님은 메모에 넣었어요."),
+    "need_co": ("Add their company first.", "회사를 먼저 적어주세요."),
+    "asked": ("Asked to meet them: {x}", "만나고 싶다고 한 곳: {x}"), "maybe": ("May fit: {x}", "맞을 만한 곳: {x}"),
+    "f_status": ("Status", "연락 상태"), "f_message": ("Message", "메시지"), "sender": ("Sender", "보내는 사람"), "csv": ("Download (CSV)", "명단 받기 (CSV)"),
+}
+FIELDS = ("name", "title", "company", "linkedin", "email", "source", "posted", "asked", "maybe", "message", "status", "note")
+# Words in a column header, tried in this order: the telling ones first ('LinkedIn 메시지' is a message, not a profile).
+_HEAD = [("", ("순위", "부스", "목적", "참가 근거", "linkedin 상태")),
+         ("message", ("메시지", "message")), ("asked", ("만나고 싶", "asked")), ("maybe", ("맞을", "맞는", "maybe", "소개할")),
+         ("status", ("상태", "status")), ("posted", ("날짜", "date", "posted")), ("source", ("글 링크", "근거 링크", "source", "post")),
+         ("email", ("mail", "메일")), ("linkedin", ("linkedin", "프로필")), ("title", ("직함", "직책", "title", "role")),
+         ("company", ("회사", "소속", "company", "organi")), ("name", ("이름", "성명", "name")),
+         ("note", ("메모", "note", "비고"))]
+STATUS = {"": "", "미연락": "", "not contacted": "", "연락함": "Contacted", "회신 받음": "Replied", "미팅 확정": "Meeting set",
+          "보류": "On hold"}
+STATUSES = ("", "Contacted", "Replied", "Meeting set", "On hold")
+SLOT, KIND = "ppl_w", "people"
+PASTE_MAX = 60_000   # characters read at once
+
+
+def ss():
+    return st.session_state
+
+
+def T(key: str, **kw) -> str:
+    s = STR[key][1 if lang() == "ko" else 0]
+    return s.format(**kw) if kw else s
+
+
+# ---------------------------------------------------------------- reading what people paste (no Streamlit)
+def post_date(url: str) -> str:
+    """The day a LinkedIn post was written. The long number in its link starts with the time in milliseconds."""
+    m = re.search(r"(?:activity|share|ugcPost)[:\-](\d{19})", str(url or ""))
+    return datetime.fromtimestamp((int(m.group(1)) >> 22) / 1000, timezone.utc).date().isoformat() if m else ""
+
+
+def looks_old(posted: str, start: str) -> bool:
+    """Written more than nine months before the event starts: most likely about an earlier one."""
+    try:
+        return (date.fromisoformat(str(start)[:10]) - date.fromisoformat(str(posted)[:10])).days > 270
+    except ValueError:
+        return False
+
+
+def web(url) -> str:
+    """Only http(s) links are ever turned into buttons."""
+    u = str(url or "").strip()
+    if re.match(r"(?:www\.)?linkedin\.com/", u, re.I):
+        u = "https://" + u
+    return u if re.match(r"https?://[^\s]+$", u, re.I) else ""
+
+
+def clean(row: dict) -> dict:
+    r = {f: str(row.get(f) or "").strip() if f == "message" else " ".join(str(row.get(f) or "").split()) for f in FIELDS}
+    r["linkedin"], r["source"] = web(r["linkedin"]), web(r["source"])
+    if "/search/" in r["linkedin"]:   # a search, not a profile: the card offers its own
+        r["linkedin"] = ""
+    r["posted"] = post_date(r["source"]) or r["posted"][:10]
+    r["status"] = STATUS.get(r["status"].lower(), r["status"] if r["status"] in STATUSES else "")
+    return r
+
+
+def _profile(r: dict) -> str:
+    m = re.search(r"linkedin\.com/in/([^/?#]+)", r.get("linkedin") or "", re.I)
+    return m.group(1).lower() if m else ""
+
+
+def same(a: dict, b: dict) -> bool:
+    pa, pb = _profile(a), _profile(b)
+    if pa and pb:
+        return pa == pb
+    return (a["name"].lower(), company.name_key(a["company"])) == (b["name"].lower(), company.name_key(b["company"]))
+
+
+def add_rows(people: dict, rows: list[dict]) -> tuple[int, int]:
+    """(added, already there)"""
+    n = dup = 0
+    for raw in rows:
+        r = clean(raw)
+        if not r["name"]:
+            continue
+        if any(same(r, x) for x in people.values()):
+            dup += 1
+            continue
+        people[f"p{uuid.uuid4().hex[:10]}"] = {**r, "at": len(people)}
+        n += 1
+    return n, dup
+
+
+def field_of(head) -> str:
+    t = " ".join(str(head or "").lower().split())
+    return next((f for f, words in _HEAD if any(w in t for w in words)), "")
+
+
+def read_sheet(data: bytes, filename: str) -> list[dict] | None:
+    """Every sheet with a name column, as rows. None when there is none. Links behind a cell's text are used."""
+    tables = []
+    if filename.lower().endswith(".csv"):
+        tables.append(list(csv.reader(io.StringIO(data.decode("utf-8-sig")))))
+    else:
+        from openpyxl import load_workbook
+        for ws in load_workbook(io.BytesIO(data)).worksheets:
+            tables.append([[c.hyperlink.target if c.hyperlink and c.hyperlink.target else c.value for c in r]
+                           for r in ws.iter_rows()])
+    out, found = [], False
+    for rows in tables:
+        heads = [field_of(c) for c in rows[0]] if rows else []
+        if "name" not in heads:
+            continue
+        found = True
+        for r in rows[1:]:
+            d: dict = {}
+            for f, v in zip(heads, r):
+                if f and v is not None and not d.get(f):
+                    d[f] = v
+            out.append(d)
+    return out if found else None
+
+
+# ---------------------------------------------------------------- people in links, search results and pasted text
+_LINK = re.compile(r"https?://(?:[a-z]{2,3}\.)?linkedin\.com/(?:in|posts|feed/update)/[^\s\"'<>)\]]+", re.I)
+
+
+def _handle(url: str) -> str:
+    """The author's profile name in a post or profile link."""
+    m = (re.search(r"linkedin\.com/in/([^/?#]+)", url, re.I)
+         or re.search(r"linkedin\.com/posts/([^/?#_]+)_", url, re.I)
+         or re.search(r"linkedin\.com/posts/([^/?#]+?)-(?:activity|share|ugcPost)-", url, re.I))
+    return unquote(m.group(1)) if m else ""
+
+
+def _handle_name(handle: str) -> str:
+    """jane-doe-5669a3147 -> Jane Doe"""
+    words = [w for w in handle.split("-") if w and not re.search(r"\d", w)]
+    return " ".join(w[:1].upper() + w[1:] for w in words)
+
+
+def _title_name(title: str, url: str) -> str:
+    """The person's name in the title a search engine shows for a LinkedIn page, or ''."""
+    t = re.sub(r"\s*[|\-–]\s*LinkedIn\s*$", "", " ".join(str(title or "").split()), flags=re.I)
+    if "/in/" in url:
+        return re.split(r"\s+[-–|]\s+", t)[0].strip()
+    for pat in (r"^(.{2,60}?) on LinkedIn\b", r"^(.{2,60}?)[’']s? Post\b", r"\|\s*([^|]{2,60}?)(?: posted on the topic)?$"):
+        m = re.search(pat, t, re.I)
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
+def from_link(url: str, title: str = "") -> dict | None:
+    """A row for one LinkedIn link. None when it does not say who wrote it (company pages, articles, searches)."""
+    url = web(url.rstrip(".,;"))
+    handle = _handle(url) if url and _LINK.match(url) else ""
+    name = _title_name(title, url) or _handle_name(handle)
+    if not handle or not name:
+        return None
+    post = "/in/" not in url
+    return {"name": name, "linkedin": f"https://www.linkedin.com/in/{quote(handle)}", "source": url if post else "",
+            "posted": post_date(url), "says": "" if name == title else title}
+
+
+def from_hits(hits: list[dict], picks: list[dict]) -> list[dict]:
+    """Rows for search results. `picks` is what the model read in them. A pick counts only when its link is one of
+    the results, so nobody can be made up."""
+    said = {str(p.get("url") or "").rstrip("/"): p for p in picks}
+    out: dict = {}
+    for x in hits:
+        r = from_link(x["url"], x.get("title", ""))
+        if not r:
+            continue
+        p = said.get(x["url"].rstrip("/"))
+        if p:
+            r.update({f: str(p[f]) for f in ("name", "title", "company", "says") if p.get(f)})
+        r["sure"] = bool(p)
+        k = _profile(r)
+        if k not in out or (r["sure"], r["posted"]) > (out[k]["sure"], out[k]["posted"]):
+            out[k] = r
+    return sorted(out.values(), key=lambda r: (r["sure"], r["posted"]), reverse=True)
+
+
+def from_links(text: str) -> list[dict]:
+    rows: dict = {}
+    for u in _LINK.findall(text):
+        r = from_link(u)
+        if r:
+            rows.setdefault(_profile(r), {**r, "sure": True})
+    return list(rows.values())
+
+
+def age_date(age: str, today: date) -> str:
+    """'3d', '2w', '1mo', '2주' next to a post -> about which day it was written."""
+    m = re.match(r"\s*(\d+)\s*(mo|개월|달|[mhdwy]|분|시간|일|주|년)", str(age or ""), re.I)
+    if not m:
+        return ""
+    days = {"mo": 30, "개월": 30, "달": 30, "d": 1, "일": 1, "w": 7, "주": 7, "y": 365, "년": 365}.get(m.group(2).lower(), 0)
+    return (today - timedelta(days=min(int(m.group(1)), 100) * days)).isoformat()
+
+
+def from_text(text: str, found: list[dict], today: date) -> list[dict]:
+    """Rows for people the model read in pasted text, keeping only names that really are in it."""
+    flat = " ".join(text.lower().split())
+    return [{**{f: str(p.get(f) or "") for f in ("name", "title", "company", "says")}, "linkedin": "", "source": "",
+             "posted": age_date(p.get("age"), today), "sure": True}
+            for p in found if str(p.get("name") or "").strip() and " ".join(str(p["name"]).lower().split()) in flat]
+
+
+def event_of(program: dict) -> dict:
+    """What we know about a program's event before anyone fills it in: 'CES 2027 대전통합관' -> 'CES 2027'."""
+    name = str(program.get("name") or "").strip()
+    m = re.match(r"(.*?\b20\d\d)\b", name)
+    return {"name": m.group(1) if m else name, "start": "", "end": ""}
+
+
+def first_day(ev: dict) -> str:
+    """The event's first day, or the start of the year in its name while nobody has filled it in."""
+    y = re.search(r"\b20\d\d\b", ev.get("name") or "")
+    return ev.get("start") or (f"{y.group(0)}-01-01" if y else "")
+
+
+def when(ev: dict) -> str:
+    """', Jan 6-9' for the end of a message, or ''."""
+    try:
+        a = date.fromisoformat(ev.get("start") or "")
+        b = date.fromisoformat(ev.get("end") or "") if ev.get("end") else a
+    except ValueError:
+        return ""
+    first = f"{a:%b} {a.day}"
+    return f", {first}" if b <= a else f", {first}-{b.day}" if b.month == a.month else f", {first} - {b:%b} {b.day}"
+
+
+def split(v) -> list[str]:
+    return [x.strip() for x in str(v or "").split(",") if x.strip()]
+
+
+def draft(r: dict, sender: str, ev: dict, startups: int = 0) -> str:
+    """The message as imported, or a first one. LinkedIn takes at most 300 characters with an invitation."""
+    if r.get("message"):
+        return r["message"]
+    first, show = (r["name"].split() or ["there"])[0], ev.get("name") or "the event"
+    saw = f"I saw your post about {show}. " if "linkedin.com" in r.get("source", "") else ""
+    who = (split(r.get("asked")) + split(r.get("maybe")))[:2]
+    intro = f" {' and '.join(who)} may be a good fit for {r['company'] or 'you'}." if who else ""
+    team = f"{startups} startups" if startups > 1 else "startups"
+    head, end = f"Hi {first}, {saw}I'm {sender}, supporting {team} at {show}.", f" Could we set up 20 minutes{when(ev)}?"
+    return head + intro + end if len(head + intro + end) <= 300 else (head + end)[:300]
+
+
+# ---------------------------------------------------------------- the open list
+def _w():
+    pid = ss().get("ppl_pid") or ""
+    return programs.wc(SLOT, KIND, pid or "main", parent=pid, default={"people": {}})
+
+
+def _people() -> dict:
+    return _w().data.setdefault("people", {})
+
+
+def _event() -> dict:
+    return {**event_of(ss().get("ppl_program") or {}), **(_w().data.get("event") or {})}
+
+
+def _save() -> None:
+    _w().save("People")
+
+
+def cb_event():
+    s = ss()
+    a, b = s.get("ppl_ev_start"), s.get("ppl_ev_end")
+    _w().data["event"] = {"name": " ".join(str(s.get("ppl_ev_name") or "").split()), "start": a.isoformat() if a else "",
+                          "end": b.isoformat() if b else ""}
+    _save()
+
+
+def cb_status(pid: str, value: str | None = None, key: str = ""):
+    r = _people().get(pid)
+    if r is not None:
+        r["status"] = value if value is not None else ss().get(key) or ""
+        _save()
+
+
+def cb_add():
+    s = ss()
+    r = {f: s.get(f"ppl_new_{f}") for f in ("name", "company", "title", "linkedin", "email", "note")}
+    r["source"], r["maybe"] = s.get("ppl_new_post"), ", ".join(s.get("ppl_new_fits") or [])
+    if not str(r["name"] or "").strip():
+        s.pg_flash = ("warning", T("need"))
+        return
+    n, _ = add_rows(_people(), [r])
+    if not n:
+        s.pg_flash = ("info", T("dup", n=r["name"]))
+        return
+    _save()
+    posted = clean(r)["posted"]
+    s.pg_flash = ("warning", T("old", d=posted)) if looks_old(posted, first_day(_event())) else ("success", T("added", n=1))
+    for f in ("name", "company", "title", "linkedin", "email", "note", "post"):
+        s[f"ppl_new_{f}"] = ""
+    s["ppl_new_fits"] = []
+
+
+def cb_import():
+    f = ss().get("ppl_file")
+    if not f:
+        return
+    try:
+        rows = read_sheet(f.getvalue(), f.name)
+    except Exception:  # noqa: BLE001  (not a workbook, or not text)
+        ss().pg_flash = ("error", T("imp_fail"))
+        return
+    if rows is None:
+        ss().pg_flash = ("warning", T("imp_bad"))
+        return
+    n, dup = add_rows(_people(), rows)
+    if n:
+        _save()
+    ss().pg_flash = ("success" if n else "info", T("imp_done", n=n, d=dup))
+
+
+def cb_edit(pid: str):
+    r = _people().get(pid)
+    if r is None:
+        return
+    new = {f: ss().get(f"ppl_e_{f}_{pid}", r.get(f, "")) for f in ("name", "title", "company", "linkedin", "email", "note",
+                                                                 "message")}
+    if not str(new["name"] or "").strip():
+        ss().pg_flash = ("warning", T("need"))
+        return
+    if new["message"] == ss().get(f"ppl_draft_{pid}"):   # left as written for them: keep writing it from their details
+        new["message"] = ""
+    r.update(clean({**r, **new}))
+    _save()
+
+
+def cb_delete(pid: str):
+    if ss().get(f"ppl_delok_{pid}"):
+        _people().pop(pid, None)
+        _save()
+
+
+def _show_found(rows: list[dict], none: str) -> None:
+    s = ss()
+    s.ppl_finding = True   # stays open for the next search
+    s.ppl_found = {"pid": s.get("ppl_pid"), "rows": rows, "n": (s.get("ppl_found") or {}).get("n", 0) + 1} if rows else None
+    if not rows:
+        s.pg_flash = ("info", T(none))
+
+
+def cb_paste():
+    text = str(ss().get("ppl_paste") or "")
+    rows = from_links(text)
+    if not rows and text.strip():
+        if not ai.available():
+            ss().pg_flash = ("info", T("find_off"))
+            return
+        if len(text) > PASTE_MAX:
+            ss().pg_flash = ("warning", T("paste_long"))
+            return
+        try:
+            with st.spinner(T("finding")):
+                rows = from_text(text, ai.people_in_text(text, _event()["name"]), date.today())
+        except Exception as e:  # noqa: BLE001  (key, network or quota)
+            ss().pg_flash = ("error", T("find_err", x=str(e)[:200]))
+            return
+    _show_found(rows, "paste_none")
+    if rows:
+        ss().ppl_paste = ""
+
+
+def cb_find():
+    q = " ".join(str(ss().get("ppl_kw") or "").split())
+    if not q:
+        return
+    try:
+        with st.spinner(T("finding")):
+            rows = from_hits(*ai.search_linkedin(q))
+    except Exception as e:  # noqa: BLE001
+        ss().pg_flash = ("error", T("find_err", x=str(e)[:200]))
+        return
+    _show_found(rows, "find_none")
+
+
+def cb_clear_found():
+    ss().ppl_found = None
+
+
+def cb_more():
+    ss().ppl_shown = ss().get("ppl_shown", 15) + 15
+
+
+def cb_partner(pid: str):
+    r = _people().get(pid)
+    if r is None:
+        return
+    if not r["company"]:
+        ss().pg_flash = ("warning", T("need_co"))
+        return
+    kept = programs.API["save_contact"](r)
+    ss().pg_flash = ("success", T("partner_new" if kept else "partner_note", n=r["name"], o=r["company"]))
+
+
+# ---------------------------------------------------------------- the page
+def _toolbar(people: dict, startups: list[str]) -> None:
+    bar = st.container(horizontal=True, vertical_alignment="center")
+    if not programs.API["viewer"]():
+        with bar.popover(T("add"), icon=":material/person_add:", type="primary"):
+            st.caption(T("add_cap"))
+            st.text_input(T("f_post"), key="ppl_new_post", placeholder="https://www.linkedin.com/posts/…")
+            for f in ("name", "company", "title", "linkedin", "email"):
+                st.text_input(T(f"f_{f}"), key=f"ppl_new_{f}")
+            st.multiselect(T("f_fits"), startups, key="ppl_new_fits")
+            st.text_input(T("f_note"), key="ppl_new_note")
+            st.button(T("go_add"), key="ppl_add", type="primary", on_click=cb_add)
+        with bar.popover(T("import"), icon=":material/upload:"):
+            st.caption(T("imp_cap"))
+            st.file_uploader(T("import"), type=["xlsx", "csv"], key="ppl_file", on_change=cb_import,
+                             label_visibility="collapsed")
+        ev = _event()
+        with bar.popover(T("event"), icon=":material/event:"):
+            with st.form("ppl_event", border=False):
+                st.caption(T("ev_cap"))
+                st.text_input(T("ev_name"), value=ev["name"], key="ppl_ev_name")
+                for f in ("start", "end"):
+                    st.date_input(T(f"ev_{f}"), value=date.fromisoformat(ev[f]) if ev[f] else None, key=f"ppl_ev_{f}")
+                st.form_submit_button(T("save"), type="primary", on_click=cb_event)
+    if people:
+        out = io.StringIO()
+        w = csv.writer(out)
+        w.writerow(FIELDS)
+        for r in people.values():
+            # a cell that starts like a formula is kept as text when the file is opened in Excel
+            w.writerow([("'" + v if v[:1] in "=+-@" else v) for v in (str(r.get(f) or "") for f in FIELDS)])
+        bar.download_button(T("csv"), out.getvalue().encode("utf-8-sig"), "people.csv", mime="text/csv",
+                            icon=":material/download:", on_click="ignore", key="ppl_csv")
+
+
+def _finder(ev: dict) -> None:
+    """Keyword search, pasting, and the people found, waiting to be ticked."""
+    s, on = ss(), ai.available()
+    with st.expander(T("find"), icon=":material/travel_explore:", expanded=bool(s.get("ppl_finding"))):
+        row = st.container(horizontal=True, vertical_alignment="bottom")
+        s.setdefault("ppl_kw", f'"{ev["name"]}" attending' if ev["name"] else "")
+        kw = row.text_input(T("kw"), key="ppl_kw").strip()
+        row.button(T("go_find"), key="ppl_find", type="primary", icon=":material/search:", on_click=cb_find,
+                   disabled=not on or not kw)
+        row.link_button(T("open_li"), f"https://www.linkedin.com/search/results/content/?keywords={quote(kw)}"
+                        "&datePosted=%22past-month%22&sortBy=%22date_posted%22", icon=":material/open_in_new:",
+                        disabled=not kw)
+        st.caption(T("find_cap" if on else "find_off"))
+        st.text_area(T("paste"), key="ppl_paste", placeholder=T("paste_ph"), height=90)
+        st.button(T("go_paste"), key="ppl_go_paste", icon=":material/person_search:", on_click=cb_paste)
+        found = s.get("ppl_found")
+        if not found or found["pid"] != s.get("ppl_pid"):
+            return
+        st.markdown(f"**{T('found', n=len(found['rows']))}**")
+        df = pd.DataFrame([{"pick": r["sure"] and not looks_old(r["posted"], first_day(ev)), "name": r["name"],
+                            "about": " · ".join(x for x in (r.get("title"), r.get("company")) if x), "posted": r["posted"],
+                            "says": r.get("says", ""), "link": r["source"] or r["linkedin"] or None} for r in found["rows"]])
+        out = st.data_editor(df, hide_index=True, key=f"ppl_ed_{found['n']}", width="stretch",
+                             disabled=["name", "about", "posted", "says", "link"],
+                             column_config={"pick": st.column_config.CheckboxColumn(T("c_pick"), width=50),
+                                            "name": T("f_name"), "about": T("f_title"), "posted": T("c_date"),
+                                            "says": st.column_config.TextColumn(T("c_says"), width="large"),
+                                            "link": st.column_config.LinkColumn(T("c_link"), display_text=T("go_link"))})
+        acts = st.container(horizontal=True)
+        if acts.button(T("go_found"), key="ppl_found_add", type="primary", icon=":material/person_add:",
+                       disabled=not out["pick"].any()):
+            rows = [{**r, "note": r.get("says", "")[:300]} for r, on_ in zip(found["rows"], out["pick"]) if on_]
+            n, dup = add_rows(_people(), rows)
+            if n:
+                _save()
+            s.ppl_found, s.pg_flash = None, ("success" if n else "info", T("imp_done", n=n, d=dup))
+            st.rerun()
+        acts.button(T("clear"), key="ppl_found_clear", type="tertiary", on_click=cb_clear_found)
+
+
+def _card(pid: str, r: dict, sender: str, ev: dict, n_startups: int) -> None:
+    api, ro = programs.API, programs.API["viewer"]()
+    safe, label = api["md_safe"], api["outreach_label"]
+    with st.container(border=True):
+        head = st.container(horizontal=True, vertical_alignment="center", gap="medium")
+        with head.container(gap=None):
+            st.markdown(f"**{safe(r['name'])}**")
+            st.caption(" · ".join(safe(x) for x in (r["title"], r["company"]) if x))
+        key = f"ppl_st_{pid}_{r['status']}"
+        head.selectbox(T("f_status"), STATUSES, index=STATUSES.index(r["status"]), key=key, format_func=label, width=150,
+                       label_visibility="collapsed", on_change=cb_status, args=(pid, None, key), disabled=ro)
+        for f in ("asked", "maybe"):
+            if r[f]:
+                st.caption(T(f, x=safe(r[f])))
+        if looks_old(r["posted"], first_day(ev)):
+            st.warning(T("old", d=r["posted"]), icon=":material/history:")
+        if r["note"]:
+            st.caption(safe(r["note"]))
+        msg = draft(r, sender, ev, n_startups)
+        ss()[f"ppl_draft_{pid}"] = "" if r["message"] else msg
+        st.code(msg, language=None, wrap_lines=True)
+        acts = st.container(horizontal=True, gap="small", vertical_alignment="center")
+        if r["linkedin"]:
+            acts.link_button(T("li"), r["linkedin"], icon=":material/open_in_new:")
+        else:
+            acts.link_button(T("li_find"), "https://www.linkedin.com/search/results/people/?keywords="
+                             + quote(f"{r['name']} {r['company']}".strip()), icon=":material/person_search:")
+        if re.fullmatch(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r["email"]):
+            acts.link_button(T("mail"), f"mailto:{r['email']}?subject={quote(ev['name'])}&body={quote(msg)}",
+                             icon=":material/mail:")
+        if r["source"]:
+            acts.link_button(T("post") + (f" ({T('posted', d=r['posted'])})" if r["posted"] else ""), r["source"],
+                             icon=":material/link:", type="tertiary")
+        if ro:
+            return
+        if not r["status"]:
+            acts.button(T("mark"), key=f"ppl_mark_{pid}", icon=":material/check:", type="tertiary",
+                        on_click=cb_status, args=(pid, "Contacted"))
+        acts.button(T("partner"), key=f"ppl_pt_{pid}", icon=":material/handshake:", type="tertiary",
+                    on_click=cb_partner, args=(pid,))
+        with acts.popover(T("edit"), icon=":material/edit:", type="tertiary"):
+            with st.form(f"ppl_form_{pid}", border=False):
+                for f in ("name", "title", "company", "linkedin", "email", "note"):
+                    st.text_input(T(f"f_{f}"), value=r[f], key=f"ppl_e_{f}_{pid}")
+                st.text_area(T("f_message"), value=r["message"] or msg, key=f"ppl_e_message_{pid}")
+                st.form_submit_button(T("save"), type="primary", on_click=cb_edit, args=(pid,))
+            st.checkbox(T("del_ok"), key=f"ppl_delok_{pid}")
+            st.button(T("del"), key=f"ppl_del_{pid}", on_click=cb_delete, args=(pid,), icon=":material/delete:",
+                      disabled=not ss().get(f"ppl_delok_{pid}"))
+
+
+def page():
+    s = ss()
+    for fk in ("flash", "pg_flash"):
+        flash = s.pop(fk, None)
+        if flash and flash[0] == "success":
+            st.toast(flash[1], icon=":material/check_circle:")
+        elif flash:
+            getattr(st, flash[0])(flash[1])
+    progs = {p["id"]: p["data"] for p in programs.Docs().list("program", with_data=True)}
+    if progs:
+        at = s.get("ppl_pid") if s.get("ppl_pid") in progs else next(iter(progs))
+        if len(progs) > 1:
+            at = st.selectbox(T("program"), list(progs), index=list(progs).index(at), key="ppl_prog", width=360,
+                              format_func=lambda i: progs[i].get("name") or i)
+        if at != s.get("ppl_pid"):   # another program: its own list, event and first keyword
+            for k in ("ppl_kw", "ppl_found", "ppl_shown", "ppl_ev_name", "ppl_ev_start", "ppl_ev_end"):
+                s.pop(k, None)
+        s.ppl_pid, s.ppl_program = at, {"name": progs[at].get("name")}
+    else:
+        s.ppl_pid, s.ppl_program = "", {}
+    people, ev = _people(), _event()
+    st.subheader(T("title", n=len(people)), anchor=False)
+    st.caption(T("cap", e=ev["name"] or T("the_event")))
+    mine = progs.get(s.ppl_pid, {}).get("startups") or []
+    startups = sorted(mine) or sorted({n for n in (programs.API["dir_name"]("startup", r) for r in programs.API["dir_rows"]("startup")) if n})
+    _toolbar(people, startups)
+    if not programs.API["viewer"]():
+        _finder(ev)
+    if not people:
+        st.info(T("empty"), icon=":material/group_add:")
+        return
+    label, counts = programs.API["outreach_label"], Counter(r["status"] for r in people.values())
+    row = st.container(horizontal=True, vertical_alignment="bottom")
+    q = row.text_input(T("search"), key="ppl_q", icon=":material/search:").strip().lower()
+    s.setdefault("or_sender", "")
+    sender = row.text_input(T("sender"), key="ppl_sender", value=s.or_sender or "Jay at Plug and Play", width=240).strip()
+    flt = st.segmented_control("status", ("*",) + STATUSES, key="ppl_flt", default="*", label_visibility="collapsed",
+                               format_func=lambda o: f"{T('all')} {len(people)}" if o == "*" else
+                               f"{label(o)} {counts.get(o, 0)}") or "*"
+    rows = [(k, r) for k, r in people.items() if (flt == "*" or r["status"] == flt)
+            and (not q or any(q in str(r[f]).lower() for f in ("name", "company", "title", "asked", "maybe", "note")))]
+    rows.sort(key=lambda kr: (not kr[1]["asked"], kr[1].get("at", 0)))   # companies our startups asked for come first
+    if not rows:
+        st.caption(T("none"))
+    shown = s.setdefault("ppl_shown", 15)
+    for pid, r in rows[:shown]:
+        _card(pid, r, sender or "Jay", ev, len(mine))
+    if len(rows) > shown:
+        st.button(T("more", n=min(15, len(rows) - shown)), key="ppl_more", icon=":material/expand_more:",
+                  on_click=cb_more, width="stretch")
+    if s.pop("_pg_rerun", False):
+        st.rerun()
