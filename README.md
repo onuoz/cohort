@@ -34,6 +34,7 @@ template and everything in it can be changed.
 * The page lists **deadlines in the next two weeks** across all programs and a card per program with its
   progress.
 * Inside a program:
+  * **To do** (above the tabs): what is due and the next two stages, each with a **Done** button.
   * **Overview**: name, client, dates, PM, team, objective, budget, and the business matching events that
     belong to the program (their meetings count toward the KPIs and reports).
   * **Stages & schedule**: a table of stages with status, dates, owner and notes, a timeline with today marked,

@@ -65,6 +65,7 @@ STR = {
     "sched_from": ("Date", "날짜"), "sched_to": ("Until (leave empty for one day)", "끝나는 날 (하루면 비워두기)"),
     "sched_owner": ("Owner", "담당"), "sched_note": ("Note", "메모"), "sched_note_ph": ("Place, time, speakers", "장소, 시간, 연사"),
     "sched_go": ("Add", "추가하기"), "sched_added": ("{n} added to the schedule.", "일정에 추가했어요 ({n})."),
+    "td_head": ("To do", "남은 일정"), "td_done": ("Done", "완료"),
     "sched_need": ("Give it a name and a date.", "일정 이름과 날짜를 넣어주세요."),
     "p_name": ("Program name", "프로그램 이름"), "p_client": ("Client", "발주처"),
     "p_template": ("Template", "템플릿"), "p_start": ("Start", "시작일"), "p_end": ("End", "종료일"),
@@ -1412,6 +1413,56 @@ def period_md(d: dict) -> str:
     return f"{docgen.kdate(d.get('start'))} ~ {docgen.kdate(d.get('end'))}".replace(". ", "\\. ", 1)
 
 
+# ---------------------------------------------------------------- what is due, above the tabs
+def cb_todo_done(pid: str, sid: str):
+    ss()["pg_op"] = (pid, sid)
+
+
+def apply_done(pid: str, d: dict) -> None:
+    """Mark the stage a Done button asked for in the open program, before anything of it is drawn."""
+    op = ss().pop("pg_op", None)
+    if not op or op[0] != pid or (API.get("viewer") and API["viewer"]()):
+        return
+    stages = [dict(s_) for s_ in d.get("stages") or []]
+    hit = next((s_ for s_ in stages if s_.get("id") == op[1]), None)
+    if hit is None:
+        return
+    hit["status"] = "done"
+    d["stages"] = stages
+    for key, e in ss()["pg_w"].reg.items():
+        if key.startswith(wkey("pg_w", "stages")):
+            e["restart"] = True
+    ss()["pg_flash"] = ("success", T("marked_done", s=say(hit.get("name"))))
+    ss()["_pg_rerun"] = True
+
+
+def todo_list(pid: str, d: dict) -> None:
+    """Stages already due, and the next two coming up, each with a button that marks it done."""
+    t = today()
+    open_ = sorted((s_ for s_ in d.get("stages") or [] if s_.get("status") != "done" and pdate(s_.get("due"))),
+                   key=lambda s_: pdate(s_["due"]))
+    show = [s_ for s_ in open_ if pdate(s_["due"]) <= t] + [s_ for s_ in open_ if pdate(s_["due"]) > t][:2]
+    if not show:
+        return
+    view = bool(API.get("viewer") and API["viewer"]())
+    with st.container(border=True):
+        st.markdown(f"**{T('td_head')}**")
+        for s_ in show:
+            a, b = st.columns([6, 1.2], vertical_alignment="center")
+            due = pdate(s_["due"])
+            color = "red" if due < t else "blue"
+            a.markdown(f":{color}-badge[{dday(due)}] **{plain(say(s_.get('name')))}** · {due.isoformat()}")
+            if not view:
+                with b.container(horizontal=True, horizontal_alignment="right"):
+                    st.button(T("td_done"), key=f"td_{pid}_{s_.get('id')}", icon=":material/check:",
+                              on_click=cb_todo_done, args=(pid, s_.get("id")))
+
+
+def plain(x) -> str:
+    """Typed text shown inside Markdown as plain text."""
+    return re.sub(r"([\\`*_{}\[\]<>#|~$:])", r"\\\1", str(x or ""))
+
+
 def program_view(pid: str):
     w = wc("pg_w", "program", pid)
     if w.data is None:
@@ -1419,6 +1470,7 @@ def program_view(pid: str):
         st.button(T("back"), on_click=cb_close)
         return
     d, g = w.data, w.gen
+    apply_done(pid, d)
     top1, top2 = st.columns([5, 1.6], vertical_alignment="center")
     top1.button(T("back"), on_click=cb_close, type="tertiary")
     if w.meta.get("updated_at"):
@@ -1430,6 +1482,7 @@ def program_view(pid: str):
     st.caption(" · ".join(x for x in (d.get("client"), period_md(d),
                                       T("n_startups", n=len(d.get('startups') or [])),
                                       T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "") if x))
+    todo_list(pid, d)
     # The open tab survives reruns (it is tracked by key) and coming back from another page (remembered here).
     # It is remembered by position, so switching the language keeps the same tab open.
     labels = [T(k) for k in TAB_KEYS]
