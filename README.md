@@ -106,10 +106,12 @@ The people to contact before a program's event, one list per program, apart from
 Companies.
 
 * **Import a sheet** (Excel or CSV with a header row) or **Add a person**. People already on the list are skipped.
-* **Find people on LinkedIn**: a keyword is looked up in public web results, and the people found are listed to tick.
-  The app never opens or reads LinkedIn itself, because collecting from a signed-in account breaks its terms and can
-  get the account restricted. Public results miss many recent posts, so **Open on LinkedIn** runs the same search
-  there, and post links or the copied text of the page can be pasted back. Links work without an AI key.
+* **Find people on LinkedIn** (free): type a keyword, **Open on LinkedIn** shows the newest posts there, and the links
+  of the posts worth following up are pasted back, many at once. Names and dates are read from the links, and the
+  people are listed to tick. The app never opens or reads LinkedIn itself, because collecting from a signed-in account
+  breaks its terms and can get the account restricted.
+* With an AI key there is also a **Search** button that looks the keyword up in public web results (paid, and it misses
+  many recent posts), and the copied text of a results page can be pasted instead of links.
 * The date of a post is read from its link. Posts from more than nine months before the event are marked as old.
 * Each person has a message to copy, LinkedIn and email buttons and a status. Nothing is sent by the app.
 * **Save as partner** copies someone into Companies. **Event** holds the event's name and days for the messages.
