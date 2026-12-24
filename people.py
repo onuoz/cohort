@@ -138,6 +138,8 @@ def web(url) -> str:
 def clean(row: dict) -> dict:
     r = {f: str(row.get(f) or "").strip() if f == "message" else " ".join(str(row.get(f) or "").split()) for f in FIELDS}
     r["linkedin"], r["source"] = web(r["linkedin"]), web(r["source"])
+    if "/search/" in r["linkedin"]:   # a search, not a profile: the card offers its own
+        r["linkedin"] = ""
     r["posted"] = post_date(r["source"]) or r["posted"][:10]
     r["status"] = STATUS.get(r["status"].lower(), r["status"] if r["status"] in STATUSES else "")
     return r
