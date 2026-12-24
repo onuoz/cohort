@@ -2687,6 +2687,44 @@ def cb_practice_edit(key: str, ids: list[str]):
         s.result["version"] = f"py-{int(_time.time() * 1000)}"
 
 
+_MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def meeting_contacts(startups, hosts) -> dict:
+    """How to reach each side of a meeting, from the Companies directory, matched by name. For a partner with
+    several people in the directory, the person named in the event comes first."""
+    def nm(v):
+        return org_short(v).casefold()
+
+    def index(kind, *cols):
+        out = defaultdict(list)
+        for x in dir_rows(kind):
+            for k_ in {nm(x.get(c)) for c in cols} - {""}:
+                out[k_].append(x)
+        return out
+
+    def card(x, **more):
+        mail, li = _MAIL.search(str(x.get("Email") or "")), str(x.get("LinkedIn") or "").strip()
+        if re.match(r"(?:www\.)?linkedin\.com/", li, re.I):
+            li = "https://" + li
+        d = {"contact": x.get("Contact"), "email": mail.group(0) if mail else "", "phone": x.get("Phone"),
+             "linkedin": li if li.lower().startswith("https://") else "", **more}
+        return {k_: str(v).strip() for k_, v in d.items() if str(v or "").strip()}
+
+    sd, hd = index("startup", "Company (EN)", "Company (KR)"), index("partner", "Organisation")
+    out = {"startup": {}, "host": {}}
+    for x in startups:
+        r = next(iter(sd.get(nm(x.name), [])), {})
+        out["startup"][x.name] = card(r, kr=r.get("Company (KR)"), intro=r.get("One-liner"),
+                                      introKr=r.get("One-liner (KR)"), tags=x.domain_text)
+    for h in hosts:
+        hits, person = hd.get(nm(h.name), []), str(h.contact or "").strip().casefold()
+        named = [x for x in hits if person and str(x.get("Contact") or "").strip().casefold() == person]
+        r = (named or ([] if person and any(x.get("Contact") for x in hits) else hits) or [{}])[0]
+        out["host"][h.name] = card(r, title=r.get("Title"), **({"contact": h.contact} if h.contact else {}))
+    return out
+
+
 def board_payload(day, cfg, slots, startups, hosts, r) -> dict:
     ds = [x for x in slots if x.day == day]
     polish = [Polish(**p) for p in r.get("polish", [])]
@@ -2740,6 +2778,8 @@ def board_payload(day, cfg, slots, startups, hosts, r) -> dict:
         "notes": attendance_notes(cfg, startups),
         "names": {k_: (cfg.names or {}).get(k_) or T(f"nm_{k_}") for k_ in DEFAULT_NAMES},
         "lang": lang(),
+        "contacts": meeting_contacts(startups, hosts), "eventName": cfg.name,
+        "sender": me() if me() != "someone" else "",
     }
 
 

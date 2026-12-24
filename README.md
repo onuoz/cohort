@@ -228,6 +228,11 @@ becomes a new field.
 - **Summary tab**: a live dashboard for the event day. Totals with a completion bar (done, ongoing, upcoming, no-show, pitch practice), a "Now" strip listing which table is meeting right now and when the next round starts, and one row per startup (or per partner) with a progress bar and every meeting as a chip coloured by status. Upcoming and ongoing meetings come first and finished ones move to the end, and by default rows are sorted so whoever is up next is on top. Search, filter (priority, has a no-show, in a meeting now, part days) and sort. Click any chip to mark it done or a no-show; the board and Excel follow.
 - **Download Excel**. Sheets: `Matching Schedule`, `Pitching Practice Schedule`, `Startup Summary`, `Host Summary`, `All Meetings`. The POLISHING SCHEDULE column of the main sheet is a formula that reads the Pitching Practice sheet, so changing a startup there in Excel or Google Sheets updates the main schedule too. Every meeting has a Status dropdown, and its colour changes with the status (conditional formatting). Each meeting cell reads `Startup` with `(Contact - Organisation)` below it, filled with the host's colour, and a No-Show greys it out and strikes it through. Upload the file to Google Drive and open it with Google Sheets: the dropdowns and colours keep working there, so the sheet can be the live board on the day. The sheet prints landscape, fitted to page width.
 
+**Contact both sides**
+- Click a meeting on the live board and choose *Contact both sides*. Each side gets its own message with the partner, time and table filled in, which you can edit.
+- *Email* opens your own mail app with the message ready. *Open LinkedIn* copies the message and opens the saved profile, or a people search if none is saved. Nothing is sent by the app itself.
+- Addresses come from the Companies page, matched by company name: `Email` and an added `LinkedIn` field.
+
 ## Participant columns
 
 | Column | Startups | Hosts | Format |

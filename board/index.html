@@ -160,6 +160,7 @@ details.fold>summary:hover .sec{color:var(--ink)}
 .rcard .lead{padding:8px 14px 2px;color:var(--mut);font-size:12px}
 .stag.fit{background:rgba(31,174,99,.18);color:var(--ink);box-shadow:0 0 0 2px var(--green)}
 .stag.clash{background:rgba(229,72,77,.14);color:var(--ink);box-shadow:0 0 0 2px var(--red)}
+.menu.contact{width:min(760px,calc(100vw - 12px));max-height:calc(100vh - 12px);overflow:auto}.menu.contact .t{display:flex;align-items:center;margin-bottom:8px}.menu .cnx{margin-left:auto;padding:4px 10px}.menu.contact .cn{padding:4px 8px 8px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}.menu.contact .cn .cnb.pri:hover{background:var(--cob)}
 .menu .pick{max-height:300px;overflow:auto;display:grid}
 .pcard{width:430px;max-width:calc(100vw - 16px);padding:0;max-height:min(84vh,680px);overflow:auto}
 .pcard .ph{display:flex;gap:10px;align-items:flex-start;padding:12px 14px 10px;border-bottom:1px solid var(--line)}
@@ -197,6 +198,7 @@ details.fold>summary:hover .sec{color:var(--ink)}
   <input id="q" list="qlist" autocomplete="off"><datalist id="qlist"></datalist><button class="x" id="qx" title="Clear">×</button></label><span class="info" id="qinfo"></span></div>
 <div id="app"></div>
 <div class="toast" id="toast"></div>
+<script src="contact.js"></script>
 <script>
 (function () {
   "use strict";
@@ -263,7 +265,7 @@ details.fold>summary:hover .sec{color:var(--ink)}
       "{0} meetings so far": "지금까지 {0}개", "few meetings": "미팅 적음", "{0} free slots together": "같이 빈 시간 {0}개", "{0} free slot together": "같이 빈 시간 {0}개",
       "{0} met / {1} left": "만남 {0} · 남음 {1}", "Everyone eligible is already scheduled.": "만날 수 있는 스타트업은 이미 다 잡혀 있어요.",
       "{0} outside the rules (below)": "조건 밖 {0}곳 (아래)", "Added {0} at {1}": "{1}에 {0} 추가했어요", "today": "오늘",
-      "Open partner card": "파트너 카드 열기", "Recommend startups for {0}": "{0} 추천 스타트업 보기", "Full screen": "전체 화면", "Exit full screen": "전체 화면 끄기",
+      "Open partner card": "파트너 카드 열기", "Recommend startups for {0}": "{0} 추천 스타트업 보기", "Contact both sides": "양쪽에 연락하기", "Close": "닫기", "Full screen": "전체 화면", "Exit full screen": "전체 화면 끄기",
       "Full screen is not available here": "여기서는 전체 화면을 쓸 수 없어요", "preferred": "선호 분야", "Highlight {0}": "{0} 강조해서 보기", "Added {0}": "추가했어요 · {0}",
       "1st": "1회차", "2nd": "2회차", "{0}th": "{0}회차", "polishing": "폴리싱", "Table": "테이블",
     },
@@ -826,6 +828,7 @@ details.fold>summary:hover .sec{color:var(--ink)}
       why.forEach((w) => (h += '<div class="why">' + esc(w) + "</div>"));
       if (item.k != null) {
         h += '<button data-mact="subs" style="font-weight:700;color:var(--cob)">↺ ' + tr("Cancelled? Find who steps in") + "</button>";
+        h += '<button data-mact="contact" style="font-weight:700;color:var(--cob)">✉ ' + tr("Contact both sides") + "</button>";
         [["Auto", "#D1D6DB"], ["Scheduled", "#8B95A1"], ["Ongoing", "#2B65D9"], ["Done", "#1FAE63"], ["No-Show", "#E5484D"]].forEach((x) => {
           h += '<button data-st="' + x[0] + '"' + (cur === x[0] ? ' class="cur"' : "") + '><span class="dot" style="background:' + x[1] + '"></span>' + (x[0] === "Auto" ? tr("Auto (follows the clock)") : stName(x[0])) + "</button>";
         });
@@ -1098,12 +1101,23 @@ details.fold>summary:hover .sec{color:var(--ink)}
     m.innerHTML = h + "</div>";
     placeMenu(m, el);
   }
+  function openContact(id) {
+    const x = S.meetings.find((m) => m.id === id), el = document.querySelector('[data-id="' + CSS.escape(id) + '"]'); if (!x || !el) return;
+    closeMenu();
+    menuFor = { id: id, type: "contact" };
+    const m = document.createElement("div"); m.className = "menu contact"; m.id = "menu";
+    const paint = () => { m.innerHTML = '<div class="t">' + tr("Contact both sides") + '<button class="cnx" data-cn="close" aria-label="' + tr("Close") + '">✕</button></div>' + BizContact.html({ m: x, slot: slotOf(x.k), data: D }); };
+    m.addEventListener("click", (e) => { const b = e.target.closest("[data-cn]"); if (!b || b.disabled) return; if (b.dataset.cn === "close") closeMenu(); else BizContact.click(b, paint); });
+    paint(); placeMenu(m, el);
+  }
   function closeMenu() { const m = document.getElementById("menu"); if (m) m.remove(); menuFor = null; }
   function menuClick(b) {
     if (!menuFor) return;
     if (menuFor.type === "partner") { partnerClick(b); return; }
     if (menuFor.type === "subs") { subsClick(b); return; }
     if (b.dataset.mact === "subs") { const m = S.meetings.find((x) => x.id === menuFor.id); if (m) openSubs(m, document.querySelector('[data-id="' + CSS.escape(m.id) + '"]'), "s"); return; }
+    if (menuFor.type === "contact") return;
+    if (b.dataset.mact === "contact") { openContact(menuFor.id); return; }
     if (menuFor.type === "pick") {
       const pk = menuFor.pick, s = b.dataset.pick; if (!s) return;
       closeMenu();
@@ -1199,7 +1213,7 @@ details.fold>summary:hover .sec{color:var(--ink)}
     D = {
       day: data.day, tables: data.tables, tz: data.tz, date: data.date, rows: data.rows, sessions: data.sessions,
       ks: data.rows.filter((r) => r.kind === "slot").map((r) => r.k), slotByK: {}, startups: {}, hosts: {},
-      polOk: toSet(data.polOk), polCap: data.polCap || 1, polOn: !!data.polOn, polPrior: data.polPrior || {}, notes: data.notes || [],
+      contacts: data.contacts || {}, eventName: data.eventName || "", sender: data.sender || "", polOk: toSet(data.polOk), polCap: data.polCap || 1, polOn: !!data.polOn, polPrior: data.polPrior || {}, notes: data.notes || [],
       names: data.names || {}, lang: data.lang || "en",
     };
     data.rows.forEach((r) => { if (r.kind === "slot") D.slotByK[r.k] = r; });
