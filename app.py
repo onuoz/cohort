@@ -52,6 +52,7 @@ from store import Store   # noqa: E402
 import company   # noqa: E402
 import ai   # noqa: E402
 import docgen   # noqa: E402
+import people   # noqa: E402
 import programs   # noqa: E402
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -2243,9 +2244,10 @@ def cb_edit_lock():
 
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
-VIEW_SAFE = {"cb_dir_pick", "cb_pf_more", "cb_or_more", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
+VIEW_SAFE = {"cb_more", "cb_dir_pick", "cb_pf_more", "cb_or_more", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
              "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched"}
-VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths")
+VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths",
+                  "ppl_q", "ppl_sender")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
              "file_uploader", "checkbox", "toggle", "color_picker", "slider", "select_slider")
 RO_REV = 3
@@ -3860,6 +3862,34 @@ def dir_update(kind: str, name: str, fields: dict) -> None:
     dir_autosave()
 
 
+def dir_save_contact(p: dict) -> bool:
+    """Keep a person from the outreach list as a partner's contact. A partner that already has another contact
+    keeps it and gets this person in its notes (returns False)."""
+    init_dir()
+    dir_pull()
+    if "LinkedIn" not in dir_cols("partner"):
+        ss().dir_extra["partner"] = ss().dir_extra["partner"] + ["LinkedIn"]
+    df = dir_tidy(ss().dir_df["partner"], "partner")
+    key = company.name_key(p["company"])
+    row = next((r for r in df.to_dict("records") if company.name_key(r["Organisation"]) == key), None)
+    mine = {"Contact": p["name"], "Title": p["title"], "Email": p["email"], "LinkedIn": p["linkedin"],
+            "Outreach": p["status"]}
+    kept = not row or not row["Contact"] or norm(row["Contact"]) == norm(p["name"])
+    if not row:
+        row = {"_id": f"n{uuid.uuid4().hex[:10]}", "Organisation": p["company"]}
+        df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+    if kept:
+        new = {f: v for f, v in mine.items() if v}
+    else:
+        line = ", ".join(x for x in (p["name"], p["title"], p["email"], p["linkedin"]) if x)
+        new = {} if line in row["Notes"] else {"Notes": f"{row['Notes']}\n{line}".strip()}
+    for f, v in new.items():
+        df.loc[df["_id"] == row["_id"], f] = v
+    dir_set("partner", df)
+    dir_autosave()
+    return kept
+
+
 # --------------------------------------------------------------------------------------
 # Companies: filters, the list on the left, the picked company's profile on the right
 # --------------------------------------------------------------------------------------
@@ -5221,12 +5251,14 @@ def main():
     ss()["_viewer"] = False   # the sign-in boxes are never greyed out
     ready = gate_ready()
     programs.API.update(store=store, me=me, norm=norm, viewer=viewer, dir_rows=dir_rows, dir_name=dir_display_name,
-                        dir_update=dir_update, matching_stats=matching_stats, event_choices=event_choices, pages=PAGES)
+                        dir_update=dir_update, matching_stats=matching_stats, event_choices=event_choices, pages=PAGES,
+                        md_safe=md_safe, outreach_label=outreach_label, save_contact=dir_save_contact)
     dir_apply_renames()   # a name typed in a profile right before this run
     PAGES["programs"] = st.Page(programs.page, title=T("nav_programs"), icon=":material/view_timeline:",
                                 url_path="programs", default=True)
     PAGES["companies"] = st.Page(companies_page, title=T("nav_companies"), icon=":material/apartment:",
                                  url_path="companies")
+    PAGES["people"] = st.Page(people.page, title=T("nav_people"), icon=":material/contacts:", url_path="people")
     PAGES["matching"] = st.Page(matching_page, title=T("nav_matching"), icon=":material/handshake:", url_path="matching")
     nav = st.navigation(list(PAGES.values()), position="top" if ready else "hidden")   # keeps /matching links after login
     if not ready:
@@ -5274,7 +5306,7 @@ def footer():
         data_popover()
 
 
-DOC_KINDS = ("program", "intake", "report", "settings")
+DOC_KINDS = ("program", "intake", "report", "settings", "people")
 
 
 def backup_maker():

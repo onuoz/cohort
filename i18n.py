@@ -225,6 +225,7 @@ S = {
     # company directory
     "nav_programs": ("Programs", "프로그램"),
     "nav_companies": ("Companies", "회사 정보"),
+    "nav_people": ("Outreach", "연락할 사람"),
     "nav_matching": ("Business matching", "비즈매칭"),
     "dir_title": ("Company directory", "회사 정보"),
     "dir_cap": ("One place for every startup and partner. Programs, reports and business matching all use what is "
