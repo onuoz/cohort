@@ -21,6 +21,7 @@ import ai
 import company
 import docgen
 import sides
+import ui
 from i18n import lang
 from zoneinfo import ZoneInfo
 
@@ -71,17 +72,17 @@ STR = {
     "p_pm": ("PM", "PM"), "p_team": ("Team", "팀원"), "p_budget": ("Budget", "예산"),
     "p_summary": ("Objective and scope (one point per line)", "사업 목적과 범위 (한 줄에 하나씩)"),
     "create": ("Create", "만들기"), "need_name": ("Give the program a name.", "프로그램 이름을 적어주세요."),
-    "empty_hub": ("No programs yet. Create one from a template, or start with an example to look around.",
-                  "아직 프로그램이 없어요. 템플릿으로 새로 만들거나, 예시 프로그램으로 둘러보세요."),
-    "example": ("Create an example program", "예시 프로그램 만들기"),
+    "empty_hub": ("Create one from a template, or start with an example to look around.",
+                  "템플릿으로 새로 만들거나, 예시 프로그램으로 둘러보세요."),
+    "empty_hub_t": ("No programs yet", "아직 프로그램이 없어요"), "example": ("Create an example program", "예시 프로그램 만들기"),
     "upcoming": ("Coming up", "다가오는 마감"), "nothing_due": ("Nothing due in the next two weeks.", "2주 안에 마감되는 단계가 없어요."),
     "overdue": ("{n}d ago", "{n}일 지남"), "dday": ("D-{n}", "D-{n}"), "today": ("today", "오늘"),
     "past_head": ("Date passed, not marked done", "날짜가 지났는데 완료 표시가 안 된 단계"),
     "past_hint": ("If it already happened, mark it done. If it moved, change the date in the program.",
                   "이미 끝났다면 완료로, 일정이 바뀌었다면 프로그램에서 날짜를 고쳐 주세요."),
     "mark_done": ("Done", "완료"), "marked_done": ("Marked '{s}' done.", "'{s}' 완료로 표시했어요."),
-    "late_n": ("{n} past date, not marked done", "날짜 지난 단계 {n}개 완료 표시 필요"),
-    "open": ("Open", "열기"), "back": ("← All programs", "← 프로그램 목록"),
+    "late_n": ("{n} past date, not marked done", "날짜 지난 단계 {n}개"),
+    "open": ("Open", "열기"), "open_x": ("Open {n}", "{n} 열기"), "back": ("Programs", "프로그램"), "pick": ("Choose", "고르기"),
     "n_startups": ("{n} startups", "{n}개사"), "stage_now": ("Now: {s}", "진행 중: {s}"),
     "next_due": ("Next: {s} {d}", "다음 마감: {s} {d}"), "progress": ("{d}/{n} stages done", "{n}단계 중 {d}단계 완료"),
     "all_done": ("All stages done", "모든 단계 완료"),
@@ -100,6 +101,8 @@ STR = {
     "checklist": ("Checklist", "체크리스트"), "ck_item": ("Item", "항목"), "ck_done": ("Done", "완료"),
     "ck_for": ("Checklist for", "체크리스트 단계"), "ck_count": ("{d}/{n} checked", "{n}개 중 {d}개 완료"),
     "no_dates": ("Add start and due dates to see the timeline.", "시작일과 마감일을 넣으면 일정표가 보여요."),
+    "timeline": ("Schedule", "일정표"), "stages_t": ("Stages", "단계"), "choose": ("Choose startups", "참가사 고르기"),
+    "none_yet": ("No startups yet", "아직 참가사가 없어요"), "none_yet_d": ("Choose them from Companies.", "회사 정보에서 골라 넣어주세요."),
     "stages_help": ("Add, remove or reorder stages freely. Every program can have its own steps.",
                     "단계는 자유롭게 추가하고 지울 수 있어요. 프로그램마다 단계가 달라도 돼요."),
     "pick_startups": ("Startups in this program", "이 프로그램 참가사"),
@@ -227,7 +230,7 @@ STR = {
     "qt_cat": ("Category", "구분"), "qt_item": ("Item", "품명"), "qt_price": ("Unit price", "단가"),
     "qt_qty": ("Qty", "수량"), "qt_unit": ("Unit", "단위"), "qt_note": ("Notes", "비고"),
     "qt_sub": ("Subtotal", "소계"), "qt_vatv": ("VAT", "부가세"), "qt_total": ("Total", "합계"),
-    "rp_title": ("Title", "제목"), "rp_asof": ("As of", "기준일"), "rp_byline": ("Byline (under the title)", "제목 아래 줄"),
+    "rp_sections": ("Contents", "내용"), "rp_title": ("Title", "제목"), "rp_asof": ("As of", "기준일"), "rp_byline": ("Byline (under the title)", "제목 아래 줄"),
     "rp_fill_all": ("Refill every section from the data", "모든 섹션 데이터로 다시 채우기"),
     "rp_ai_all": ("Draft every section with AI", "모든 섹션 AI 초안"),
     "rp_fill": ("Refill from data", "데이터로 채우기"), "rp_ai": ("AI draft", "AI 초안"),
@@ -248,7 +251,7 @@ STR = {
 }
 
 STATUS = {"todo": ("Planned", "예정"), "doing": ("In progress", "진행 중"), "done": ("Done", "완료"), "hold": ("On hold", "보류")}
-STATUS_COLORS = {"todo": "#D5DAE1", "doing": "#2B65D9", "done": "#9FD8B8", "hold": "#F7C77A"}
+STATUS_COLORS = {"todo": "#C7C7CC", "doing": "#2B65D9", "done": "#5BB283", "hold": "#E8A33D"}
 OUTCOMES = {"followup": ("Follow-up meeting", "후속 미팅"), "nda": ("NDA", "NDA"), "mou": ("MOU / LOI", "MOU·LOI"),
             "poc": ("PoC", "PoC"), "inv_review": ("Investment review", "투자 검토"),
             "inv_closed": ("Investment closed", "투자 유치"), "contract": ("Contract / sales", "계약·매출"),
@@ -1186,7 +1189,7 @@ def page():
     for fk in ("flash", "pg_flash"):
         flash = ss().pop(fk, None)
         if flash and flash[0] == "success":
-            st.toast(flash[1], icon=":material/check_circle:")
+            st.toast(flash[1])
         elif flash:
             getattr(box, flash[0])(flash[1])
     qp = st.query_params.get("program")
@@ -1324,18 +1327,45 @@ def new_program_form():
     st.button(T("create"), type="primary", on_click=cb_create)
 
 
+def program_card(p: dict) -> str:
+    """What a program shows in the list: its name, who it is for, and how far along it is."""
+    d = p["data"]
+    sm = stage_summary(d)
+    facts = " · ".join(x for x in (period_text(d), T("n_startups", n=len(d.get("startups") or []))) if x)
+    if sm["late"]:
+        foot = f'<span class="u-red">{ui.esc(T("late_n", n=sm["late"]))}</span>'
+    elif sm["next"]:
+        foot = ui.esc(T("next_due", s=say(sm["next"]["name"]), d=dday(pdate(sm["next"]["due"]))))
+    else:
+        foot = ui.esc(T("all_done")) if sm["n"] and sm["done"] == sm["n"] else ""
+    return (f'<div class="pg-card"><h3 class="u-head">{ui.esc(d.get("name"))}</h3>'
+            f'<p class="u-note">{ui.esc(d.get("client") or "")}</p><p class="u-note">{ui.esc(facts)}</p>'
+            f'<div class="pg-foot">{ui.meter(sm["done"] / sm["n"] if sm["n"] else 0.0)}'
+            f'<p class="u-note">{ui.esc(T("progress", d=sm["done"], n=sm["n"])) if sm["n"] else ""}</p>'
+            f'<p class="u-note">{foot}</p></div></div>')
+
+
 def hub():
     docs = Docs()
     progs = docs.list("program", with_data=True)
-    h1, h2 = st.columns([4, 1], vertical_alignment="center")
-    h1.subheader(T("programs"), anchor=False)
-    with h2.container(horizontal=True, horizontal_alignment="right"):
-        with st.popover(T("new_program"), type="primary", icon=":material/add:"):
+    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        ui.title(T("programs"))
+        with st.popover(T("new_program"), type="primary"):
             new_program_form()
     if not progs:
-        st.info(T("empty_hub"))
-        st.button(T("example"), on_click=cb_create, args=(True,))
+        with ui.card("hub_empty", horizontal_alignment="center"):
+            ui.empty(T("empty_hub_t"), T("empty_hub"))
+            st.button(T("example"), on_click=cb_create, args=(True,))
         return
+
+    def finished(p) -> bool:
+        sm = stage_summary(p["data"])
+        return bool(sm["n"]) and sm["done"] == sm["n"]
+
+    progs = sorted(progs, key=finished)   # what is still running first; otherwise the order stays
+    for i in range(0, len(progs), 3):
+        for col, p in zip(st.columns(3), progs[i:i + 3]):
+            ui.tap(f"card_{p['id']}", program_card(p), T("open_x", n=p["data"].get("name") or ""), cb_open, (p["id"],), where=col)
 
     # deadlines across every program: what is coming up, and apart from it what slipped by without being marked done
     t = today()
@@ -1351,91 +1381,66 @@ def hub():
                 soon.append((dd, p, s_))
         soon += [(dd, p, x) for dd, x in sides.due_soon(p, t)]   # side events and their to-dos
 
-    def due_row(dd, p, s_, late: bool):
-        a, b, c = st.columns([0.7, 6, 1.4], vertical_alignment="center")
-        a.markdown(f":{'red' if late else 'orange' if (dd - t).days <= 3 else 'blue'}-badge[{dday(dd)}]")
-        b.markdown(f"**{say(s_.get('name'))}** · {p['data'].get('name')}"
-                   + (f" · {s_['owner']}" if s_.get("owner") else ""))
-        with c.container(horizontal=True, horizontal_alignment="right", gap="small"):
-            if late:
-                st.button(T("mark_done"), key=f"done_{p['id']}_{s_.get('id')}", on_click=cb_stage_done,
-                          args=(p["id"], s_.get("id")), type="tertiary", icon=":material/check:")
-            st.button(T("open"), key=f"due_{p['id']}_{s_.get('id')}", on_click=cb_open, args=(p["id"],),
-                      type="tertiary", icon=":material/arrow_forward:", icon_position="right")
+    def due_row(box, dd, p, s_, late: bool):
+        key, name = f"{p['id']}_{s_.get('id')}", say(s_.get("name"))
+        tone = "u-red" if late else "u-orange" if (dd - t).days <= 3 else ""
+        body = ui.row(name, " · ".join(x for x in (p["data"].get("name"), s_.get("owner")) if x), wide=True, chevron=not late,
+                      left=f'<span class="u-when {tone}">{ui.esc(dday(dd))}</span>', act=late)
+        r = ui.tap(f"due_{key}", body, T("open_x", n=name), cb_open, (p["id"],), where=box)
+        if late:
+            r.button(T("mark_done"), key=f"act_done_{key}", on_click=cb_stage_done, args=(p["id"], s_.get("id")), type="tertiary")
 
-    with st.container(border=True):
-        st.markdown(f"**{T('upcoming')}**")
-        if not soon:
-            st.caption(T("nothing_due"))
-        for dd, p, s_ in sorted(soon, key=lambda x: x[0])[:10]:
-            due_row(dd, p, s_, False)
     if past:
-        with st.container(border=True):
-            st.markdown(f"**{T('past_head')}**")
-            st.caption(T("past_hint"))
-            for dd, p, s_ in sorted(past, key=lambda x: x[0], reverse=True)[:10]:
-                due_row(dd, p, s_, True)
-
-    cols = st.columns(3)
-    for i, p in enumerate(progs):
-        d = p["data"]
-        sm = stage_summary(d)
-        with cols[i % 3].container(border=True):
-            st.markdown(f"#### {d.get('name')}")
-            st.caption(" · ".join(x for x in (d.get("client"), period_md(d),
-                                              T("n_startups", n=len(d.get('startups') or []))) if x))
-            st.progress(sm["done"] / sm["n"] if sm["n"] else 0.0,
-                        text=T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "")
-            lines = []
-            if sm["now"]:
-                lines.append(T("stage_now", s=say(sm["now"]["name"])))
-            if sm["next"]:
-                lines.append(T("next_due", s=say(sm["next"]["name"]), d=dday(pdate(sm["next"]["due"]))))
-            elif sm["n"] and sm["done"] == sm["n"]:
-                lines.append(T("all_done"))
-            if sm["late"]:
-                lines.append(f":red[{T('late_n', n=sm['late'])}]")
-            if lines:
-                st.markdown("  \n".join(lines))
-            st.button(T("open"), key=f"open_{p['id']}", on_click=cb_open, args=(p["id"],), width="stretch")
+        ui.section(T("past_head"), T("past_hint"))
+        box = ui.rows("past")
+        for dd, p, s_ in sorted(past, key=lambda x: x[0], reverse=True)[:10]:
+            due_row(box, dd, p, s_, True)
+    ui.section(T("upcoming"), "" if soon else T("nothing_due"))
+    if soon:
+        box = ui.rows("soon")
+        for dd, p, s_ in sorted(soon, key=lambda x: x[0])[:10]:
+            due_row(box, dd, p, s_, False)
 
 
 # ---------------------------------------------------------------- one program
 TAB_KEYS = ("tab_overview", "tab_stages", "tab_startups", "tab_intake", "tab_kpi", "tab_report", "tab_sides")   # new tabs go last: the open tab is remembered by position
 
 
-def period_md(d: dict) -> str:
-    """2026. 12. 7. ~ 2027. 1. 31. for a caption. The year's dot is escaped: a line that starts "2026. " is a
-    numbered list to Markdown, which pushes the text out to the left."""
+def period_text(d: dict) -> str:
+    """2026. 12. 7. ~ 2027. 1. 31."""
     if not (d.get("start") or d.get("end")):
         return ""
-    return f"{docgen.kdate(d.get('start'))} ~ {docgen.kdate(d.get('end'))}".replace(". ", "\\. ", 1)
+    return f"{docgen.kdate(d.get('start'))} ~ {docgen.kdate(d.get('end'))}"
 
 
 def program_view(pid: str):
     w = wc("pg_w", "program", pid)
     if w.data is None:
         st.warning(T("missing"))
-        st.button(T("back"), on_click=cb_close)
+        st.button(T("back"), on_click=cb_close, type="tertiary", icon=":material/chevron_left:")
         return
     d, g = w.data, w.gen
-    top1, top2 = st.columns([5, 1.6], vertical_alignment="center")
-    top1.button(T("back"), on_click=cb_close, type="tertiary")
-    if w.meta.get("updated_at"):
-        when = time.strftime("%m-%d %H:%M", time.localtime(w.meta.get("updated_at") or time.time()))
-        by = w.meta.get("updated_by") if w.meta.get("updated_by") not in (None, "", "someone") else ""
-        top2.caption(T("saved_by", when=when, who=by) if by else T("saved_at", when=when))
-    st.markdown(f"## {d.get('name')}")
+    with st.container(key="pg_top", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        st.button(T("back"), key="pg_back", on_click=cb_close, type="tertiary", icon=":material/chevron_left:")
+        if w.meta.get("updated_at"):
+            when = ui.when(w.meta.get("updated_at"))
+            by = w.meta.get("updated_by") if w.meta.get("updated_by") not in (None, "", "someone") else ""
+            st.caption(T("saved_by", when=when, who=by) if by else T("saved_at", when=when), width="content")
     sm = stage_summary(d)
-    st.caption(" · ".join(x for x in (d.get("client"), period_md(d),
-                                      T("n_startups", n=len(d.get('startups') or [])),
-                                      T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "") if x))
+    ui.title(d.get("name") or "", " · ".join(x for x in (
+        d.get("client"), period_text(d), T("n_startups", n=len(d.get("startups") or [])),
+        T("progress", d=sm["done"], n=sm["n"]) if sm["n"] else "") if x))
     # The open tab survives reruns (it is tracked by key) and coming back from another page (remembered here).
     # It is remembered by position, so switching the language keeps the same tab open.
     labels = [T(k) for k in TAB_KEYS]
     tkey, mem = f"pg_tab_{pid}_{lang()}", ss().setdefault("pg_tab_mem", {})
     at = mem.get(pid) if isinstance(mem.get(pid), int) and 0 <= mem.get(pid) < len(labels) else 0
-    tabs = st.tabs(labels, key=tkey, on_change="rerun", default=labels[at])
+    # The tab to start on is set once for each set of tabs: Streamlit takes a new `default` for new tabs, and a click
+    # made on the old ones is then lost.
+    first = ss().setdefault("pg_tab_first", {})
+    if tkey not in ss() or tkey not in first:
+        first[tkey] = at
+    tabs = st.tabs(labels, key=tkey, on_change="rerun", default=labels[first[tkey]])
     if ss().get(tkey) in labels:
         mem[pid] = labels.index(ss()[tkey])
     parts = (lambda: tab_overview(pid, d), lambda: tab_stages(d, g), lambda: tab_startups(pid, d),
@@ -1459,26 +1464,29 @@ def cb_delete(pid: str):
 
 
 def tab_overview(pid: str, d: dict):
-    c1, c2 = st.columns(2)
-    text_box("pg_w", c1, T("p_name"), "name")
-    text_box("pg_w", c2, T("p_client"), "client")
-    c3, c4, c5, c6 = st.columns(4)
-    date_box("pg_w", c3, T("p_start"), "start", d)
-    date_box("pg_w", c4, T("p_end"), "end", d)
-    text_box("pg_w", c5, T("p_pm"), "pm")
-    text_box("pg_w", c6, T("p_team"), "team")
-    text_box("pg_w", st, T("p_summary"), "summary", area=True, height=110)
-    text_box("pg_w", st, T("p_budget"), "budget")
-    choices = API["event_choices"]() if API.get("event_choices") else []
-    if choices:
-        names = dict(choices)
-        k = wkey("pg_w", "events")
-        drop_if_invalid(k, lambda v: all(e in names for e in v or []))
-        d["events"] = st.multiselect(T("events_link"), list(names), default=[e for e in d.get("events") or [] if e in names],
-                                     format_func=lambda e: names.get(e, e), key=k, help=T("events_help"))
-    else:
-        st.caption(T("no_events"))
-    with st.popover(T("manage")):
+    with ui.card("pg_info"):
+        c1, c2 = st.columns(2)
+        text_box("pg_w", c1, T("p_name"), "name")
+        text_box("pg_w", c2, T("p_client"), "client")
+        c3, c4, c5, c6 = st.columns(4)
+        date_box("pg_w", c3, T("p_start"), "start", d)
+        date_box("pg_w", c4, T("p_end"), "end", d)
+        text_box("pg_w", c5, T("p_pm"), "pm")
+        text_box("pg_w", c6, T("p_team"), "team")
+        text_box("pg_w", st, T("p_summary"), "summary", area=True, height=110)
+        c7, c8 = st.columns(2)
+        text_box("pg_w", c7, T("p_budget"), "budget")
+        choices = API["event_choices"]() if API.get("event_choices") else []
+        if choices:
+            names = dict(choices)
+            k = wkey("pg_w", "events")
+            drop_if_invalid(k, lambda v: all(e in names for e in v or []))
+            d["events"] = c8.multiselect(T("events_link"), list(names), default=[e for e in d.get("events") or [] if e in names],
+                                         format_func=lambda e: names.get(e, e), key=k, help=T("events_help"),
+                                         placeholder=T("pick"))
+        else:
+            c8.caption(T("no_events"))
+    with st.popover(T("delete_prog"), type="tertiary", key="quiet_pg_del"):
         st.checkbox(T("delete_confirm"), key="pg_del_ok")
         st.button(T("delete_prog"), on_click=cb_delete, args=(pid,), disabled=not ss().get("pg_del_ok"))
 
@@ -1511,9 +1519,12 @@ def tab_stages(d: dict, g: int):
                 e["restart"] = True
         ss().pg_flash = ("success", T("sched_added", n=add["name"]))
         ss()["_pg_rerun"] = True
-    top = st.container(horizontal=True, vertical_alignment="center")
-    top.caption(T("stages_help"))
-    with top.popover(T("sched_add"), icon=":material/event:", type="primary"):
+    out = d.get("stages") or []
+    with ui.card("pg_time"):
+        top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+        ui.head(T("timeline"), where=top)
+        timeline(out)
+    with top.popover(T("sched_add")):
         st.text_input(T("sched_name"), key="sc_name", placeholder=T("sched_ph"))
         a, b = st.columns(2)
         a.date_input(T("sched_from"), value=today() + timedelta(days=1), key="sc_from")
@@ -1522,50 +1533,71 @@ def tab_stages(d: dict, g: int):
         st.text_input(T("sched_note"), key="sc_note", placeholder=T("sched_note_ph"))
         st.button(T("sched_go"), type="primary", on_click=cb_sched_add, key="sc_go")
     labels = [L2(v) for v in STATUS.values()]
-    table_box("pg_w", st, "stages", stage_rows, STAGE_COLS, stages_to_doc(g),
-              num_rows="dynamic", hide_index=True, width="stretch",
-              column_config={"id": None,
-                             "status": st.column_config.SelectboxColumn(T("col_status"), options=labels, width="small"),
-                             "name": st.column_config.TextColumn(T("col_stage"), width="medium"),
-                             "start": st.column_config.DateColumn(T("col_start"), format="YYYY-MM-DD"),
-                             "due": st.column_config.DateColumn(T("col_due"), format="YYYY-MM-DD"),
-                             "owner": st.column_config.TextColumn(T("col_owner"), width="small"),
-                             "note": st.column_config.TextColumn(T("col_note"), width="large")})
+    with ui.card("pg_stages"):
+        ui.head(T("stages_t"), T("stages_help"))
+        table_box("pg_w", st, "stages", stage_rows, STAGE_COLS, stages_to_doc(g),
+                  num_rows="dynamic", hide_index=True, width="stretch", height="content",
+                  column_config={"id": None,
+                                 "status": st.column_config.SelectboxColumn(T("col_status"), options=labels, width="small"),
+                                 "name": st.column_config.TextColumn(T("col_stage"), width="medium"),
+                                 "start": st.column_config.DateColumn(T("col_start"), format="YYYY-MM-DD"),
+                                 "due": st.column_config.DateColumn(T("col_due"), format="YYYY-MM-DD"),
+                                 "owner": st.column_config.TextColumn(T("col_owner"), width="small"),
+                                 "note": st.column_config.TextColumn(T("col_note"), width="large")})
     out = d.get("stages") or []
-
-    # timeline
-    tl = [s_ for s_ in out if pdate(s_["due"])]
-    if tl:
-        import altair as alt
-        data = pd.DataFrame([{"stage": s_["name"], "from": pdate(s_["start"]) or pdate(s_["due"]) - timedelta(days=1),
-                              "to": pdate(s_["due"]) + timedelta(days=1), "status": label_of(STATUS, s_["status"]),
-                              "owner": s_["owner"]} for s_ in tl])
-        bars = alt.Chart(data).mark_bar(cornerRadius=4).encode(
-            x=alt.X("from:T", title=None, axis=alt.Axis(format="%m/%d", grid=True)), x2="to:T",
-            y=alt.Y("stage:N", sort=None, title=None, axis=alt.Axis(labelOverlap=False, labelLimit=220, labelFontSize=12)),
-            color=alt.Color("status:N", title=None, legend=alt.Legend(orient="top"),
-                            scale=alt.Scale(domain=[L2(v) for v in STATUS.values()], range=list(STATUS_COLORS.values()))),
-            tooltip=["stage", "status", "owner", alt.Tooltip("from:T", format="%Y-%m-%d"), alt.Tooltip("to:T", format="%Y-%m-%d")])
-        rule = alt.Chart(pd.DataFrame({"t": [pd.Timestamp(today())]})).mark_rule(color="#E5484D", strokeDash=[4, 3]).encode(x="t:T")
-        st.altair_chart((bars + rule).properties(height=max(160, 30 * len(tl) + 30)), width="stretch")
-    else:
-        st.caption(T("no_dates"))
-
-    # checklist of one stage
-    if out:
-        st.markdown(f"**{T('checklist')}**")
+    if not out:
+        return
+    with ui.card("pg_check"):   # the checklist of one stage
+        a, b = st.columns([2, 1], vertical_alignment="center")
         names = {s_["id"]: s_["name"] for s_ in out}
         k = wkey("pg_w", "ckpick")
         drop_if_invalid(k, lambda v: v in names)
         first_open = next((s_["id"] for s_ in out if s_["status"] == "doing"), out[0]["id"])
-        pick = st.selectbox(T("ck_for"), list(names), index=list(names).index(first_open), format_func=lambda x: names[x],
-                            key=k, label_visibility="collapsed")
+        pick = b.selectbox(T("ck_for"), list(names), index=list(names).index(first_open), format_func=lambda x: names[x],
+                           key=k, label_visibility="collapsed")
         table_box("pg_w", st, f"ck_{pick}", checklist_rows(pick), ["done", "text"], checklist_to_doc(pick),
                   num_rows="dynamic", hide_index=True, width="stretch",
                   column_config={"done": st.column_config.CheckboxColumn(T("ck_done"), width="small"),
                                  "text": st.column_config.TextColumn(T("ck_item"), width="large")})
         items = next((s_.get("checklist", []) for s_ in d.get("stages") or [] if s_["id"] == pick), [])
-        st.caption(T("ck_count", d=sum(1 for x in items if x["done"]), n=len(items)))
+        ui.head(T("checklist"), T("ck_count", d=sum(1 for x in items if x["done"]), n=len(items)), where=a)
+
+
+def timeline(stages: list[dict]) -> None:
+    """Every stage as one thin bar over the months, with a line for today."""
+    tl = [s_ for s_ in stages if pdate(s_["due"])]
+    if not tl:
+        st.caption(T("no_dates"))
+        return
+    import altair as alt
+    ko = lang() == "ko"
+    data = pd.DataFrame([{"stage": s_["name"], "from": pdate(s_["start"]) or pdate(s_["due"]) - timedelta(days=1),
+                          "to": pdate(s_["due"]) + timedelta(days=1), "status": label_of(STATUS, s_["status"]),
+                          "owner": s_["owner"], "a": (pdate(s_["start"]) or pdate(s_["due"])).isoformat(),
+                          "b": pdate(s_["due"]).isoformat()} for s_ in tl])
+    first, last = data["from"].min(), data["to"].max()
+    x = alt.Scale(domain=[pd.Timestamp(first - timedelta(days=4)), pd.Timestamp(last + timedelta(days=4))])
+    bars = alt.Chart(data).mark_bar(cornerRadius=4, height=12).encode(
+        x=alt.X("from:T", title=None, scale=x, axis=alt.Axis(
+            format="%-m월" if ko else "%b", tickCount={"interval": "month", "step": 1}, grid=True, gridColor="#ECECF0",
+            domain=False, ticks=False, labelColor="#86868B", labelFontSize=12, labelPadding=10, labelAlign="left")),
+        x2="to:T",
+        y=alt.Y("stage:N", sort=None, title=None, axis=alt.Axis(
+            labelOverlap=False, labelLimit=220, labelFontSize=13, labelColor="#1D1D1F", labelPadding=14, domain=False, ticks=False)),
+        color=alt.Color("status:N", title=None, scale=alt.Scale(domain=[L2(v) for v in STATUS.values()],
+                                                               range=list(STATUS_COLORS.values())),
+                        legend=alt.Legend(orient="top", offset=14, labelFontSize=12, labelColor="#6E6E73", symbolType="circle",
+                                          symbolSize=60, columnPadding=18)),
+        tooltip=[alt.Tooltip("stage", title=T("col_stage")), alt.Tooltip("status", title=T("col_status")),
+                 alt.Tooltip("a", title=T("col_start")), alt.Tooltip("b", title=T("col_due")),
+                 alt.Tooltip("owner", title=T("col_owner"))])
+    layers = [bars]
+    if first <= today() <= last:
+        now = pd.DataFrame({"t": [pd.Timestamp(today())], "n": [T("today")]})
+        layers.append(alt.Chart(now).mark_rule(color="#86868B", strokeWidth=1).encode(x="t:T"))
+        layers.append(alt.Chart(now).mark_text(baseline="bottom", dy=-5, fontSize=12, fontWeight=600, color="#6E6E73").encode(
+            x="t:T", y=alt.value(0), text="n:N"))
+    st.altair_chart(alt.layer(*layers).properties(height=max(120, 28 * len(tl))).configure_view(strokeWidth=0), width="stretch")
 
 
 def tab_startups(pid: str, d: dict):
@@ -1585,16 +1617,22 @@ def tab_startups(pid: str, d: dict):
         w.epochs["startups_ms"] = w.epochs.get("startups_ms", 0) + 1   # the box starts again from the list
         ss().pg_flash = ("success", T("added_all", n=len(new)))
         ss()["_pg_rerun"] = True
-    k = f"{wkey('pg_w', 'startups')}_{w.epochs.get('startups_ms', 0)}"
-    drop_if_invalid(k, lambda v: all(n in opts for n in v or []))
-    d["startups"] = st.multiselect(T("pick_startups"), opts, default=[n for n in d.get("startups") or [] if n in opts],
-                                   key=k, help=T("pick_help"))
-    have = {company.name_key(x) for x in d["startups"]} | {norm(x) for x in d["startups"]}
-    missing = [n for n in names if norm(n) not in have and company.name_key(n) not in have]
-    if missing:
-        st.button(T("add_all", n=len(missing)), key=f"pg_addall_{pid}", icon=":material/playlist_add:",
-                  on_click=lambda: ss().__setitem__("pg_add_all", pid))
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    head = top.container()
+    bar = top.container(horizontal=True, vertical_alignment="center", width="content")
+    with bar.popover(T("choose"), width="content"):
+        k = f"{wkey('pg_w', 'startups')}_{w.epochs.get('startups_ms', 0)}"
+        drop_if_invalid(k, lambda v: all(n in opts for n in v or []))
+        d["startups"] = st.multiselect(T("pick_startups"), opts, default=[n for n in d.get("startups") or [] if n in opts],
+                                       key=k, help=T("pick_help"), placeholder=T("pick"))
+        have = {company.name_key(x) for x in d["startups"]} | {norm(x) for x in d["startups"]}
+        missing = [n for n in names if norm(n) not in have and company.name_key(n) not in have]
+        if missing:
+            st.button(T("add_all", n=len(missing)), key=f"pg_addall_{pid}",
+                      on_click=lambda: ss().__setitem__("pg_add_all", pid))
     if not d["startups"]:
+        with ui.card("pg_none"):
+            ui.empty(T("none_yet"), T("none_yet_d"))
         return
     match = matching_for(d)
     intakes = intake_map(pid)
@@ -1605,21 +1643,16 @@ def tab_startups(pid: str, d: dict):
         m = match["startups"].get(s_["key"], {})
         table.append({T("c_company"): s_["name"], T("c_kr"): s_["kr"],
                       T("c_stage"): company.stage_label(s_["stage"], lang()), T("c_tags"): [t for t in docgen.tags_text(s_["tags"], lang()).split(", ") if t],
-                      T("c_intake"): "✅" if intakes.get(s_["key"], {}).get("status") == "done" else "·",
+                      T("c_intake"): T("ik_done") if intakes.get(s_["key"], {}).get("status") == "done" else "",
                       T("c_meet"): m.get("total", 0), T("c_done"): m.get("done", 0),
                       T("c_out"): sum(1 for o in outs if norm(o.get("startup")) == s_["key"])})
     dist = docgen.stage_line([s_["stage"] for s_ in srows], lang())
-    if dist:
-        st.caption(f"{T('by_stage')} · {dist}")
-    st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch", placeholder="")
-    bar = st.container(horizontal=True, vertical_alignment="center")
+    ui.section(T("tab_startups"), dist, count=len(srows), where=head)
+    st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch", height="content", placeholder="", row_height=40)
     title = f"{d.get('name') or ''} {docgen.tr('booklet', lang())}".strip()
     rows_, lg_ = [s_["row"] for s_ in srows], lang()
     bar.download_button(T("booklet_dl"), deferred_hwpx(lambda: docgen.company_booklet(rows_, lg_, title)),
-                        fname(title), key=f"pg_bk_{pid}", mime=HWPX_MIME, icon=":material/description:",
-                        on_click="ignore", help=T("booklet_help"))
-    if API.get("pages", {}).get("companies"):
-        bar.page_link(API["pages"]["companies"], label=T("go_companies"), icon=":material/apartment:")
+                        fname(title), key=f"pg_bk_{pid}", mime=HWPX_MIME, on_click="ignore", help=T("booklet_help"))
 
 
 # ---------------------------------------------------------------- intake interviews
@@ -1673,54 +1706,59 @@ def tab_intake(pid: str, d: dict, g: int):
     names = [s_["name"] for s_ in srows]
     pk, mem = f"ik_pick_{pid}", ss().setdefault("ik_pick_mem", {})
     drop_if_invalid(pk, lambda v: v in names)
-    top1, top2, top3 = st.columns([1.3, 2, 0.9], vertical_alignment="bottom")
-    pick = top1.selectbox(T("ik_pick"), names, index=names.index(mem[pid]) if mem.get(pid) in names else 0, key=pk,
-                          format_func=lambda n: f"{n}  ·  {T('ik_done')}" if intakes.get(norm(n), {}).get("status") == "done" else n)
-    top2.progress(done / len(srows), text=T("ik_progress", d=done, n=len(srows)))
-    with top3.container(horizontal=True, horizontal_alignment="right"):
-        with st.popover(T("ik_questions"), icon=":material/edit_note:"):
-            st.caption(T("ik_q_help"))
-            table_box("pg_w", st, "questions", lambda data: data.get("questions") or [], ["id", "section", "text"],
-                      questions_to_doc(g), num_rows="dynamic", hide_index=True, width="stretch",
-                      column_config={"id": None, "section": st.column_config.TextColumn(T("q_section"), width="small"),
-                                     "text": st.column_config.TextColumn(T("q_text"), width="large")})
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    head = top.container(horizontal=True, vertical_alignment="center", width="content", gap="medium")
+    pick = head.selectbox(T("ik_pick"), names, index=names.index(mem[pid]) if mem.get(pid) in names else 0, key=pk,
+                          format_func=lambda n: f"{n}  ·  {T('ik_done')}" if intakes.get(norm(n), {}).get("status") == "done" else n,
+                          label_visibility="collapsed", width=300)
+    head.html(f'<div class="ik-prog"><p class="u-note">{ui.esc(T("ik_progress", d=done, n=len(srows)))}</p>'
+              f'{ui.meter(done / len(srows))}</div>')
+    with top.container(horizontal=True, vertical_alignment="center", width="content"):
         todo = [n for n in names if intakes.get(norm(n), {}).get("status") != "done"]
-        with st.popover(T("ik_bulk"), icon=":material/done_all:"):
+        with st.popover(T("ik_bulk")):
             if not todo:
                 st.caption(T("ik_bulk_none"))
             else:
                 st.caption(T("ik_bulk_help"))
                 bk = f"ik_bulk_{pid}"
                 drop_if_invalid(bk, lambda v: isinstance(v, list) and all(x in todo for x in v))
-                chosen = st.multiselect(T("ik_bulk_pick"), todo, default=todo if bk not in ss() else None, key=bk)
+                chosen = st.multiselect(T("ik_bulk_pick"), todo, default=todo if bk not in ss() else None, key=bk,
+                                        placeholder=T("pick"))
                 st.date_input(T("ik_bulk_date"), value=None, key=f"ik_bulk_date_{pid}")
                 st.button(T("ik_bulk_go", n=len(chosen)), key=f"ik_bulk_go_{pid}", type="primary", width="stretch",
                           disabled=not chosen, on_click=cb_intake_bulk, args=(pid, d, chosen))
+        with st.popover(T("ik_questions")):
+            st.caption(T("ik_q_help"))
+            table_box("pg_w", st, "questions", lambda data: data.get("questions") or [], ["id", "section", "text"],
+                      questions_to_doc(g), num_rows="dynamic", hide_index=True, width="stretch",
+                      column_config={"id": None, "section": st.column_config.TextColumn(T("q_section"), width="small"),
+                                     "text": st.column_config.TextColumn(T("q_text"), width="large")})
     mem[pid] = pick
     srow = next(s_ for s_ in srows if s_["name"] == pick)
     w = wc("ik_w", "intake", f"{pid}:{pick}", pid, intake_default(d, pick))
     r, rg = w.data, w.gen
-    a1, a2, a3, a4 = st.columns([1, 1.2, 2, 1])
-    date_box("ik_w", a1, T("ik_date"), "date", r)
-    text_box("ik_w", a2, T("ik_by"), "by")
-    text_box("ik_w", a3, T("ik_with"), "with")
-    stl = {"todo": T("ik_todo"), "done": T("ik_done")}
-    k = wkey("ik_w", "status")
-    drop_if_invalid(k, lambda v: v in stl)
-    r["status"] = a4.selectbox(T("ik_status"), list(stl), index=1 if r.get("status") == "done" else 0,
-                               format_func=stl.get, key=k)
-    section = None
-    for q in d.get("questions") or []:
-        if q.get("section") and q["section"] != section:
-            section = q["section"]
-            st.markdown(f"**{say(section)}**")
-        text_box("ik_w", st, say(q["text"]), q["id"], area=True, height=80)
-    text_box("ik_w", st, T("ik_notes"), "notes", area=True, height=80)
+    with ui.card("ik_form"):
+        a1, a2, a3, a4 = st.columns([1, 1.2, 2, 1])
+        date_box("ik_w", a1, T("ik_date"), "date", r)
+        text_box("ik_w", a2, T("ik_by"), "by")
+        text_box("ik_w", a3, T("ik_with"), "with")
+        stl = {"todo": T("ik_todo"), "done": T("ik_done")}
+        k = wkey("ik_w", "status")
+        drop_if_invalid(k, lambda v: v in stl)
+        r["status"] = a4.selectbox(T("ik_status"), list(stl), index=1 if r.get("status") == "done" else 0,
+                                   format_func=stl.get, key=k)
+        section = None
+        for q in d.get("questions") or []:
+            if q.get("section") and q["section"] != section:
+                section = q["section"]
+                st.html(f'<h3 class="u-head u-gap">{ui.esc(say(section))}</h3>')
+            text_box("ik_w", st, say(q["text"]), q["id"], area=True, height=80)
+        text_box("ik_w", st, T("ik_notes"), "notes", area=True, height=80)
 
     bar = st.container(horizontal=True, vertical_alignment="center")
     c1 = c2 = c3 = bar
     if ai.available():
-        if c1.button(T("ik_ai"), key=f"ik_{rg}_ai", type="primary", icon=":material/auto_awesome:"):
+        if c1.button(T("ik_ai"), key=f"ik_{rg}_ai", type="primary"):
             qa = [(q.get("section", ""), q["text"], (r.get("answers") or {}).get(q["id"], "")) for q in d.get("questions") or []]
             profile = {k_: srow.get(k_) for k_ in ("name", "kr", "tags", "stage", "one_liner")}
             try:
@@ -1733,17 +1771,17 @@ def tab_intake(pid: str, d: dict, g: int):
                 st.error(T("ai_fail", e=e))
     md_one = docgen.intake_markdown(srow, r, said_questions(d), lang())
     c2.download_button(T("ik_doc"), deferred_hwpx(md_one), fname(f"Intake_{pick}"), key=f"ik_{rg}_dl",
-                       mime=HWPX_MIME, icon=":material/download:", on_click="ignore")
+                       mime=HWPX_MIME, on_click="ignore")
     allr = intake_map(pid)
     md_all = f"# {docgen.esc(d.get('name'))} Intake Interview\n\n" + "\n".join(
         docgen.intake_markdown(s_, allr.get(s_["key"], {}), said_questions(d), lang(), heading=2) for s_ in srows)
     c3.download_button(T("ik_doc_all"), deferred_hwpx(md_all), fname(f"Intake_{d.get('name')}"), key=f"ik_{rg}_all",
-                       mime=HWPX_MIME, icon=":material/download:", on_click="ignore")
+                       mime=HWPX_MIME, on_click="ignore")
 
     if r.get("summary"):
-        st.markdown(f"**{T('ik_summary')}**")
-        text_box("ik_w", st, T("ik_summary"), "summary", area=True, height=200, label_visibility="collapsed",
-                 help=T("ik_summary_help"))
+        with ui.card("ik_sum"):
+            ui.head(T("ik_summary"), T("ik_summary_help"))
+            text_box("ik_w", st, T("ik_summary"), "summary", area=True, height=200, label_visibility="collapsed")
     sug = r.get("suggest") or {}
     if sug:
         with st.expander(T("ik_suggest")):
@@ -1855,48 +1893,52 @@ def kpi_editor(d: dict, g: int, vals: dict):
         else:
             c[4].number_input(T("k_now"), value=_fnum(k.get("manual")), min_value=0.0, step=1.0, format="%g",
                               key=key + "manual", label_visibility=lab, on_change=cb_kpi_set, args=(kid, "manual", key + "manual"))
-        c[5].button("", icon=":material/delete:", key=key + "del", help=T("k_del"), type="tertiary",
+        c[5].button("", icon=":material/close:", key="quiet_" + key + "del", help=T("k_del"), type="tertiary",
                     on_click=cb_kpi_del, args=(kid,))
     have = {str(k.get("name") or "").strip() for k in d.get("kpis") or []}
     left = [r[1] if lang() == "ko" else r[0] for r in KPIS if not ({r[0], r[1]} & have)]
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        st.button(T("k_add"), icon=":material/add:", key=f"kp_{g}_add", on_click=cb_kpi_add)
+        st.button(T("k_add"), key=f"kp_{g}_add", on_click=cb_kpi_add)
         if left:
             st.pills(T("k_quick"), left, key=f"kp_{g}_quick", label_visibility="collapsed", disabled=ro,
                      on_change=cb_kpi_add, args=(f"kp_{g}_quick",))
 
 
+def kpi_rows(vals: list[dict]) -> str:
+    """Each indicator on one line: its name, how far along it is, and the numbers."""
+    out = []
+    for v in vals:
+        rate = v["rate"]
+        out.append(f'<div class="u-row kpi"><div class="t">{ui.esc(v["name"])}</div>'
+                   f'<div class="m">{ui.meter(rate or 0.0)}</div>'
+                   f'<div class="n"><b>{ui.esc(v["actual_s"])}</b> / {ui.esc(v["target_s"])}</div>'
+                   f'<div class="p">{"-" if rate is None else f"{rate * 100:.0f}%"}</div></div>')
+    return f'<div class="u-lines">{"".join(out)}</div>'
+
+
 def tab_kpi(pid: str, d: dict, g: int):
     match = matching_for(d)
     intakes = intake_map(pid)
-    st.markdown(f"**{T('m_title')}**")
+    ui.section(T("m_title"), "" if match["events"] else T("no_events") if not (
+        API.get("event_choices") and API["event_choices"]()) else T("events_help"))
     if match["events"]:
         by = match["by"]
-        with st.container(horizontal=True):
-            st.metric(T("m_total"), match["total"], border=True)
-            st.metric(T("m_done"), by.get("Done", 0), border=True)
-            st.metric(T("m_noshow"), by.get("No-Show", 0), border=True)
-            st.metric(T("m_up"), by.get("Scheduled", 0) + by.get("Ongoing", 0), border=True)
-            st.metric(T("m_partners"), len(match["partners"]), border=True)
-    else:
-        st.caption(T("no_events") if not (API.get("event_choices") and API["event_choices"]()) else T("events_help"))
+        ui.stats([(T("m_total"), match["total"]), (T("m_done"), by.get("Done", 0)), (T("m_noshow"), by.get("No-Show", 0)),
+                  (T("m_up"), by.get("Scheduled", 0) + by.get("Ongoing", 0)), (T("m_partners"), len(match["partners"]))])
 
-    st.markdown(f"**{T('kpi_title')}**")
+    ui.section(T("kpi_title"))
     vals = kpi_values(d, match, intakes)
-    if vals:
-        st.dataframe(pd.DataFrame([{T("k_name"): v["name"], T("k_target"): v["target_s"], T("k_actual"): v["actual_s"],
-                                    T("k_rate"): min(1.0, v["rate"]) if v["rate"] is not None else None} for v in vals]),
-                     hide_index=True, width="stretch",
-                     column_config={T("k_rate"): st.column_config.ProgressColumn(T("k_rate"), min_value=0.0, max_value=1.0, format="percent")})
-    with st.expander(T("kpi_edit"), icon=":material/tune:", expanded=not vals, key=f"kp_open_{pid}"):
-        kpi_editor(d, g, {v["id"]: v for v in vals})
+    with ui.card("pg_kpi"):
+        if vals:
+            st.html(kpi_rows(vals))
+        with st.expander(T("kpi_edit"), expanded=not vals, key=f"kp_open_{pid}"):
+            kpi_editor(d, g, {v["id"]: v for v in vals})
 
-    st.markdown(f"**{T('out_title')}**")
-    st.caption(T("out_help"))
+    ui.section(T("out_title"), T("out_help"))
     olab = {k: L2(v) for k, v in OUTCOMES.items()}
     oinv = {v: k for k, v in olab.items()}
     table_box("pg_w", st, "outcomes", outcome_rows(olab), ["id", "date", "startup", "partner", "type", "amount", "note"],
-              outcomes_to_doc(g, oinv), num_rows="dynamic", hide_index=True, width="stretch",
+              outcomes_to_doc(g, oinv), num_rows="dynamic", hide_index=True, width="stretch", height="content",
               column_config={"id": None, "date": st.column_config.DateColumn(T("o_date"), format="YYYY-MM-DD"),
                              "startup": st.column_config.SelectboxColumn(T("o_startup"), options=d.get("startups") or []),
                              "partner": st.column_config.TextColumn(T("o_partner")),
@@ -2019,7 +2061,7 @@ def cb_org_save():
 
 def org_popover(where) -> None:
     o = org_info()
-    with where.popover(T("org_btn"), icon=":material/domain:"):
+    with where.popover(T("org_btn")):
         st.caption(T("org_cap"))
         for a, b in (("name", "ceo"), ("biz_no", "tel"), ("biz_type", "biz_item"), ("email", "contact")):
             c1, c2 = st.columns(2)
@@ -2114,13 +2156,6 @@ def cb_gm_apply(pid: str, what: str):
     w.rebase()
 
 
-GM_CSS = """<style>
-.gm-kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:4px 0 10px 0;font-size:.92rem}
-.gm-kv .k{color:#8B95A1;white-space:nowrap}.gm-kv .v{color:#191F28;word-break:keep-all}
-.gm-tasks{margin:0 0 6px 0;padding-left:1.1rem;font-size:.92rem;color:#333D4B}.gm-tasks li{margin:2px 0}
-</style>"""
-
-
 def gm_facts_view(f: dict) -> None:
     """What the letter says, as one compact list of labels and values."""
     import html as _h
@@ -2141,38 +2176,32 @@ def gm_facts_view(f: dict) -> None:
     add("startups", f"{f['startups']}" if f.get("startups") else "")
     add("contact", " · ".join(x for x in (f.get("contact"), f.get("phone"), f.get("email")) if x))
     tasks = "".join(f"<li>{_h.escape(t_)}</li>" for t_ in f.get("tasks") or [])
-    st.html(GM_CSS)
-    st.markdown(f'<div class="gm-kv">{"".join(rows)}'
-                + (f'<div class="k">{T("gm_f_tasks")}</div><div class="v"><ul class="gm-tasks">{tasks}</ul></div>'
-                   if tasks else "") + "</div>", unsafe_allow_html=True)
+    st.html(f'<div class="u-kv">{"".join(rows)}'
+            + (f'<div class="k">{T("gm_f_tasks")}</div><div class="v"><ul>{tasks}</ul></div>' if tasks else "") + "</div>")
 
 
 def gm_box(pid: str) -> None:
     import gongmun
-    with st.container(border=True):
-        st.markdown(f"**{T('gm_title')}**")
-        st.caption(T("gm_cap"))
+    with ui.card("gm"):
+        ui.head(T("gm_title"), T("gm_cap"))
         st.file_uploader(T("gm_upload"), type=list(gongmun.SUFFIXES), key=f"gm_up_{pid}", on_change=cb_gm_read,
                          args=(pid, "file"), label_visibility="collapsed")
-        with st.expander(T("gm_paste"), icon=":material/content_paste:"):
+        with st.expander(T("gm_paste")):
             st.text_area(T("gm_paste"), key=f"gm_txt_{pid}", height=160, placeholder=T("gm_paste_ph"),
                          label_visibility="collapsed")
             st.button(T("gm_read"), key=f"gm_read_{pid}", on_click=cb_gm_read, args=(pid, "text"))
         res = ss().get(f"gm_res_{pid}")
         if res and gongmun.found_count(res["facts"]):
             if res.get("applied"):   # done: the details fold away, one line says where they came from
-                with st.expander(T("gm_found", f=res["name"]), icon=":material/task_alt:"):
+                with st.expander(T("gm_found", f=res["name"])):
                     gm_facts_view(res["facts"])
-                    st.button(T("gm_apply_prog"), key=f"gm_applyp_{pid}", icon=":material/view_timeline:",
-                              on_click=cb_gm_apply, args=(pid, "program"))
+                    st.button(T("gm_apply_prog"), key=f"gm_applyp_{pid}", on_click=cb_gm_apply, args=(pid, "program"))
                 return
             st.caption(T("gm_found", f=res["name"]))
             gm_facts_view(res["facts"])
             bar = st.container(horizontal=True)
-            bar.button(T("gm_apply"), key=f"gm_apply_{pid}", type="primary", icon=":material/edit_document:",
-                       on_click=cb_gm_apply, args=(pid, "quote"))
-            bar.button(T("gm_apply_prog"), key=f"gm_applyp_{pid}", icon=":material/view_timeline:",
-                       on_click=cb_gm_apply, args=(pid, "program"))
+            bar.button(T("gm_apply"), key=f"gm_apply_{pid}", type="primary", on_click=cb_gm_apply, args=(pid, "quote"))
+            bar.button(T("gm_apply_prog"), key=f"gm_applyp_{pid}", on_click=cb_gm_apply, args=(pid, "program"))
 
 
 # ---------------------------------------------------------------- 견적서 (quote)
@@ -2200,12 +2229,12 @@ def quote_fields(q: dict) -> None:
 
 def quote_items(d: dict, g: int) -> None:
     q = d.setdefault("quote", {"currency": "KRW", "vat": True, "items": []})
-    c1, c2, _ = st.columns([1, 1.2, 3], vertical_alignment="bottom")
+    c1, c2, _ = st.columns([1, 1.6, 3], vertical_alignment="center")
     curs = list(docgen.CURRENCY)
     k = wkey("pg_w", "qcur")
     drop_if_invalid(k, lambda v: v in curs)
     q["currency"] = c1.selectbox(T("qt_currency"), curs, index=curs.index(q.get("currency")) if q.get("currency") in curs else 0,
-                                 key=k)
+                                 key=k, label_visibility="collapsed")
     q["vat"] = c2.toggle(T("qt_vat"), value=bool(q.get("vat", True)), key=wkey("pg_w", "qvat"))
     table_box("pg_w", st, "quote", lambda data: (data.get("quote") or {}).get("items") or [],
               ["id", "cat", "item", "spec", "qty", "unit", "price", "note"], quote_to_doc(g),
@@ -2220,21 +2249,19 @@ def quote_items(d: dict, g: int) -> None:
     sub, vat, tot = docgen.quote_totals(q)
     cur = q["currency"]
     unit = docgen.CURRENCY.get(cur, ("", ""))[0 if lang() == "ko" else 1]
-    with st.container(horizontal=True):
-        st.metric(T("qt_sub"), f"{docgen.money(sub, cur)} {unit}", border=True)
-        st.metric(T("qt_vatv"), f"{docgen.money(vat, cur)} {unit}", border=True)
-        st.metric(T("qt_total"), f"{docgen.money(tot, cur)} {unit}", border=True)
-        ref = q.get("budget_ref")
-        if ref and cur == "KRW":
-            left = float(ref) - tot
-            st.metric(T("qt_left") if left >= 0 else T("qt_over"), f"{docgen.money(abs(left))} {unit}", border=True,
-                      help=f"{T('qt_budget_ref')} {docgen.money(ref)} {unit}")
+    nums = [(T("qt_sub"), f"{docgen.money(sub, cur)} {unit}"), (T("qt_vatv"), f"{docgen.money(vat, cur)} {unit}"),
+            (T("qt_total"), f"{docgen.money(tot, cur)} {unit}")]
+    ref = q.get("budget_ref")
+    if ref and cur == "KRW":
+        left = float(ref) - tot
+        nums.append((T("qt_left") if left >= 0 else T("qt_over"), f"{docgen.money(abs(left))} {unit}",
+                     f"{T('qt_budget_ref')} {docgen.money(ref)} {unit}"))
+    ui.stats(nums)
     row = st.container(horizontal=True, vertical_alignment="center")
     if cur == "KRW" and tot:
         row.caption(f"{T('qt_words')} · 일금 {docgen.kor_amount(tot)}원정 (₩{docgen.money(tot)})")
     if q.get("budget_ref") and cur == "KRW" and any(not num(it.get("price")) for it in q.get("items") or []):
-        row.button(T("qt_split"), key=f"qt_split_{g}", type="tertiary", icon=":material/call_split:",
-                   on_click=cb_q_split, help=T("qt_split_help"))
+        row.button(T("qt_split"), key=f"qt_split_{g}", type="tertiary", on_click=cb_q_split, help=T("qt_split_help"))
 
 
 def cb_q_split():
@@ -2268,11 +2295,12 @@ def cb_q_split():
 def quote_view(pid: str, d: dict, g: int) -> None:
     gm_box(pid)
     q = d.setdefault("quote", {"currency": "KRW", "vat": True, "items": []})
-    st.markdown(f"**{T('qt_doc')}**")
-    quote_fields(q)
-    st.markdown(f"**{T('qt_items')}**")
-    st.caption(T("qt_help"))
-    quote_items(d, g)
+    with ui.card("qt_doc"):
+        ui.head(T("qt_doc"))
+        quote_fields(q)
+    with ui.card("qt_items"):
+        ui.head(T("qt_items"), T("qt_help"))
+        quote_items(d, g)
     org = org_info()
     foot = st.container(horizontal=True, vertical_alignment="center")
     q_now = copy.deepcopy(q)
@@ -2282,8 +2310,7 @@ def quote_view(pid: str, d: dict, g: int) -> None:
         return docgen.quote_hwpx(q_now, org, lg)[0]
     name = str(q.get("title") or d.get("name") or "").strip("「」 ")
     foot.download_button(T("qt_dl"), make, fname(f"견적서_{name}" if lg == "ko" else f"Quote_{name}"),
-                         mime=HWPX_MIME, key=f"qt_dl_{pid}_{g}", type="primary", icon=":material/download:",
-                         on_click="ignore")
+                         mime=HWPX_MIME, key=f"qt_dl_{pid}_{g}", type="primary", on_click="ignore")
     org_popover(foot)
     if not org.get("name"):
         foot.caption(T("org_missing"))
@@ -2320,7 +2347,7 @@ def gov_front_box(r: dict, d: dict) -> dict:
         if not str(fr.get(k_) or "").strip():
             fr[k_] = v
     g = ss()["rp_w"].gen
-    with st.expander(T("gv_front"), icon=":material/description:"):
+    with st.expander(T("gv_front")):
         st.caption(T("gv_front_cap"))
         c1, c2 = st.columns([3, 2])
         fr["title"] = c1.text_input(T("gv_title"), value=fr.get("title", ""), key=f"gv_{g}_title")
@@ -2348,8 +2375,7 @@ def spend_to_doc(data: dict, recs: list[dict]) -> None:
 def spend_box(d: dict) -> None:
     if not docgen.quote_lines(d.get("quote") or {}):
         return
-    st.markdown(f"**{T('gv_spend')}**")
-    st.caption(T("gv_spend_cap"))
+    ui.head(T("gv_spend"), T("gv_spend_cap"))
     table_box("rp_w", st, "spend", spend_rows(d), ["id", "item", "budget", "spent"], spend_to_doc,
               num_rows="fixed", hide_index=True, width="stretch",
               column_config={"id": None, "item": st.column_config.TextColumn(T("qt_item"), disabled=True, width="large"),
@@ -2374,8 +2400,6 @@ def tab_report(pid: str, d: dict, g: int):
                "byline": f"{docgen.kdate(today())}  {d.get('pm') or 'Plug and Play'}", "sections": {}, "auto": {}}
     w = wc("rp_w", "report", f"{pid}:{kind}", pid, default)
     r = w.data
-    if kind == "proposal":
-        st.caption(T("rp_quote_hint"))
 
     def context(asof_: date) -> dict:
         c_ = report_context(pid, d, kind, asof_)
@@ -2391,31 +2415,35 @@ def tab_report(pid: str, d: dict, g: int):
         if in_sync:
             w.saved = h(r)
     rg = w.gen
-    if gov:
-        front = gov_front_box(r, d)
-        a1, a2 = st.columns([4, 1])
-        text_box("rp_w", a1, T("rp_title"), "title")
-        asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
-    else:
-        front = None
-        a1, a2, a3 = st.columns([3, 1, 2])
-        text_box("rp_w", a1, T("rp_title"), "title")
-        asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
-        text_box("rp_w", a3, T("rp_byline"), "byline")
+    with ui.card("rp_doc"):
+        if gov:
+            front = None
+            a1, a2 = st.columns([4, 1])
+            text_box("rp_w", a1, T("rp_title"), "title")
+            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
+            front = gov_front_box(r, d)
+        else:
+            front = None
+            a1, a2, a3 = st.columns([3, 1, 2])
+            text_box("rp_w", a1, T("rp_title"), "title")
+            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
+            text_box("rp_w", a3, T("rp_byline"), "byline")
     c = context(asof)
 
     def draft(k: str, name: str) -> str:
         return ai.draft_section(kinds[kind], name, docgen.AI_HINTS[k][0 if lang() == "ko" else 1], ai_data(k, c),
                                 r["sections"].get(k, ""), lang())
 
-    bar = st.container(horizontal=True, vertical_alignment="center")
-    if bar.button(T("rp_fill_all"), key=f"rp_{rg}_fillall", icon=":material/refresh:"):
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom")
+    ui.section(T("rp_sections"), T("rp_help") + (" " + T("rp_quote_hint") if kind == "proposal" else ""), where=top.container())
+    bar = top.container(horizontal=True, vertical_alignment="center", width="content")
+    if bar.button(T("rp_fill_all"), key=f"rp_{rg}_fillall"):
         r["sections"] = {k: docgen.build_section(k, c) for k, _ in titles}
         r["auto"] = dict(r["sections"])
         w.rebase()
         st.rerun()
     if ai.available():
-        if bar.button(T("rp_ai_all"), key=f"rp_{rg}_aiall", type="primary", icon=":material/auto_awesome:"):
+        if bar.button(T("rp_ai_all"), key=f"rp_{rg}_aiall", type="primary"):
             try:
                 with st.spinner(T("rp_ai_wait")):
                     for k, name in titles:
@@ -2426,19 +2454,18 @@ def tab_report(pid: str, d: dict, g: int):
                 st.rerun()
             except Exception as e:  # noqa: BLE001
                 st.error(T("ai_fail", e=e))
-    st.caption(T("rp_help"))
+    folds = ui.card("folds", gap=None)
     for k, name in titles:
-        with st.expander(name, expanded=False):
+        with folds.expander(name, expanded=False):
             if k == "g_budget":
                 spend_box(d)
             row = st.container(horizontal=True)
-            if row.button(T("rp_fill"), key=f"rp_{rg}_fill_{k}", type="tertiary", icon=":material/refresh:"):
+            if row.button(T("rp_fill"), key=f"rp_{rg}_fill_{k}", type="tertiary"):
                 r["sections"][k] = docgen.build_section(k, c)
                 r.setdefault("auto", {})[k] = r["sections"][k]
                 w.rebase()
                 st.rerun()
-            if ai.available() and row.button(T("rp_ai"), key=f"rp_{rg}_ai_{k}", type="tertiary",
-                                             icon=":material/auto_awesome:"):
+            if ai.available() and row.button(T("rp_ai"), key=f"rp_{rg}_ai_{k}", type="tertiary"):
                 try:
                     with st.spinner(T("rp_ai_wait")):
                         r["sections"][k] = draft(k, name)
@@ -2449,7 +2476,7 @@ def tab_report(pid: str, d: dict, g: int):
                     st.error(T("ai_fail", e=e))
             e1, e2 = st.columns(2, gap="medium")
             text_box("rp_w", e1, name, k, area=True, height=340, label_visibility="collapsed")
-            with e2.container(border=True, height=340):   # how it reads, next to the text being edited
+            with e2.container(border=False, height=340, key=f"paper_{k}"):   # how it reads, next to the text being edited
                 st.markdown(r["sections"].get(k) or "")
     if gov:
         md = docgen.gov_markdown(kind, r["sections"], lang())
@@ -2469,8 +2496,8 @@ def tab_report(pid: str, d: dict, g: int):
         make = deferred_hwpx(md, byline)
     foot = st.container(horizontal=True, vertical_alignment="center")
     foot.download_button(T("rp_download"), make, fname(r.get("title") or kinds[kind]),
-                         mime=HWPX_MIME, key=f"rp_{rg}_dl", type="primary", icon=":material/download:", on_click="ignore")
-    if foot.button(T("rp_preview_btn"), key=f"rp_{rg}_pv", icon=":material/visibility:"):
+                         mime=HWPX_MIME, key=f"rp_{rg}_dl", type="primary", on_click="ignore")
+    if foot.button(T("rp_preview_btn"), key=f"rp_{rg}_pv"):
         try:
             data, issues = build()
             ss()["rp_pv"] = (w.id, h(r), docgen.preview_html(data), issues)

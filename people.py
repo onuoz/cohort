@@ -26,13 +26,14 @@ import streamlit as st
 import ai
 import company
 import programs
+import ui
 from i18n import lang
 
 STR = {
-    "title": ("People to reach ({n})", "연락할 사람 {n}명"),
-    "cap": ("People who are going to {e}. Open LinkedIn or email, send the message, then mark where it stands.",
-            "{e}에 오는 사람들이에요. LinkedIn이나 이메일로 메시지를 보내고, 어디까지 됐는지 표시하세요."),
-    "add": ("Add a person", "사람 추가"), "import": ("Import a sheet", "엑셀 가져오기"),
+    "title": ("People to reach", "연락할 사람"),
+    "cap": ("People who are going to {e}. Send the message, then mark where it stands.",
+            "{e}에 오는 사람들이에요. 메시지를 보내고 어디까지 됐는지 표시하세요."),
+    "add": ("Add a person", "사람 추가"), "import": ("Import", "가져오기"),
     "add_cap": ("Paste the link of their LinkedIn post. The date it was written is read from the link.",
                 "LinkedIn 글 링크를 붙여넣으면 글을 쓴 날짜를 링크에서 읽어요."),
     "f_name": ("Name", "이름"), "f_company": ("Company", "회사"), "f_title": ("Title", "직함"),
@@ -42,6 +43,7 @@ STR = {
     "added": ("{n} added.", "{n}명을 넣었어요."), "dup": ("Already on the list: {n}", "이미 명단에 있어요: {n}"),
     "old": ("This post is from {d}, so it may be about an earlier event. Check before you write to them.",
             "{d}에 쓴 글이라 지난 행사 이야기일 수 있어요. 연락하기 전에 확인하세요."),
+    "imp_t": ("Import a sheet", "엑셀 가져오기"),
     "imp_cap": ("Excel or CSV with a header row. People already on the list are skipped.",
                 "제목 줄이 있는 엑셀이나 CSV면 돼요. 이미 있는 사람은 건너뛰어요."),
     "imp_done": ("{n} added, {d} already on the list.", "{n}명을 넣었어요. {d}명은 이미 있었어요."),
@@ -82,11 +84,13 @@ STR = {
     "ev_start": ("First day", "시작일"), "ev_end": ("Last day", "종료일"),
     "ev_cap": ("Used in the first search and in the messages. Posts from more than nine months before the first day are "
                "marked as old.", "첫 검색어와 메시지에 쓰여요. 시작일보다 아홉 달 넘게 전에 쓴 글은 오래된 글로 표시해요."),
+    "close": ("Close", "닫기"), "more_menu": ("Event, sender and export", "행사 정보, 보내는 사람, 내보내기"),
     "li_find": ("Find on LinkedIn", "LinkedIn에서 이름 찾기"),
     "search": ("Name, company or startup", "이름, 회사, 스타트업 검색"), "all": ("All", "전체"),
-    "empty": ("Nobody here yet. Import a sheet or add a person.", "아직 아무도 없어요. 엑셀을 가져오거나 사람을 추가하세요."),
+    "empty_t": ("Nobody here yet", "아직 아무도 없어요"),
+    "empty": ("Import a sheet or add a person.", "엑셀을 가져오거나 사람을 추가하세요."),
     "none": ("Nobody matches.", "맞는 사람이 없어요."), "more": ("Show {n} more", "{n}명 더 보기"),
-    "post": ("Source", "근거"), "posted": ("posted {d}", "{d} 작성"), "li": ("LinkedIn", "LinkedIn"),
+    "post": ("Source", "근거"), "posted": ("posted {d}", "{d} 작성"), "li": ("Open LinkedIn", "LinkedIn 열기"),
     "mail": ("Email", "메일 쓰기"), "mark": ("Mark as contacted", "연락함으로 표시"),
     "edit": ("Edit", "수정"), "save": ("Save", "저장"), "del": ("Remove", "삭제"),
     "del_ok": ("Remove this person", "이 사람을 명단에서 지울게요"),
@@ -95,8 +99,9 @@ STR = {
     "partner_note": ("{o} already has a contact, so {n} was added to its notes.",
                      "{o}에는 이미 담당자가 있어서 {n} 님은 메모에 넣었어요."),
     "need_co": ("Add their company first.", "회사를 먼저 적어주세요."),
-    "asked": ("Asked to meet them: {x}", "만나고 싶다고 한 곳: {x}"), "maybe": ("May fit: {x}", "맞을 만한 곳: {x}"),
-    "f_status": ("Status", "연락 상태"), "f_message": ("Message", "메시지"), "sender": ("Sender", "보내는 사람"), "csv": ("Download (CSV)", "명단 받기 (CSV)"),
+    "asked": ("Asked to meet them", "만나고 싶다고 한 곳"), "maybe": ("May fit", "맞을 만한 곳"),
+    "f_status": ("Status", "연락 상태"), "f_message": ("Message", "메시지"), "sender": ("Sender", "보내는 사람"), "export": ("Export", "내보내기"), "csv": ("Download the list (CSV)", "명단 받기 (CSV)"),
+    "sender_cap": ("The name the messages start with.", "메시지 첫머리에 들어가는 이름이에요."),
 }
 FIELDS = ("name", "title", "company", "linkedin", "email", "source", "posted", "asked", "maybe", "message", "status", "note")
 # Words in a column header, tried in this order: the telling ones first ('LinkedIn 메시지' is a message, not a profile).
@@ -111,6 +116,7 @@ STATUS = {"": "", "미연락": "", "not contacted": "", "연락함": "Contacted"
 STATUSES = ("", "Contacted", "Replied", "Meeting set", "On hold")
 SLOT, KIND = "ppl_w", "people"
 PASTE_MAX = 60_000   # characters read at once
+PAGE = 40            # people drawn at once
 
 
 def ss():
@@ -483,7 +489,7 @@ def cb_clear_found():
 
 
 def cb_more():
-    ss().ppl_shown = ss().get("ppl_shown", 15) + 15
+    ss().ppl_shown = ss().get("ppl_shown", PAGE) + PAGE
 
 
 def cb_partner(pid: str):
@@ -498,64 +504,79 @@ def cb_partner(pid: str):
 
 
 # ---------------------------------------------------------------- the page
-def _toolbar(people: dict, startups: list[str]) -> None:
-    bar = st.container(horizontal=True, vertical_alignment="center")
-    if not programs.API["viewer"]():
-        with bar.popover(T("add"), icon=":material/person_add:", type="primary"):
-            st.caption(T("add_cap"))
-            st.text_input(T("f_post"), key="ppl_new_post", placeholder="https://www.linkedin.com/posts/…")
-            for f in ("name", "company", "title", "linkedin", "email"):
-                st.text_input(T(f"f_{f}"), key=f"ppl_new_{f}")
-            st.multiselect(T("f_fits"), startups, key="ppl_new_fits")
-            st.text_input(T("f_note"), key="ppl_new_note")
-            st.button(T("go_add"), key="ppl_add", type="primary", on_click=cb_add)
-        with bar.popover(T("import"), icon=":material/upload:"):
-            st.caption(T("imp_cap"))
-            st.file_uploader(T("import"), type=["xlsx", "csv"], key="ppl_file", on_change=cb_import,
-                             label_visibility="collapsed")
-        ev = _event()
-        with bar.popover(T("event"), icon=":material/event:"):
+def cb_pick(pid: str):
+    ss().ppl_sel = pid
+
+
+def cb_finder():
+    ss().ppl_finding = not ss().get("ppl_finding")
+
+
+def _actions(bar, people: dict, startups: list[str], ev: dict) -> None:
+    """At the right of the title: settings and export behind the dots, then the three ways to add people."""
+    ro = programs.API["viewer"]()
+    with bar.popover("", icon=":material/more_horiz:", help=T("more_menu"), key="dots_ppl"):
+        if not ro:
             with st.form("ppl_event", border=False):
-                st.caption(T("ev_cap"))
+                ui.head(T("event"), T("ev_cap"))
                 st.text_input(T("ev_name"), value=ev["name"], key="ppl_ev_name")
                 for f in ("start", "end"):
                     st.date_input(T(f"ev_{f}"), value=date.fromisoformat(ev[f]) if ev[f] else None, key=f"ppl_ev_{f}")
-                st.form_submit_button(T("save"), type="primary", on_click=cb_event)
-    if people:
-        out = io.StringIO()
-        w = csv.writer(out)
-        w.writerow(FIELDS)
-        for r in people.values():
-            # a cell that starts like a formula is kept as text when the file is opened in Excel
-            w.writerow([("'" + v if v[:1] in "=+-@" else v) for v in (str(r.get(f) or "") for f in FIELDS)])
-        bar.download_button(T("csv"), out.getvalue().encode("utf-8-sig"), "people.csv", mime="text/csv",
-                            icon=":material/download:", on_click="ignore", key="ppl_csv")
+                st.form_submit_button(T("save"), on_click=cb_event)
+        ui.head(T("sender"), T("sender_cap"))
+        st.text_input(T("sender"), key="ppl_sender", label_visibility="collapsed")
+        if people:
+            out = io.StringIO()
+            w = csv.writer(out)
+            w.writerow(FIELDS)
+            for r in people.values():
+                # a cell that starts like a formula is kept as text when the file is opened in Excel
+                w.writerow([("'" + v if v[:1] in "=+-@" else v) for v in (str(r.get(f) or "") for f in FIELDS)])
+            ui.head(T("export"))
+            st.download_button(T("csv"), out.getvalue().encode("utf-8-sig"), "people.csv", mime="text/csv",
+                               on_click="ignore", key="ppl_csv")
+    if ro:
+        return
+    with bar.popover(T("import")):
+        ui.head(T("imp_t"), T("imp_cap"))
+        st.file_uploader(T("imp_t"), type=["xlsx", "csv"], key="ppl_file", on_change=cb_import, label_visibility="collapsed")
+    bar.button(T("find"), key="ppl_finder", on_click=cb_finder)
+    with bar.popover(T("add"), type="primary"):
+        st.caption(T("add_cap"))
+        st.text_input(T("f_post"), key="ppl_new_post", placeholder="https://www.linkedin.com/posts/…")
+        for f in ("name", "company", "title", "linkedin", "email"):
+            st.text_input(T(f"f_{f}"), key=f"ppl_new_{f}")
+        st.multiselect(T("f_fits"), startups, key="ppl_new_fits")
+        st.text_input(T("f_note"), key="ppl_new_note")
+        st.button(T("go_add"), key="ppl_add", type="primary", on_click=cb_add)
 
 
 def _finder(ev: dict) -> None:
     """Keyword search, pasting, and the people found, waiting to be ticked."""
     s, on = ss(), ai.available()
-    with st.expander(T("find"), icon=":material/travel_explore:", expanded=bool(s.get("ppl_finding"))):
-        row = st.container(horizontal=True, vertical_alignment="bottom")
+    with ui.card("find"):
+        top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+        ui.head(T("find"), where=top)
+        top.button(T("close"), key="ppl_finder_x", type="tertiary", on_click=cb_finder)
         s.setdefault("ppl_kw", f'"{ev["name"]}" attending' if ev["name"] else "")
+        if not on:
+            st.markdown(T("find_free"))
+        row = st.container(horizontal=True, vertical_alignment="bottom")
         kw = row.text_input(T("kw"), key="ppl_kw").strip()
         if on:   # costs money per search, so it is only there once a key is set
-            row.button(T("go_find"), key="ppl_find", type="primary", icon=":material/search:", on_click=cb_find,
-                       disabled=not kw)
+            row.button(T("go_find"), key="ppl_find", type="primary", on_click=cb_find, disabled=not kw)
         row.link_button(T("open_li"), f"https://www.linkedin.com/search/results/content/?keywords={quote(kw)}"
-                        "&datePosted=%22past-month%22&sortBy=%22date_posted%22", icon=":material/open_in_new:",
-                        type="secondary" if on else "primary", disabled=not kw)
+                        "&datePosted=%22past-month%22&sortBy=%22date_posted%22", type="secondary" if on else "primary",
+                        disabled=not kw)
         if on:
             st.caption(T("find_cap"))
-        else:
-            st.markdown(T("find_free"))
         st.text_area(T("paste" if on else "paste_free"), key="ppl_paste", placeholder=T("paste_ph" if on else "paste_free_ph"),
                      height=110)
-        st.button(T("go_paste"), key="ppl_go_paste", icon=":material/person_search:", on_click=cb_paste)
+        st.button(T("go_paste"), key="ppl_go_paste", on_click=cb_paste)
         found = s.get("ppl_found")
         if not found or found["pid"] != s.get("ppl_pid"):
             return
-        st.markdown(f"**{T('found', n=len(found['rows']))}**")
+        ui.head(T("found", n=len(found["rows"])))
         df = pd.DataFrame([{"pick": r["sure"] and not looks_old(r["posted"], first_day(ev)), "name": r["name"],
                             "about": " · ".join(x for x in (r.get("title"), r.get("company")) if x), "posted": r["posted"],
                             "says": r.get("says", ""), "link": r["source"] or r["linkedin"] or None} for r in found["rows"]])
@@ -565,9 +586,8 @@ def _finder(ev: dict) -> None:
                                             "name": T("f_name"), "about": T("f_title"), "posted": T("c_date"),
                                             "says": st.column_config.TextColumn(T("c_says"), width="large"),
                                             "link": st.column_config.LinkColumn(T("c_link"), display_text=T("go_link"))})
-        acts = st.container(horizontal=True)
-        if acts.button(T("go_found"), key="ppl_found_add", type="primary", icon=":material/person_add:",
-                       disabled=not out["pick"].any()):
+        acts = st.container(horizontal=True, vertical_alignment="center")
+        if acts.button(T("go_found"), key="ppl_found_add", type="primary", disabled=not out["pick"].any()):
             rows = [{**r, "note": r.get("says", "")[:300]} for r, on_ in zip(found["rows"], out["pick"]) if on_]
             n, dup = add_rows(_people(), rows)
             if n:
@@ -577,54 +597,50 @@ def _finder(ev: dict) -> None:
         acts.button(T("clear"), key="ppl_found_clear", type="tertiary", on_click=cb_clear_found)
 
 
-def _card(pid: str, r: dict, sender: str, ev: dict, n_startups: int) -> None:
-    api, ro = programs.API, programs.API["viewer"]()
-    safe, label = api["md_safe"], api["outreach_label"]
-    with st.container(border=True):
-        head = st.container(horizontal=True, vertical_alignment="center", gap="medium")
-        with head.container(gap=None):
-            st.markdown(f"**{safe(r['name'])}**")
-            st.caption(" · ".join(safe(x) for x in (r["title"], r["company"]) if x))
+def _person(pid: str, r: dict, sender: str, ev: dict, n_startups: int, where) -> None:
+    """The open person: who they are and why, the message ready to copy, and the ways to send it."""
+    ro, label = programs.API["viewer"](), programs.API["outreach_label"]
+    with ui.card("ppl_open", where):
+        top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+        ui.head(r["name"], " · ".join(x for x in (r["title"], r["company"]) if x), where=top.container())
         key = f"ppl_st_{pid}_{r['status']}"
-        head.selectbox(T("f_status"), STATUSES, index=STATUSES.index(r["status"]), key=key, format_func=label, width=150,
-                       label_visibility="collapsed", on_change=cb_status, args=(pid, None, key), disabled=ro)
-        for f in ("asked", "maybe"):
-            if r[f]:
-                st.caption(T(f, x=safe(r[f])))
+        top.selectbox(T("f_status"), STATUSES, index=STATUSES.index(r["status"]), key=key, format_func=label, width=150,
+                      label_visibility="collapsed", on_change=cb_status, args=(pid, None, key), disabled=ro)
+        about = [(T(f), r[f]) for f in ("asked", "maybe") if r[f]] + ([(T("f_note"), r["note"])] if r["note"] else [])
+        if about:
+            ui.facts(about)
         if looks_old(r["posted"], first_day(ev)):
-            st.warning(T("old", d=r["posted"]), icon=":material/history:")
-        if r["note"]:
-            st.caption(safe(r["note"]))
+            st.warning(T("old", d=r["posted"]))
         msg = draft(r, sender, ev, n_startups)
         ss()[f"ppl_draft_{pid}"] = "" if r["message"] else msg
         st.code(msg, language=None, wrap_lines=True)
-        acts = st.container(horizontal=True, gap="small", vertical_alignment="center")
+        foot = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+        acts, more = (foot.container(horizontal=True, vertical_alignment="center", width="content") for _ in range(2))
+        mail = re.fullmatch(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r["email"])
         if r["linkedin"]:
-            acts.link_button(T("li"), r["linkedin"], icon=":material/open_in_new:")
+            acts.link_button(T("li"), r["linkedin"], type="primary")
         else:
             acts.link_button(T("li_find"), "https://www.linkedin.com/search/results/people/?keywords="
-                             + quote(f"{r['name']} {r['company']}".strip()), icon=":material/person_search:")
-        if re.fullmatch(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r["email"]):
+                             + quote(f"{r['name']} {r['company']}".strip()), type="secondary" if mail else "primary")
+        if mail:
             acts.link_button(T("mail"), f"mailto:{r['email']}?subject={quote(ev['name'])}&body={quote(msg)}",
-                             icon=":material/mail:")
+                             type="secondary" if r["linkedin"] else "primary")
+        if not ro and not r["status"]:
+            acts.button(T("mark"), key=f"ppl_mark_{pid}", on_click=cb_status, args=(pid, "Contacted"))
         if r["source"]:
-            acts.link_button(T("post") + (f" ({T('posted', d=r['posted'])})" if r["posted"] else ""), r["source"],
-                             icon=":material/link:", type="tertiary")
+            more.link_button(T("post") + (f" ({T('posted', d=r['posted'])})" if r["posted"] else ""), r["source"],
+                             type="tertiary")
         if ro:
             return
-        if not r["status"]:
-            acts.button(T("mark"), key=f"ppl_mark_{pid}", icon=":material/check:", type="tertiary",
-                        on_click=cb_status, args=(pid, "Contacted"))
-        acts.button(T("partner"), key=f"ppl_pt_{pid}", icon=":material/handshake:", type="tertiary",
-                    on_click=cb_partner, args=(pid,))
-        with acts.popover(T("edit"), icon=":material/edit:", type="tertiary"):
+        more.button(T("partner"), key=f"ppl_pt_{pid}", type="tertiary", on_click=cb_partner, args=(pid,))
+        with more.popover(T("edit"), type="tertiary", key=f"ppl_edit_{pid}"):
             with st.form(f"ppl_form_{pid}", border=False):
                 for f in ("name", "title", "company", "linkedin", "email", "note"):
                     st.text_input(T(f"f_{f}"), value=r[f], key=f"ppl_e_{f}_{pid}")
                 st.text_area(T("f_message"), value=r["message"] or msg, key=f"ppl_e_message_{pid}")
                 st.form_submit_button(T("save"), type="primary", on_click=cb_edit, args=(pid,))
             st.checkbox(T("del_ok"), key=f"ppl_delok_{pid}")
-            st.button(T("del"), key=f"ppl_del_{pid}", on_click=cb_delete, args=(pid,), icon=":material/delete:",
+            st.button(T("del"), key=f"red_ppl_del_{pid}", on_click=cb_delete, args=(pid,),
                       disabled=not ss().get(f"ppl_delok_{pid}"))
 
 
@@ -633,50 +649,63 @@ def page():
     for fk in ("flash", "pg_flash"):
         flash = s.pop(fk, None)
         if flash and flash[0] == "success":
-            st.toast(flash[1], icon=":material/check_circle:")
+            st.toast(flash[1])
         elif flash:
             getattr(st, flash[0])(flash[1])
     progs = {p["id"]: p["data"] for p in programs.Docs().list("program", with_data=True)}
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    finder = st.container()
+    bar = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    scope = bar.container(horizontal=True, vertical_alignment="center", width="content")
     if progs:
         at = s.get("ppl_pid") if s.get("ppl_pid") in progs else next(iter(progs))
         if len(progs) > 1:
-            at = st.selectbox(T("program"), list(progs), index=list(progs).index(at), key="ppl_prog", width=360,
-                              format_func=lambda i: progs[i].get("name") or i)
+            at = scope.selectbox(T("program"), list(progs), index=list(progs).index(at), key="ppl_prog", width=250,
+                                 label_visibility="collapsed", format_func=lambda i: progs[i].get("name") or i)
         if at != s.get("ppl_pid"):   # another program: its own list, event and first keyword
-            for k in ("ppl_kw", "ppl_found", "ppl_shown", "ppl_ev_name", "ppl_ev_start", "ppl_ev_end"):
+            for k in ("ppl_kw", "ppl_found", "ppl_shown", "ppl_ev_name", "ppl_ev_start", "ppl_ev_end", "ppl_sel"):
                 s.pop(k, None)
         s.ppl_pid, s.ppl_program = at, {"name": progs[at].get("name")}
     else:
         s.ppl_pid, s.ppl_program = "", {}
     people, ev = _people(), _event()
-    st.subheader(T("title", n=len(people)), anchor=False)
-    st.caption(T("cap", e=ev["name"] or T("the_event")))
+    ui.title(T("title"), T("cap", e=ev["name"] or T("the_event")), where=top)
     mine = progs.get(s.ppl_pid, {}).get("startups") or []
     startups = sorted(mine) or sorted({n for n in (programs.API["dir_name"]("startup", r) for r in programs.API["dir_rows"]("startup")) if n})
-    _toolbar(people, startups)
-    if not programs.API["viewer"]():
-        _finder(ev)
+    if "ppl_sender" not in s:
+        s.ppl_sender = s.get("or_sender") or "Jay at Plug and Play"
+    _actions(top.container(horizontal=True, vertical_alignment="center", width="content"), people, startups, ev)
+    if s.get("ppl_finding") and not programs.API["viewer"]():
+        with finder:
+            _finder(ev)
     if not people:
-        st.info(T("empty"), icon=":material/group_add:")
+        with ui.card("ppl_none"):
+            ui.empty(T("empty_t"), T("empty"))
         return
     label, counts = programs.API["outreach_label"], Counter(r["status"] for r in people.values())
-    row = st.container(horizontal=True, vertical_alignment="bottom")
-    q = row.text_input(T("search"), key="ppl_q", icon=":material/search:").strip().lower()
-    s.setdefault("or_sender", "")
-    sender = row.text_input(T("sender"), key="ppl_sender", value=s.or_sender or "Jay at Plug and Play", width=240).strip()
-    flt = st.segmented_control("status", ("*",) + STATUSES, key="ppl_flt", default="*", label_visibility="collapsed",
-                               format_func=lambda o: f"{T('all')} {len(people)}" if o == "*" else
-                               f"{label(o)} {counts.get(o, 0)}") or "*"
+    flt = scope.segmented_control("status", ("*",) + STATUSES, key="ppl_flt", default="*", label_visibility="collapsed",
+                                  required=True, format_func=lambda o: f"{T('all')} {len(people)}" if o == "*" else
+                                  f"{label(o)} {counts.get(o, 0)}") or "*"
+    q = bar.text_input(T("search"), key="ppl_q", icon=":material/search:", placeholder=T("search"), type="search",
+                       live="300ms", label_visibility="collapsed", width=280).strip().lower()
     rows = [(k, r) for k, r in people.items() if (flt == "*" or r["status"] == flt)
             and (not q or any(q in str(r[f]).lower() for f in ("name", "company", "title", "asked", "maybe", "note")))]
     rows.sort(key=lambda kr: (not kr[1]["asked"], kr[1].get("at", 0)))   # companies our startups asked for come first
     if not rows:
-        st.caption(T("none"))
-    shown = s.setdefault("ppl_shown", 15)
-    for pid, r in rows[:shown]:
-        _card(pid, r, sender or "Jay", ev, len(mine))
-    if len(rows) > shown:
-        st.button(T("more", n=min(15, len(rows) - shown)), key="ppl_more", icon=":material/expand_more:",
-                  on_click=cb_more, width="stretch")
+        with ui.card("ppl_none"):
+            ui.empty(T("none"))
+        return
+    shown = rows[:s.setdefault("ppl_shown", PAGE)]
+    cur = ui.picked("ppl_sel", [k for k, _ in shown])
+    left, right = st.columns([5, 7], gap="medium")
+    with ui.picks("ppl", len(shown) + (len(rows) > len(shown)), left):
+        for pid, r in shown:
+            body = ui.pick_row(r["name"], " · ".join(x for x in (r["title"], r["company"]) if x), "", ui.avatar(r["name"]),
+                               programs.API["outreach_dot"](r["status"]), pid == cur)
+            ui.tap(f"ppl_{pid}", body, r["name"], cb_pick, (pid,))
+        if len(rows) > len(shown):
+            st.button(T("more", n=min(PAGE, len(rows) - len(shown))), key="ppl_more", type="tertiary", on_click=cb_more,
+                      width="stretch")
+    _person(cur, people[cur], s.ppl_sender.strip() or "Jay", ev, len(mine), right)
     if s.pop("_pg_rerun", False):
         st.rerun()
