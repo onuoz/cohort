@@ -1845,14 +1845,6 @@ def labelled(role: str, config: dict) -> dict:
     return config
 
 
-def rename_popover(role: str, where):
-    cols = STARTUP_COLS if role == "startup" else HOST_COLS
-    with where.popover(T("rename")):
-        st.caption(T("rename_cap"))
-        for c in cols:
-            st.text_input(default_label(role, c), key=f"lbl_{role}_{c}", placeholder=default_label(role, c))
-
-
 def map_key(role: str, i: int, header: str) -> str:
     return f"map_{role}_{i}_{hashlib.md5(header.encode()).hexdigest()[:6]}"
 
@@ -2048,6 +2040,7 @@ def paste_box(role: str):
     raw = s.get(f"paste_{role}", "")
     what = T("what_s" if role == "startup" else "what_h")
     with st.expander(T("paste_title", what=what), expanded=bool(raw)):
+        st.file_uploader(T("import_file"), type=["csv", "xlsx", "xls"], key=f"up_{role}", on_change=cb_upload, args=(role,))
         sheet_picker(role, f"paste_{role}")
         st.text_area(T("paste_label"),
                      key=f"paste_{role}", height=140,
@@ -2557,34 +2550,40 @@ def cb_archive():
 
 
 def workspace_bar():
-    S = store()
-    if not S:
-        if _secret("database", "url"):
-            st.error(T("ws_db_error", e=ss().get("db_error", "")))
-        else:
-            st.caption(T("ws_off"))
-        return
-    evs = S.list_events()
-    names = {e["id"]: e["name"] or "Untitled" for e in evs}
-    if not evs or ss().get("event_id") not in names:
-        return
-    ss().ev_pick = ss().event_id
-    c1, c2, c3, c4 = st.columns([3, 1, 1, 2.2], vertical_alignment="bottom")
-    c1.selectbox(T("ws_event"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick",
-                 on_change=cb_pick)
-    with c2.popover(T("ws_new"), width="stretch"):
-        st.text_input(T("ws_new_name"), key="new_ev_name")
-        st.radio("from", ["blank", "sample", "copy"], key="new_ev_from", label_visibility="collapsed",
-                 format_func=lambda o: T("ws_from_" + o))
-        st.button(T("ws_create"), type="primary", on_click=cb_new)
-    with c3.popover(T("ws_more"), width="stretch"):
-        st.checkbox(T("ws_delete_confirm"), key="del_confirm")
-        st.button(T("ws_delete"), on_click=cb_archive, disabled=not ss().get("del_confirm"))
-    when = datetime.fromtimestamp(ss().get("ev_at") or _time.time(), ZoneInfo(ss().get("tz") or "UTC"))
-    c4.caption(T("ws_saved", when=when.strftime("%d %b %H:%M"), who=ss().get("ev_by") or "-") + "  \n"
-               + T("ws_user", who=me()))
-    if auth_on():
-        c4.button(T("logout"), on_click=st.logout, type="tertiary", icon=":material/logout:")
+    """The page title, with the open event beside it. A new event and everything rare sit behind buttons."""
+    S, s = store(), ss()
+    names = {e["id"]: e["name"] or "Untitled" for e in (S.list_events() if S else [])}
+    team, down = s.get("event_id") in names, not S and bool(_secret("database", "url"))
+    if down:
+        st.error(T("ws_db_error", e=s.get("db_error", "")))
+    note = T("ws_saved", when=ui.when(s.get("ev_at") or _time.time()), who=s.get("ev_by") or "-") if team else \
+        "" if S or down else T("ws_off")
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    ui.title(T("nav_matching"), note, where=top)
+    acts = top.container(horizontal=True, vertical_alignment="center", width="content")
+    if team:
+        s.ev_pick = s.event_id
+        acts.selectbox(T("ws_event"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick",
+                       on_change=cb_pick, label_visibility="collapsed", width=300)
+        if not viewer():
+            with acts.popover(T("ws_new")):
+                st.text_input(T("ws_new_name"), key="new_ev_name")
+                st.radio("from", ["blank", "sample", "copy"], key="new_ev_from", label_visibility="collapsed",
+                         format_func=lambda o: T("ws_from_" + o))
+                st.button(T("ws_create"), type="primary", on_click=cb_new)
+    with acts.popover("", icon=":material/more_horiz:", help=T("ws_more"), key="dots_ev"):
+        ui.head(T("ws_file"), T("ws_file_cap"))
+        st.download_button(T("save_project"), project_json(), "cohort_backup.json", "application/json", on_click="ignore")
+        if not viewer():
+            st.file_uploader(T("open_project"), type=["json"], key="up_project", on_change=cb_project,
+                             label_visibility="collapsed")
+            if not S:   # in the team workspace, new events come from the button beside this one
+                st.button(T("load_sample"), on_click=cb_sample)
+                st.button(T("start_blank"), on_click=cb_blank)
+        if team and not viewer():
+            ui.head(T("ws_delete"))
+            st.checkbox(T("ws_delete_confirm"), key="del_confirm")
+            st.button(T("ws_delete"), key="red_ev", on_click=cb_archive, disabled=not s.get("del_confirm"))
 
 
 def autosave():
@@ -2750,9 +2749,9 @@ def board_payload(day, cfg, slots, startups, hosts, r) -> dict:
                      for x in startups if not x.absent],
         # pairs already scheduled on other days (each startup meets a partner once)
         "other": {**{f"{m['startup']}|{m['host']}": "-" for m in r.get("parked", []) if m["day"] != day},
-                  **{f"{m['startup']}|{m['host']}": f"{cfg.day_short(m['day'])} {fmt(m['start'])}"
+                  **{f"{m['startup']}|{m['host']}": f"{day_text(cfg, m['day'], True)} {fmt(m['start'])}"
                      for m in r["meetings"] if m["day"] != day}},
-        "hosts": [{"name": h.name, "contact": h.contact, "color": hcol[h.name], "text": text_on(hcol[h.name]),
+        "hosts": [{"name": h.name, "contact": h.contact, "color": hcol[h.name],
                    "avail": [z.k for z in ds if h.available(z)], "kind": h.kind, "only": h.only_text,
                    "prefer": h.prefer_text, "maxM": h.max_m} for h in hosts],
         "meetings": [{"id": f"{m['startup']}|{m['host']}", "startup": m["startup"], "host": m["host"],
@@ -2799,13 +2798,20 @@ def apply_board(r, cfg, slots, startups, hosts, day, val) -> bool:
     return True
 
 
+def day_text(cfg: EventConfig, d: int, short: bool = False) -> str:
+    """A day of the event in the viewer's language, or short, only its date."""
+    dd, label = cfg.day_date(d), cfg.days[d]["label"]
+    if not dd:
+        return label
+    if lang() == "ko":
+        return f"{dd.month}/{dd.day}" if short else f"{label} · {dd.month}월 {dd.day}일 ({'월화수목금토일'[dd.weekday()]})"
+    return f"{dd:%d %b}" if short else f"{label} · {dd:%a %d %b}"
+
+
 def summary_payload(cfg, startups, hosts, r) -> dict:
     hcol = host_colors(hosts)
-    days = []
-    for d in range(len(cfg.days)):
-        dd = cfg.day_date(d)
-        days.append({"title": cfg.days[d]["label"] + (f" · {dd:%a %d %b}" if dd else ""),
-                     "short": cfg.day_short(d), "date": str(dd or "")})
+    days = [{"title": day_text(cfg, d), "short": day_text(cfg, d, True), "date": str(cfg.day_date(d) or "")}
+            for d in range(len(cfg.days))]
     meetings = [{"id": f"{m['startup']}|{m['host']}", "day": m["day"], "start": m["start"], "end": m["end"],
                  "startup": m["startup"], "host": m["host"], "table": m["table"]} for m in r["meetings"]]
     polish = [{"id": p.pid, "day": p.day, "start": p.start, "end": p.end, "startup": p.startup, "n": p.n,
@@ -2841,7 +2847,8 @@ def summary_tab():
     s = ss()
     r = s.result
     if not r or not r.get("meetings"):
-        st.info(T("gen_first"))
+        with ui.card("no_sum"):
+            ui.empty(T("gen_first"))
         return
     cfg = EventConfig(**r["cfg"])
     startups, _ = parse_parties(r["s_df"], "startup", cfg.labels)
@@ -2849,8 +2856,8 @@ def summary_tab():
     key = f"sum_{r['id']}"
     if apply_summary(r, s.get(key)):
         st.rerun()
-    st.caption(T("sum_cap"))
-    SUMMARY(data=summary_payload(cfg, startups, hosts, r), key=key, default=None)
+    with st.container(key="wide_summary"):
+        SUMMARY(data=summary_payload(cfg, startups, hosts, r), key=key, default=None)
 
 
 I18N_KEYS = set(__import__("i18n").S)
@@ -2882,126 +2889,120 @@ def cb_gap():
     ss().buffer_m, ss().buffer_s = int(v), int(round((v - int(v)) * 60))
 
 
+def people_table(role: str) -> None:
+    """The startups or the partners of this event: bring them in, then edit them in the table."""
+    s, startup = ss(), role == "startup"
+    base, df = ("s_base", "s_df") if startup else ("h_base", "h_df")
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom")
+    ui.section(T("startups" if startup else "hosts"), count=int((s[df]["Name"].fillna("").astype(str).str.strip() != "").sum()),
+               where=top)
+    acts = top.container(horizontal=True, vertical_alignment="center", width="content")
+    if not viewer():
+        dir_pick_popover(role, acts)
+    with acts.popover("", icon=":material/more_horiz:", help=T("ws_more"), key=f"dots_{role}"):
+        ui.head(T("template"), T("template_cap"))
+        st.download_button(T("template_s" if startup else "template_h"),
+                           sample_frames()[1 if startup else 2].to_csv(index=False).encode("utf-8-sig"),
+                           "startups_template.csv" if startup else "hosts_template.csv", "text/csv", on_click="ignore")
+        if not viewer():
+            ui.head(T("rename"), T("rename_cap"))
+            for c in STARTUP_COLS if startup else HOST_COLS:
+                st.text_input(default_label(role, c), key=f"lbl_{role}_{c}", placeholder=default_label(role, c))
+    if not viewer():
+        with ui.card(f"folds_{role}"):
+            paste_box(role)
+    C = st.column_config
+    s[df] = st.data_editor(
+        s[base], key=f"{'s' if startup else 'h'}_{s.ver}", num_rows="dynamic", hide_index=True, placeholder="",
+        column_config=labelled(role, {
+            "Name": C.TextColumn(required=True, width="medium"),
+            "Domain": C.TextColumn(help=T("h_domain")),
+            "Days": C.TextColumn(help=T("h_days_s")),
+            "Available From": C.TextColumn(help=T("h_from"), validate=TIME_VALID),
+            "Available Until": C.TextColumn(help=T("h_until"), validate=TIME_VALID),
+            "Blocked Times": C.TextColumn(help=T("h_blocked"), width="medium"),
+            "Priority": C.CheckboxColumn(help=T("h_priority")),
+            "Presenter": C.TextColumn(help=T("h_presenter")),
+            "Pitch Polishing": C.CheckboxColumn(default=True, help=T("h_polish")),
+            "Max Meetings": C.NumberColumn(min_value=0, step=1, format="%d", help=T("h_max")),
+        } if startup else {
+            "Name": C.TextColumn(required=True, width="medium"),
+            "Contact": C.TextColumn(help=T("h_contact")),
+            "Type": C.SelectboxColumn(options=HOST_TYPES, default="Investor"),
+            "Days": C.TextColumn(help=T("h_days_h")),
+            "Available From": C.TextColumn(help=T("h_from"), validate=TIME_VALID),
+            "Available Until": C.TextColumn(help=T("h_until"), validate=TIME_VALID),
+            "Blocked Times": C.TextColumn(help=T("h_blocked"), width="medium"),
+            "Only Domains": C.TextColumn(help=T("h_only"), width="medium"),
+            "Preferred Domains": C.TextColumn(help=T("h_prefer"), width="medium"),
+            "Excluded Domains": C.TextColumn(help=T("h_excluded"), width="medium"),
+            "Max Meetings": C.NumberColumn(min_value=0, step=1, format="%d"),
+        }))
+
+
 def setup_tab():
     s = ss()
-    st.subheader(T("event"))
-    n1, n2 = st.columns([2, 1])
-    n1.text_input(T("event_name"), key="ev_name")
-    n2.selectbox(T("tz"), TIMEZONES, key="tz", help=T("tz_help"),
-                 format_func=lambda z: TZ_HINT.get(z, z))
+    with ui.card("ev"):
+        ui.head(T("event"))
+        n1, n2 = st.columns([2, 1], gap="medium")
+        n1.text_input(T("event_name"), key="ev_name")
+        n2.selectbox(T("tz"), TIMEZONES, key="tz", help=T("tz_help"), format_func=lambda z: TZ_HINT.get(z, z))
+        c1, c2 = st.columns([1, 2], gap="medium")
+        with c1:
+            s.days_df = st.data_editor(
+                s.days_base, key=f"days_{s.ver}", num_rows="dynamic", hide_index=True, width="stretch",
+                column_config={"Label": st.column_config.TextColumn(T("col_day"), required=True, width="small"),
+                               "Date": st.column_config.DateColumn(T("col_date"), format="ddd D MMM YYYY",
+                                                                   help=T("date_help"))})
+        with c2:
+            a, b, c, d = st.columns(4)
+            a.time_input(T("day_starts"), key="t_start", step=timedelta(minutes=5))
+            b.time_input(T("day_ends"), key="t_end", step=timedelta(minutes=5))
+            c.number_input(T("meeting_len"), 5, 180, step=1, key="interval")
+            s.gap_f = float(int(s.get("buffer_m") or 0) + int(s.get("buffer_s") or 0) / 60)
+            d.number_input(T("gap_min"), 0.0, 60.0, step=0.5, format="%g", key="gap_f",
+                           help=T("gap_help"), on_change=cb_gap)
+            e, f, g, h = st.columns(4, vertical_alignment="bottom")
+            e.number_input(T("tables"), 1, 200, step=1, key="tables", help=T("tables_help"))
+            f.toggle(T("lunch"), key="lunch_on")
+            g.time_input(T("lunch_from"), key="t_lunch_s", step=timedelta(minutes=5), disabled=not s.lunch_on)
+            h.time_input(T("lunch_until"), key="t_lunch_e", step=timedelta(minutes=5), disabled=not s.lunch_on)
 
-    c1, c2 = st.columns([1, 1.9], gap="large")
-    with c1:
-        s.days_df = st.data_editor(
-            s.days_base, key=f"days_{s.ver}", num_rows="dynamic", hide_index=True, use_container_width=True,
-            column_config={"Label": st.column_config.TextColumn(T("col_day"), required=True, width="small"),
-                           "Date": st.column_config.DateColumn(T("col_date"), format="ddd D MMM YYYY",
-                                                               help=T("date_help"))})
-    with c2:
-        a, b, c, d = st.columns(4)
-        a.time_input(T("day_starts"), key="t_start", step=timedelta(minutes=5))
-        b.time_input(T("day_ends"), key="t_end", step=timedelta(minutes=5))
-        c.number_input(T("meeting_len"), 5, 180, step=1, key="interval")
-        s.gap_f = float(int(s.get("buffer_m") or 0) + int(s.get("buffer_s") or 0) / 60)
-        d.number_input(T("gap_min"), 0.0, 60.0, step=0.5, format="%g", key="gap_f",
-                       help=T("gap_help"), on_change=cb_gap)
-        e, f, g, h = st.columns(4, vertical_alignment="bottom")
-        e.number_input(T("tables"), 1, 200, step=1, key="tables", help=T("tables_help"))
-        f.toggle(T("lunch"), key="lunch_on")
-        g.time_input(T("lunch_from"), key="t_lunch_s", step=timedelta(minutes=5), disabled=not s.lunch_on)
-        h.time_input(T("lunch_until"), key="t_lunch_e", step=timedelta(minutes=5), disabled=not s.lunch_on)
+            cfg = current_cfg()
+            slots = build_slots(cfg)
+            per_day = len(slots) // max(1, len(cfg.days))
+            if slots:
+                first = [x for x in slots if x.day == 0]
+                st.caption(T("slots_caption", per=per_day, days=len(cfg.days), n=len(slots),
+                             first=fmt(first[0].start), last=fmt(first[-1].start)))
+            else:
+                st.warning(T("no_slot"))
 
-        cfg = current_cfg()
-        slots = build_slots(cfg)
-        per_day = len(slots) // max(1, len(cfg.days))
-        if slots:
-            first = [x for x in slots if x.day == 0]
-            st.caption(T("slots_caption", per=per_day, days=len(cfg.days), n=len(slots),
-                         first=fmt(first[0].start), last=fmt(first[-1].start)))
-        else:
-            st.warning(T("no_slot"))
+    with ui.card("sess"):
+        ui.head(T("sess_pol"))
+        c1, c2 = st.columns([1, 1.6], gap="medium", vertical_alignment="top")
+        with c1:
+            st.text_input(T("sessions"), key="sessions_txt", help=T("sessions_help"))
+            if s.get("sess_err"):
+                st.error(s.sess_err)
+            else:
+                st.caption(" · ".join(f"{x['name']} {fmt(x['start'])}–{fmt(x['end'])}" for x in cfg.session_list()))
+        with c2:
+            s.pol_days = [x for x in s.get("pol_days", []) if x in cfg.labels]
+            a, b, c, d = st.columns([1.4, 1, 1, 0.9])
+            a.multiselect(T("pol_days"), cfg.labels, key="pol_days", disabled=not s.pol_on)
+            b.time_input(T("from"), key="t_pol_s", step=timedelta(minutes=5), disabled=not s.pol_on)
+            c.time_input(T("until"), key="t_pol_e", step=timedelta(minutes=5), disabled=not s.pol_on)
+            d.number_input(T("coaches"), 1, 20, key="pol_cap", disabled=not s.pol_on, help=T("coaches_help"))
+            st.toggle(T("pol_on"), key="pol_on", help=T("pol_help"))
+        with st.expander(T("colnames")):
+            st.caption(T("colnames_cap"))
+            cols_ = st.columns(len(DEFAULT_NAMES))
+            for c_, k_ in zip(cols_, DEFAULT_NAMES):
+                c_.text_input(T(f"nm_{k_}"), key=f"nm_{k_}")
 
-    st.subheader(T("sess_pol"))
-    c1, c2 = st.columns([1, 1.4])
-    with c1:
-        st.text_input(T("sessions"), key="sessions_txt", help=T("sessions_help"))
-        if s.get("sess_err"):
-            st.error(s.sess_err)
-        else:
-            st.caption(" · ".join(f"{x['name']} {fmt(x['start'])}–{fmt(x['end'])}" for x in cfg.session_list()))
-    with c2:
-        st.checkbox(T("pol_on"), key="pol_on", help=T("pol_help"))
-        s.pol_days = [x for x in s.get("pol_days", []) if x in cfg.labels]
-        a, b, c, d = st.columns([1.4, 1, 1, 0.8])
-        a.multiselect(T("pol_days"), cfg.labels, key="pol_days", disabled=not s.pol_on)
-        b.time_input(T("from"), key="t_pol_s", step=timedelta(minutes=5), disabled=not s.pol_on)
-        c.time_input(T("until"), key="t_pol_e", step=timedelta(minutes=5), disabled=not s.pol_on)
-        d.number_input(T("coaches"), 1, 20, key="pol_cap", disabled=not s.pol_on, help=T("coaches_help"))
-
-    with st.expander(T("colnames")):
-        st.caption(T("colnames_cap"))
-        cols_ = st.columns(len(DEFAULT_NAMES))
-        for c_, k_ in zip(cols_, DEFAULT_NAMES):
-            c_.text_input(T(f"nm_{k_}"), key=f"nm_{k_}")
-
-    st.divider()
-    st.subheader(T("startups"))
-    u1, u0, u2, u3 = st.columns([3, 1.2, 1, 1])
-    dir_pick_popover("startup", u0)
-    rename_popover("startup", u3)
-    u1.file_uploader(T("import_file"), type=["csv", "xlsx", "xls"], key="up_startup",
-                     on_change=cb_upload, args=("startup",), label_visibility="collapsed")
-    u2.download_button(T("template_s"), sample_frames()[1].to_csv(index=False).encode("utf-8-sig"),
-                       "startups_template.csv", "text/csv")
-    paste_box("startup")
-    s.s_df = st.data_editor(
-        s.s_base, key=f"s_{s.ver}", num_rows="dynamic", hide_index=True,
-        column_config=labelled("startup", {
-            "Name": st.column_config.TextColumn(required=True, width="medium"),
-            "Domain": st.column_config.TextColumn(help=T("h_domain")),
-            "Days": st.column_config.TextColumn(help=T("h_days_s")),
-            "Available From": st.column_config.TextColumn(help=T("h_from"), validate=TIME_VALID),
-            "Available Until": st.column_config.TextColumn(help=T("h_until"), validate=TIME_VALID),
-            "Blocked Times": st.column_config.TextColumn(help=T("h_blocked"), width="medium"),
-            "Priority": st.column_config.CheckboxColumn(help=T("h_priority")),
-            "Presenter": st.column_config.TextColumn(help=T("h_presenter")),
-            "Pitch Polishing": st.column_config.CheckboxColumn(default=True, help=T("h_polish")),
-            "Max Meetings": st.column_config.NumberColumn(min_value=0, step=1, format="%d", help=T("h_max")),
-        }))
-
-    st.subheader(T("hosts"))
-    u1, u0, u2, u3 = st.columns([3, 1.2, 1, 1])
-    dir_pick_popover("host", u0)
-    rename_popover("host", u3)
-    u1.file_uploader(T("import_file"), type=["csv", "xlsx", "xls"], key="up_host",
-                     on_change=cb_upload, args=("host",), label_visibility="collapsed")
-    u2.download_button(T("template_h"), sample_frames()[2].to_csv(index=False).encode("utf-8-sig"),
-                       "hosts_template.csv", "text/csv")
-    paste_box("host")
-    s.h_df = st.data_editor(
-        s.h_base, key=f"h_{s.ver}", num_rows="dynamic", hide_index=True,
-        column_config=labelled("host", {
-            "Name": st.column_config.TextColumn(required=True, width="medium"),
-            "Contact": st.column_config.TextColumn(help=T("h_contact")),
-            "Type": st.column_config.SelectboxColumn(options=HOST_TYPES, default="Investor"),
-            "Days": st.column_config.TextColumn(help=T("h_days_h")),
-            "Available From": st.column_config.TextColumn(help=T("h_from"), validate=TIME_VALID),
-            "Available Until": st.column_config.TextColumn(help=T("h_until"), validate=TIME_VALID),
-            "Blocked Times": st.column_config.TextColumn(help=T("h_blocked"), width="medium"),
-            "Only Domains": st.column_config.TextColumn(help=T("h_only"), width="medium"),
-            "Preferred Domains": st.column_config.TextColumn(help=T("h_prefer"), width="medium"),
-            "Excluded Domains": st.column_config.TextColumn(help=T("h_excluded"), width="medium"),
-            "Max Meetings": st.column_config.NumberColumn(min_value=0, step=1, format="%d"),
-        }))
-
-    st.divider()
-    a, b, c, d = st.columns(4)
-    if not store():   # in the team workspace, new events come from the New event menu instead
-        a.button(T("load_sample"), on_click=cb_sample)
-        b.button(T("start_blank"), on_click=cb_blank)
-    c.download_button(T("save_project"), project_json(), "cohort_backup.json", "application/json")
-    d.file_uploader(T("open_project"), type=["json"], key="up_project", on_change=cb_project,
-                    label_visibility="collapsed")
+    people_table("startup")
+    people_table("host")
 
 
 def generate_tab():
@@ -3020,40 +3021,36 @@ def generate_tab():
             st.warning(T("only_none", h=h.name, tags=h.only_text))
     pairs = sum(compatible(a, b) for a in attending for b in hosts if not b.absent)
     peak = max((sum(h.available(x) for h in hosts) for x in slots), default=0)
-    c = st.columns(5)
-    c[0].metric(T("m_attending"), len(attending),
-                T("not_here", n=len(startups) - len(attending)) if len(startups) > len(attending) else None,
-                delta_color="off")
-    c[1].metric(T("m_hosts"), len(hosts))
-    c[2].metric(T("m_slots"), len(slots))
-    c[3].metric(T("m_pairs"), pairs)
-    c[4].metric(T("m_poldays"), len(cfg.pol_days) if cfg.pol_days else T("off"))
+    ui.stats([(T("m_attending"), len(attending),
+               T("not_here", n=len(startups) - len(attending)) if len(startups) > len(attending) else ""),
+              (T("m_hosts"), len(hosts)), (T("m_slots"), len(slots)), (T("m_pairs"), pairs),
+              (T("m_poldays"), len(cfg.pol_days) if cfg.pol_days else T("off"))])
 
-    st.subheader(T("rules"))
     default = "front" if peak <= cfg.tables else "block"
     if s.get("packing_mode") not in PACKING:
         s.packing_mode = default
-    a, b = st.columns([1.3, 1])
-    with a:
-        st.radio(T("packing"), list(PACKING), format_func=lambda k: T("pack_" + k), key="packing_mode")
-        if s.packing_mode == "front" and peak > cfg.tables:
-            st.warning(T("warn_front", peak=peak, tables=cfg.tables))
-    with b:
-        for k_, v_ in (("pw", 3), ("tl", 20), ("hf", True), ("pe", True)):
-            ss().setdefault(k_, v_)
-        st.slider(T("pw"), 1, 5, key="pw", help=T("pw_help"))
-        st.slider(T("tl"), 5, 120, key="tl")
+    keep_live = False
+    with ui.card("rules"):
+        ui.head(T("rules"), T("always"))
+        a, b = st.columns([1.2, 1], gap="large")
+        with a:
+            st.radio(T("packing"), list(PACKING), format_func=lambda k: T("pack_" + k), key="packing_mode")
+            if s.packing_mode == "front" and peak > cfg.tables:
+                st.warning(T("warn_front", peak=peak, tables=cfg.tables))
+        with b:
+            for k_, v_ in (("pw", 3), ("tl", 20), ("hf", True), ("pe", True)):
+                ss().setdefault(k_, v_)
+            st.slider(T("pw"), 1, 5, key="pw", help=T("pw_help"))
+            st.slider(T("tl"), 5, 120, key="tl")
         st.checkbox(T("hf"), key="hf")
         st.checkbox(T("pe"), key="pe")
+        if s.result and s.result.get("meetings"):
+            ss().setdefault("keep_live", True)
+            keep_live = st.checkbox(T("keep_live"), key="keep_live")
 
-    keep_live = False
-    if s.result and s.result.get("meetings"):
-        ss().setdefault("keep_live", True)
-        keep_live = st.checkbox(T("keep_live"), key="keep_live")
-
-    st.caption(T("always"))
-    go = st.button(T("generate"), type="primary",
-                   disabled=bool(errors) or not startups or not hosts or not slots)
+    row = st.container(horizontal=True, vertical_alignment="center", gap="medium")
+    go = row.button(T("generate"), type="primary", disabled=bool(errors) or not startups or not hosts or not slots)
+    last = row.empty()
     if go:
         fixed, fixed_pol = [], []
         if s.result and s.result.get("meetings"):
@@ -3096,16 +3093,15 @@ def generate_tab():
                                           else res.message))
 
     if s.result:
-        r = s.result
-        st.caption(T("last_run", st=r["status"], n=len(r["meetings"]), sec=f"{r.get('wall', 0):.1f}",
-                     v=f"{r.get('n_vars', 0):,}"))
+        last.caption(T("last_run", n=len(s.result["meetings"])))
 
 
 def results_tab():
     s = ss()
     r = s.result
     if not r or not r.get("meetings"):
-        st.info(T("gen_first"))
+        with ui.card("no_board"):
+            ui.empty(T("gen_first"))
         return
     cfg = EventConfig(**r["cfg"])
     slots = build_slots(cfg)
@@ -3113,10 +3109,15 @@ def results_tab():
     hosts, _ = parse_parties(r["h_df"], "host", cfg.labels)
     now = now_for(cfg)
 
-    dc, hc = st.columns([6, 1], vertical_alignment="bottom")
-    day = dc.radio(T("day"), list(range(len(cfg.days))), format_func=cfg.day_title, horizontal=True, key="day_sel")
-    with hc.popover(T("how_board"), width="stretch"):
+    bar = st.container(key="wide_days", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    if s.get("day_sel") not in range(len(cfg.days)):
+        s.day_sel = 0
+    day = bar.segmented_control(T("day"), list(range(len(cfg.days))), format_func=lambda d: day_text(cfg, d), key="day_sel",
+                                label_visibility="collapsed", required=True) or 0
+    acts = bar.container(horizontal=True, vertical_alignment="center", width="content", gap="medium")
+    with acts.popover(T("how_board"), type="tertiary"):
         st.markdown(T("board_cap"))
+    files = acts.popover(T("dl_menu"))   # filled last: the workbook takes a moment and the board must not wait
     key = f"board_{r['id']}_{day}"
     apply_board(r, cfg, slots, startups, hosts, day, s.get(key))
 
@@ -3134,28 +3135,24 @@ def results_tab():
     for m in meetings:
         counts[m.startup] += 1
     att = [x for x in startups if not x.absent]
-    BOARD(data=board_payload(day, cfg, slots, startups, hosts, r), key=key, default=None)
+    with st.container(key="wide_board"):
+        BOARD(data=board_payload(day, cfg, slots, startups, hosts, r), key=key, default=None)
 
-    c = st.columns(5)
-    c[0].metric(T("m_meetings"), len(meetings), T("unplaced", n=len(parked)) if parked else None,
-                delta_color="inverse")
-    c[1].metric(T("m_with"), f"{sum(1 for x in att if counts[x.name])}/{len(att)}")
-    c[2].metric(T("m_avg"), f"{len(meetings) / max(1, len(att)):.1f}")
-    c[3].metric(T("m_pol"), len(polish) if polish else T("off"))
-    c[4].metric(T("m_clash"), len(hard))
-
+    ui.stats([(T("m_meetings"), len(meetings), T("unplaced", n=len(parked)) if parked else ""),
+              (T("m_with"), f"{sum(1 for x in att if counts[x.name])}/{len(att)}"),
+              (T("m_avg"), f"{len(meetings) / max(1, len(att)):.1f}"),
+              (T("m_pol"), len(polish) if polish else T("off")), (T("m_clash"), len(hard))])
     if hard:
-        with st.expander(T("clashes_exp", n=len(hard)), expanded=False):
+        with ui.card("folds_clash").expander(T("clashes_exp", n=len(hard)), expanded=False):
             st.markdown("\n".join(f"- {i}" for i in hard[:40]))
     elif not parked:
-        st.success(T("verified") + (T("verified_pol") if polish else ""))
+        st.html(f'<div class="u-ok">{ui.dot(T("verified"), "green")}<p>{esc(T("verified_cap"))}</p></div>')
     if soft:
         st.caption(T("gaps_note", n=len(soft)))
 
     day_pol = sorted([p for p in polish if p.day == day], key=lambda p: (p.k, p.startup))
     if day_pol or day in cfg.pol_days:
-        st.subheader(T("practice"))
-        st.caption(T("practice_cap"))
+        ui.section(T("practice"), T("practice_cap"))
         P_ = {x.name: x for x in startups}
         pdf = pd.DataFrame([{
             "Time": f"{fmt(p.start)}–{fmt(p.end)}", "Startup": p.startup,
@@ -3171,23 +3168,24 @@ def results_tab():
                            "Time": st.column_config.TextColumn(T("pc_time")),
                            "Startup": st.column_config.TextColumn(T("pc_startup")),
                            "Round": st.column_config.TextColumn(T("pc_round")),
-                           "Status": st.column_config.SelectboxColumn(T("pc_status"), options=STATUS_CHOICES,
-                                                                      required=True, help=T("auto_help")),
+                           "Status": st.column_config.SelectboxColumn(
+                               T("pc_status"), options=STATUS_CHOICES, required=True, help=T("auto_help"),
+                               format_func=lambda o: T("st_auto") if o == "Auto" else st_label(o)),
                            "Presenter": st.column_config.TextColumn(T("pc_presenter"), help=T("presenter_help")),
                            "Focus / Mentor Note": st.column_config.TextColumn(T("pc_note"), width="large")})
 
     stamp = now.strftime("%Y%m%d_%H%M")
-    a, b = st.columns(2)
-    a.download_button(T("dl_excel"),
-                      build_excel(cfg, slots, startups, hosts, meetings, s.statuses, now, polish,
-                                  s.get("pol_notes", {})),
-                      f"matching_schedule_{stamp}.xlsx",
-                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary")
-    b.download_button(T("dl_csv"),
-                      meetings_table(cfg, meetings, s.statuses, now, hosts).to_csv(index=False).encode("utf-8-sig"),
-                      f"meetings_{stamp}.csv", "text/csv")
-    if lang() == "ko":
-        st.caption(T("excel_lang"))
+    with files:
+        ui.head(T("dl_excel"), T("excel_lang") if lang() == "ko" else "")
+        st.download_button(T("dl_go"),
+                           build_excel(cfg, slots, startups, hosts, meetings, s.statuses, now, polish,
+                                       s.get("pol_notes", {})),
+                           f"matching_schedule_{stamp}.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary", key="dl_xlsx")
+        ui.head(T("dl_csv"))
+        st.download_button(T("dl_go"),
+                           meetings_table(cfg, meetings, s.statuses, now, hosts).to_csv(index=False).encode("utf-8-sig"),
+                           f"meetings_{stamp}.csv", "text/csv", key="dl_csv")
 
 
 # --------------------------------------------------------------------------------------
@@ -3765,7 +3763,7 @@ def cb_dir_to_event(role: str, mode: str):
 def dir_pick_popover(role: str, where):
     """In an event: bring companies in from the directory, or refresh their details from it."""
     kind = "startup" if role == "startup" else "partner"
-    with where.popover(T("dir_from"), width="stretch"):
+    with where.popover(T("dir_from")):
         dir_pull()
         df = ss().dir_df[kind]
         if df.empty:

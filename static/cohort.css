@@ -188,6 +188,12 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 .u-when.u-red{color:var(--red)} .u-when.u-orange{color:var(--orange)}
 .u-row .chev{width:7px;height:12px;flex:none;opacity:.32;background:no-repeat center/contain
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12' fill='none' stroke='%231D1D1F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l5 5-5 5'/%3E%3C/svg%3E")}
+/* the schedule and the summary use the whole window */
+[class*="st-key-wide_"]{width:min(1640px,calc(100vw - 64px)) !important;max-width:none;
+  margin-left:calc((100% - min(1640px,100vw - 64px)) / 2)}
+[class*="st-key-wide_"] iframe{display:block;border:0}
+.u-ok{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.u-ok .u-dot{color:var(--ink);font-size:14px;font-weight:500} .u-ok p{margin:0;font-size:13px;color:var(--ink-2)}
 /* a list to pick from, with what is open beside it */
 [class*="st-key-picks_"]{background:var(--card);border-radius:18px;padding:8px}
 [class*="st-key-picks_"] [class*="st-key-tap_"]{border-radius:12px;flex:none}
@@ -258,6 +264,7 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 [class*="st-key-card_"] [data-testid="stExpander"]>details{background:none;border-radius:0}
 [class*="st-key-card_"] [data-testid="stExpander"]>details>summary{padding:6px 0;color:var(--ink-2)}
 [class*="st-key-card_"] [data-testid="stExpander"] [data-testid="stExpanderDetails"]{padding:8px 0 0}
+.stApp [class*="st-key-card_folds"]{padding-top:4px;padding-bottom:4px}
 [class*="st-key-card_folds"]>div:not(:first-child) [data-testid="stExpander"]>details{border-top:1px solid var(--line)}
 [class*="st-key-card_folds"] [data-testid="stExpander"]>details>summary{padding:14px 0;color:var(--ink)}
 [class*="st-key-card_folds"] [data-testid="stExpanderDetails"]{padding:4px 0 22px !important}
