@@ -308,7 +308,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
   const STATUS_DOT = { Auto: "#D1D1D6", Scheduled: "#A1A1A6", Ongoing: "#2B65D9", Done: "#34A562", "No-Show": "#E5484D" };
   let D = null;            // static data for the day (people, rows, colours)
   let S = null;            // editable state: meetings, parked, polish, statuses
-  let version = null;
+  let version = null, loaded = null;   // loaded: the last version that came from the server
   const mine = new Set();  // versions this board produced (to ignore stale echoes)
   const hist = [];
   const openWait = new Set(), openFree = new Set();
@@ -565,7 +565,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     mine.add(version);   // the page can send the state from before this change once more: it is old news
     version = "js-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7);
     mine.add(version);
-    ST.value({ version: version, day: D.day, meetings: S.meetings, parked: S.parked, polish: S.polish, statuses: S.statuses });
+    ST.value({ version: version, base: loaded, day: D.day, meetings: S.meetings, parked: S.parked, polish: S.polish, statuses: S.statuses });
     render();
   }
   function undo() {
@@ -573,7 +573,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     const h = hist.pop();
     S.meetings = h.meetings; S.parked = h.parked; S.polish = h.polish; S.statuses = h.statuses;
     mine.add(version); version = "js-" + Date.now() + "-u"; mine.add(version);
-    ST.value({ version: version, day: D.day, meetings: S.meetings, parked: S.parked, polish: S.polish, statuses: S.statuses });
+    ST.value({ version: version, base: loaded, day: D.day, meetings: S.meetings, parked: S.parked, polish: S.polish, statuses: S.statuses });
     render(); toast(tr("Undone"));
   }
 
@@ -1267,7 +1267,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     data.hosts.forEach((h) => (D.hosts[h.name] = { avail: toSet(h.avail), contact: h.contact, c: tones(h.color).c, t: tones(h.color).t,
       kind: h.kind || "", only: h.only || "", prefer: h.prefer || "", maxM: h.maxM }));
     S = { meetings: data.meetings || [], parked: data.parked || [], polish: data.polish || [], statuses: data.statuses || {} };
-    version = data.version; hist.length = 0;
+    version = loaded = data.version; mine.clear(); hist.length = 0;
     fillList();
     hookStick();
     if (full) { try { window.frameElement.classList.add("bm-fs"); } catch (e) {} }

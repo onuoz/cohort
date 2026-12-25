@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Pretendard;font-weight:400;font-display:swap;src:url("../../app/static/fonts/Pretendard-Regular.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:500;font-display:swap;src:url("../../app/static/fonts/Pretendard-Medium.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:600;font-display:swap;src:url("../../app/static/fonts/Pretendard-SemiBold.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:700;font-display:swap;src:url("../../app/static/fonts/Pretendard-Bold.subset.woff2") format("woff2")}
+:root{--ink:#1D1D1F;--mut:#6E6E73;--dim:#86868B;--line:rgba(60,60,67,.12);--bg:#F5F5F7;--panel:#fff;--zone:rgba(118,118,128,.12);--zone2:rgba(118,118,128,.2);
+ --cob:#2B65D9;--red:#C9343A;--green:#1E7F45;--orange:#A35200;
+ font-family:Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:var(--ink);font-size:15px;line-height:1.4;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;letter-spacing:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible{outline:3px solid rgba(43,101,217,.4);outline-offset:2px}
+p{margin:0}small{font-size:13px;color:var(--mut);font-weight:400;word-break:keep-all}
+
+/* a round button is something to press; blue text is a smaller one */
+.b{min-height:40px;padding:0 14px;border-radius:99px;background:var(--zone);font-size:14px;font-weight:500;white-space:nowrap;transition:background-color .15s,color .15s,transform .15s}
+.b:not(:disabled):active{transform:scale(.96)}
+@media (hover:hover){.b:not(:disabled):hover{background:var(--zone2)}}
+.b.go{color:var(--cob);font-weight:600}
+.b.ok[aria-pressed=true]{background:rgba(52,165,98,.16);color:var(--green);font-weight:600}
+.b.no[aria-pressed=true]{background:rgba(229,72,77,.13);color:var(--red);font-weight:600}
+.link{color:var(--cob);font-size:14px;font-weight:500;min-height:40px;margin-right:18px}
+
+/* what is going on right now */
+.now{background:var(--panel);border-radius:18px;padding:18px 20px;display:grid;grid-template-columns:auto 1fr auto;gap:0 16px;align-items:center}
+.now time{font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.1;font-variant-numeric:tabular-nums}
+.now .say b{display:block;font-size:17px;font-weight:600;letter-spacing:-.018em;line-height:1.35}
+.now .say b.hot{color:var(--red)}
+.now .say small{display:block;margin-top:1px}
+.now .link{margin:0}
+.now .meter{grid-column:1/-1;height:4px;border-radius:2px;background:rgba(43,101,217,.14);overflow:hidden;margin-top:14px}
+.now .meter i{display:block;height:100%;border-radius:2px;background:var(--cob)}
+.tell{display:flex;align-items:center;gap:12px;border-radius:14px;padding:10px 12px 10px 16px;margin-bottom:12px;background:rgba(240,147,43,.14);font-size:14px}
+.tell span{flex:1;word-break:keep-all}.tell b{font-weight:600}
+.hint{font-size:13px;color:var(--mut);margin:10px 4px 0;line-height:1.5;word-break:keep-all}
+
+.seg{display:flex;width:fit-content;max-width:100%;background:var(--zone);border-radius:10px;padding:2px;margin-bottom:12px;overflow-x:auto;scrollbar-width:none}
+.seg::-webkit-scrollbar{display:none}
+.seg button{border-radius:8px;min-height:32px;padding:0 14px;font-size:13px;font-weight:500;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--panel);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.1),0 0 1px rgba(0,0,0,.14)}
+.seg .s{display:none}
+
+/* the round on screen, and the tables under it */
+.slot{display:flex;align-items:center;gap:8px;margin:22px 4px 10px}
+.slot b{font-size:20px;font-weight:600;letter-spacing:-.022em;font-variant-numeric:tabular-nums}
+.slot span{color:var(--mut);font-size:15px;margin-right:auto}
+.slot .link{margin:0 6px 0 0;min-height:36px}
+.slot .st{width:36px;height:36px;border-radius:50%;background:var(--zone);display:grid;place-items:center}
+.slot .st::before{content:"";width:8px;height:8px;border:solid var(--ink);border-width:1.8px 0 0 1.8px;transform:translateX(1.5px) rotate(-45deg)}
+.slot .st.r::before{transform:translateX(-1.5px) rotate(135deg)}
+ul{list-style:none;margin:0;padding:4px 20px;background:var(--panel);border-radius:18px}
+.row{display:grid;grid-template-columns:22px 1fr auto;gap:0 12px;align-items:center;min-height:60px;padding:8px 0}
+.row:not(.th)+.row{border-top:1px solid var(--line)}
+.row .n{font-size:15px;color:var(--dim);font-variant-numeric:tabular-nums;text-align:center}
+.pair{min-width:0;text-align:left;display:block;width:100%}
+.pair b,.pair small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pair b{font-size:16px;font-weight:600;letter-spacing:-.015em}
+button.pair b::after{content:"";display:inline-block;width:6px;height:6px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:translate(8px,-3px) rotate(45deg);transition:transform .2s}
+button.pair[aria-expanded=true] b::after{transform:translate(8px,0) rotate(225deg)}
+.row.gone>.pair:not(.nx) :is(b,small){text-decoration:line-through;color:var(--dim)}
+.acts{display:flex;gap:6px}
+.dot{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mut);white-space:nowrap}
+.dot::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c,#C7C7CC)}
+.nx,.th{display:none}
+
+/* opened under a row: who steps in, what came of it, writing to both sides */
+.more{grid-column:1/-1;background:var(--bg);border-radius:14px;padding:16px;margin:8px 0 6px}
+.more>p b{display:block;font-size:15px;font-weight:600;word-break:keep-all}
+.more>p small{display:block;margin-top:2px}
+.more>p+*{margin-top:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.two .b{white-space:normal;border-radius:12px;background:var(--panel);min-height:56px;padding:8px 12px;font-weight:600}
+@media (hover:hover){.two .b:not(:disabled):hover{background:var(--panel)}}
+.two .b small{display:block;margin-top:1px}
+.sub{display:flex;align-items:center;gap:12px;padding:10px 0}.sub+.sub{border-top:1px solid var(--line)}
+.sub .pair{flex:1}.sub .pair b{font-size:15px}.sub .pair small{white-space:normal}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.done{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 16px}.done .link{margin:0}
+.more .cn textarea{background:var(--panel)}
+.foot{margin:10px 4px 4px;color:var(--mut);font-size:13px;line-height:1.5;word-break:keep-all}
+.foot .bad{color:var(--red);font-weight:600}
+@media (max-width:640px){.seg .l{display:none}.seg .s{display:inline}.now{padding:16px;gap:0 14px}ul{padding:2px 16px;border-radius:16px}.now{border-radius:16px}.acts .b{padding:0 13px}}
+@media (min-width:760px){.row{grid-template-columns:34px 1fr 1fr 150px;gap:0 20px}.th+.row{border-top:1px solid var(--line)}.nx{display:block}.nx :is(b,small){font-weight:400;color:var(--mut)}.nx b{font-size:15px}
+ .th{display:grid;min-height:0;padding:12px 0 9px;font-size:12px;font-weight:500;color:var(--mut)}.th .n{font-size:12px}ul{padding:2px 24px}
+ .sub{max-width:720px}.two{max-width:560px}.acts{justify-content:flex-end}.more .cn{grid-template-columns:1fr 1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><div id="app"></div>
+<script>
+(function () {
+  "use strict";
+  function send(type, data) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*"); }
+  let D = null, REAL = null, S = null;       // D: names and rules, REAL: last state from the server, S: what is shown
+  let queue = [], day = null;                // steps the server has not confirmed yet; the day asked for
+  let at = null, open = null, talk = null, side = {}, left = {}, note = {}, all = {}, practice = null, shown = "";
+  const T = (ko, en) => (D && D.lang === "ko" ? ko : en);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmt = (m) => pad(Math.floor(m / 60)) + ":" + pad(Math.floor(m % 60));
+  const slotOf = (k) => D.slots.find((x) => x.k === k);
+  const table = (n) => ((D.names && D.names.table) || "Table") + " " + n;
+
+  function now() {
+    if (practice) return { cmp: 0, m: practice.min };
+    try {
+      const p = {};
+      new Intl.DateTimeFormat("en-CA", { timeZone: D.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })
+        .formatToParts(new Date()).forEach((x) => (p[x.type] = x.value));
+      const t = p.year + "-" + p.month + "-" + p.day;
+      return { cmp: !D.date ? 1 : D.date < t ? -1 : D.date > t ? 1 : 0, m: (+p.hour % 24) * 60 + +p.minute };
+    } catch (e) { return { cmp: 1, m: 0 }; }
+  }
+  function phase(sl) { const n = now(); return n.cmp < 0 ? "past" : n.cmp > 0 ? "next" : n.m < sl.start ? "next" : n.m < sl.end ? "now" : "past"; }
+  function focus() {                         // the running slot, else the next one, else the last
+    return D.slots.find((x) => phase(x) === "now") || D.slots.find((x) => phase(x) === "next") || D.slots[D.slots.length - 1];
+  }
+
+  // ---------------- who can step in: the same rules and order as "Who steps in?" on the matching board ----------------
+  function busy(st, k) {
+    const s = new Set(), h = new Set();
+    st.meetings.forEach((m) => { if (m.k === k) { s.add(m.startup); h.add(m.host); } });
+    st.polish.forEach((p) => { if (p.k === k) s.add(p.startup); });
+    return { s: s, h: h };
+  }
+  function subs(m, sd) {
+    const k = m.k, b = busy(S, k), cnt = {}, out = [];
+    S.meetings.forEach((x) => { cnt[x.startup] = (cnt[x.startup] || 0) + 1; cnt[x.host] = (cnt[x.host] || 0) + 1; });
+    const st = sd === "s", list = st ? D.startups : D.hosts;
+    list.forEach((c) => {
+      const s = st ? c.name : m.startup, h = st ? m.host : c.name, S_ = D.startups.find((x) => x.name === s);
+      if (c.name === (st ? m.startup : m.host) || c.avail.indexOf(k) < 0 || !S_ || S_.no.indexOf(h) >= 0) return;
+      if ((st ? b.s : b.h).has(c.name)) return;
+      if (S.statuses[s + "|" + h] === "No-Show") return;                 // this pair already fell through once
+      const same = S.meetings.find((x) => x.startup === s && x.host === h);
+      if (same && (same.k <= k || same.lock)) return;
+      if (!same && D.other && D.other[s + "|" + h]) return;
+      if (!st && c.maxM != null && (cnt[h] || 0) >= c.maxM && !same) return;
+      out.push({ who: c.name, pull: same || null, pref: S_.pref.indexOf(h) >= 0, pri: st && c.priority, contact: c.contact,
+                 n: (cnt[c.name] || 0) + (st ? c.otherN || 0 : 0) });
+    });
+    const avg = out.length ? out.reduce((a, x) => a + x.n, 0) / out.length : 0;
+    out.forEach((x) => { x.score = (x.pull ? 1 : 3) + (x.pref ? 4 : 0) + (st ? (x.pri ? 2.5 : 0) + Math.max(-2, Math.min(2, (avg - x.n) / Math.max(1, avg) * 3)) : -x.n * 0.3); });
+    return out.sort((a, c) => c.score - a.score || a.who.localeCompare(c.who));
+  }
+
+  // ---------------- steps: shown at once, sent to the server, and repeated on its state until it confirms them ----------------
+  function play(st, op) {
+    const set = (i, v) => { if (v) st.statuses[i] = v; else delete st.statuses[i]; };
+    if (op.t === "status") set(op.mid, op.v);
+    if (op.t === "outcome") { st.outs = st.outs.filter((o) => !(o[0] === op.mid && o[1] === op.type)); if (op.on) st.outs.push([op.mid, op.type]); }
+    if (op.t === "swap") {
+      const a = st.meetings.find((m) => m.id === op.mid); if (!a) return;
+      const s = op.side === "s" ? op.who : a.startup, h = op.side === "s" ? a.host : op.who, id = s + "|" + h;
+      st.meetings = st.meetings.filter((m) => m.id !== a.id && m.id !== id).concat({ id: id, startup: s, host: h, k: a.k, table: a.table, lock: false });
+      set(a.id, "No-Show"); set(id, null);
+    }
+    if (op.t === "unswap") {
+      const mk = (i, k, t, l) => ({ id: i, startup: i.split("|")[0], host: i.split("|").slice(1).join("|"), k: k, table: t, lock: !!l });
+      st.meetings = st.meetings.filter((m) => m.id !== op.nid && m.id !== op.mid).concat(mk(op.mid, op.k, op.table, op.lock));
+      if (op.pull) st.meetings.push(mk(op.nid, op.pull[0], op.pull[1], op.pull[2]));
+      set(op.mid, op.st); set(op.nid, op.nst);
+    }
+  }
+  function push() { send("streamlit:setComponentValue", { value: { ev: D.ev, day: day, ops: queue.map((q) => q.op) }, dataType: "json" }); }
+  function step(op) {
+    if (practice) { play(S, op); draw(); return; }
+    if (D.ro) return;
+    op.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); op.ev = D.ev;
+    queue.push({ op: op, at: Date.now() });
+    play(S, op); push(); draw();
+  }
+  function rebuild() { S = clone(REAL); queue.forEach((q) => play(S, q.op)); }
+
+  // ---------------- drawing ----------------
+  const btn = (label, act, o) => { o = o || {}; return '<button class="' + (o.c || "b") + '" data-act="' + act + '"' + Object.keys(o.d || {}).map((k) => " data-" + k + '="' + esc(o.d[k]) + '"').join("")
+    + (o.p === undefined ? "" : ' aria-pressed="' + !!o.p + '"') + (o.x === undefined ? "" : ' aria-expanded="' + !!o.x + '"') + (o.off ? " disabled" : "") + (o.l ? ' aria-label="' + esc(o.l) + '"' : "") + ">" + label + "</button>"; };
+  const pair = (m) => (m ? "<b>" + esc(m.startup) + "</b><small>" + esc(m.host) + "</small>" : "<small>" + T("비어 있음", "Open") + "</small>");
+
+  function gap(m) {
+    const sd = side[m.id];
+    if (!sd) return '<div class="more"><p><b>' + T("누가 안 왔나요?", "Who is missing?") + '</b></p><div class="two">'
+      + btn(esc(m.startup) + "<small>" + T("스타트업", "Startup") + "</small>", "side", { d: { id: m.id, v: "s" } })
+      + btn(esc(m.host) + "<small>" + T("파트너", "Partner") + "</small>", "side", { d: { id: m.id, v: "h" } }) + "</div>"
+      + btn(T("비워 두기", "Leave it open"), "leave", { c: "link", d: { id: m.id } }) + "</div>";
+    const l = subs(m, sd), stay = sd === "s" ? m.host : m.startup;
+    return '<div class="more"><p><b>' + T("누가 대신 들어갈까요?", "Who steps in?") + "</b><small>" + T(esc(stay) + " 쪽과 아직 만나지 않았고 지금 비어 있어요", "Free now and has not met " + esc(stay)) + "</small></p>"
+      + (l.length ? "<div>" + l.slice(0, all[m.id] ? 99 : 3).map((x) => {
+          const why = [x.contact && esc(x.contact), x.pref && T("선호 분야가 맞아요", "Fits what they look for"), x.pri && T("우선 기업", "Priority"), x.pull && T(fmt(slotOf(x.pull.k).start) + " 미팅을 당겨요", "Moves up from " + fmt(slotOf(x.pull.k).start)),
+            T("미팅 " + x.n + "개", x.n + " meetings")].filter(Boolean).join(" · ");
+          return '<div class="sub"><div class="pair"><b>' + esc(x.who) + "</b><small>" + why + "</small></div>" + btn(T("넣기", "Put in"), "put", { c: "b go", d: { id: m.id, v: x.who } }) + "</div>"; }).join("") + "</div>"
+        : "<div>" + T("지금 들어갈 수 있는 곳이 없어요.", "Nobody can step in right now.") + "</div>")
+      + (l.length > 3 && !all[m.id] ? btn(T((l.length - 3) + "곳 더 보기", (l.length - 3) + " more"), "all", { c: "link", d: { id: m.id } }) : "")
+      + btn(T("다시 고르기", "Change who is missing"), "side", { c: "link", d: { id: m.id, v: "" } }) + btn(T("비워 두기", "Leave it open"), "leave", { c: "link", d: { id: m.id } }) + "</div>";
+  }
+  function results(m) {
+    if (!D.linked && !practice) return '<div class="more"><p><b>' + T("성과를 적으려면 연결이 필요해요", "Results need a program") + "</b><small>" + T("프로그램의 개요 탭에서 이 비즈매칭 일정을 골라 주세요.", "Pick this matching event on the program's Overview tab.") + "</small></p></div>";
+    return '<div class="more"><p><b>' + T("어떤 성과가 있었나요?", "What came of it?") + "</b><small>" + T("누르면 프로그램의 성과 기록에 들어가요", "Goes into the program's outcome log") + '</small></p><div class="chips">'
+      + D.types.map((t) => btn(esc(t[1]), "out", { c: "b ok", p: S.outs.some((o) => o[0] === m.id && o[1] === t[0]), d: { id: m.id, v: t[0] } })).join("") + "</div></div>";
+  }
+  const STATE = { Done: ["완료", "Done", "#34A562"], "No-Show": ["노쇼", "No-show", "#E5484D"], now: ["진행 중", "Ongoing", "#2B65D9"], next: ["예정", "Upcoming", "#A0A0A7"], past: ["완료", "Done", "#34A562"] };
+  function acts(n, m, sl) {
+    const s = S.statuses[m.id], ph = phase(sl), here = table(n) + " ";
+    if (D.ro && !practice) { const w = STATE[s] || STATE[s === "Ongoing" ? "now" : s === "Scheduled" ? "next" : ph]; return '<span class="dot" style="--c:' + w[2] + '">' + T(w[0], w[1]) + "</span>"; }
+    return (ph === "next" && s !== "Done" ? "" : btn(T("완료", "Done"), "mark", { c: "b ok", p: s === "Done", d: { id: m.id, v: "Done" }, l: here + T("완료", "Done") }))
+      + (s === "Done" ? btn(T("성과", "Result"), "res", { c: "b go", x: open === m.id, d: { id: m.id }, l: here + T("성과", "Result") })
+         : btn(T("노쇼", "No-show"), "mark", { c: "b no", p: s === "No-Show", d: { id: m.id, v: "No-Show" }, l: here + T("노쇼", "No-show") }));
+  }
+  function row(n, sl, next) {
+    const m = S.meetings.find((x) => x.k === sl.k && x.table === n), nx = next && S.meetings.find((x) => x.k === next.k && x.table === n);
+    const s = m && S.statuses[m.id], no = s === "No-Show", off = D.ro && !practice, u = m && note[m.id];
+    return '<li class="row' + (no ? " gone" : "") + '"><span class="n">' + n + "</span>"
+      + (m && window.BizContact ? btn(pair(m), "talk", { c: "pair", d: { id: m.id }, x: talk === m.id, l: m.startup + ", " + m.host + " " + T("연락하기", "Contact") }) : '<div class="pair">' + pair(m) + "</div>")
+      + '<div class="pair nx">' + (nx ? pair(nx) : "") + '</div><div class="acts">' + (m ? acts(n, m, sl) : "") + "</div>"
+      + (no && !left[m.id] && !off ? gap(m) : "") + (s === "Done" && open === m.id && !off ? results(m) : "")
+      + (u ? '<div class="more done"><span>' + T(esc(u.who) + " 넣었어요", esc(u.who) + " is in") + "</span>" + btn(T("되돌리기", "Undo"), "undo", { c: "link", d: { id: m.id } }) + "</div>" : "")
+      + (m && talk === m.id && window.BizContact ? '<div class="more"><p><b>' + T("양쪽에 연락하기", "Contact both sides") + "</b></p>" + BizContact.html({ m: m, slot: sl, data: D, dry: !!practice }) + "</div>" : "") + "</li>";
+  }
+  const typing = () => window.BizContact && BizContact.typing();   // a message being edited is not redrawn under the finger
+  function put(html) {   // redraws only what changed, and keeps the keyboard's place
+    if (html === shown) return;
+    const app = document.getElementById("app"), a = document.activeElement, d = a && a.dataset && a.dataset.act ? a.dataset : null, seg = app.querySelector(".seg"), x = seg ? seg.scrollLeft : 0;
+    app.innerHTML = shown = html;
+    if (app.querySelector(".seg")) app.querySelector(".seg").scrollLeft = x;
+    if (d) { const b = Array.from(app.querySelectorAll("[data-act]")).find((q) => q.dataset.act === d.act && q.dataset.id === d.id && q.dataset.v === d.v); if (b) b.focus({ preventScroll: true }); }
+    send("streamlit:setFrameHeight", { height: app.offsetHeight + 4 });
+  }
+  function draw() {
+    if (!D || !D.slots.length) { put(""); return; }
+    const f = focus(), sl = (at != null && slotOf(at)) || f, i = D.slots.indexOf(sl), n = now(), ph = phase(sl), next = D.slots[i + 1], ro = D.ro && !practice;
+    const here = D.slots.find((x) => phase(x) === "now"), openT = here && !ro ? S.meetings.filter((m) => m.k === here.k && S.statuses[m.id] === "No-Show" && !left[m.id]) : [];
+    const soon = D.slots.find((x) => phase(x) === "next"), title = (D.days[D.day] || {}).title || "";
+    let say, sub;
+    if (openT.length) { say = T(openT.map((m) => table(m.table)).join(", ") + " 비었어요", openT.map((m) => table(m.table)).join(", ") + " open"); sub = T(fmt(here.start) + " 미팅에 대신 들어갈 곳을 골라 주세요", "Pick who steps in at " + fmt(here.start)); }
+    else if (here) { say = T(fmt(here.start) + " 미팅 중", fmt(here.start) + " round is on"); sub = T(Math.ceil(here.end - n.m) + "분 남았어요", Math.ceil(here.end - n.m) + " min left"); }
+    else if (n.cmp > 0) { say = T("아직 시작 전이에요", "Not started yet"); sub = title; }
+    else if (soon) { say = T("쉬는 시간이에요", "On a break"); sub = T(fmt(soon.start) + "에 시작해요", "Starts at " + fmt(soon.start)); }
+    else { say = T("이날 일정이 끝났어요", "This day is over"); sub = title; }
+    const rows = []; for (let t = 1; t <= Math.max(D.tables, ...S.meetings.filter((m) => m.k === sl.k).map((m) => m.table)); t++) rows.push(row(t, sl, next));
+    const late = queue.length && Date.now() - queue[0].at > 9000;
+    put((practice ? '<div class="tell"><span><b>' + T("연습 중", "Practice") + "</b> · " + T("기록은 남지 않아요. 아무 테이블이나 노쇼를 눌러 보세요.", "Nothing is saved. Press No-show on any table.") + "</span>" + btn(T("끝내기", "End"), "pend", { c: "link" }) + "</div>" : "")
+      + (D.days.length > 1 && !practice ? '<div class="seg">' + D.days.map((d, j) => btn('<span class="l">' + esc(d.title) + '</span><span class="s">' + esc(d.short || d.title) + "</span>", "day", { c: "d", p: j === D.day, d: { v: j } })).join("") + "</div>" : "")
+      + '<div class="now">' + (n.cmp === 0 ? "<time>" + fmt(n.m) + "</time>" : "") + '<div class="say" role="status"' + (n.cmp ? ' style="grid-column:1/3"' : "") + "><b" + (openT.length ? ' class="hot"' : "") + ">" + esc(say) + "</b><small>" + esc(sub) + "</small></div>"
+      + (practice ? "" : btn(T("연습", "Practice"), "practice", { c: "link" })) + (here ? '<div class="meter"><i style="width:' + Math.round((n.m - here.start) / (here.end - here.start) * 100) + '%"></i></div>' : "") + "</div>"
+      + (ro ? '<p class="hint">' + T("보기 모드예요. 기록하려면 맨 위의 편집을 누르세요.", "View only. Press Edit at the top to record.") + "</p>" : "")
+      + '<div class="slot"><b>' + fmt(sl.start) + "</b><span>" + { now: T("지금", "Now"), past: T("지난 시간", "Past"), next: T("예정", "Coming up") }[ph] + "</span>"
+      + (sl !== f ? btn(T("지금으로", "Back to now"), "go", { c: "link", d: { v: D.slots.indexOf(f) } }) : "")
+      + btn("", "go", { c: "st", d: { v: i - 1 }, off: !i, l: T("이전 시간", "Earlier") }) + btn("", "go", { c: "st r", d: { v: i + 1 }, off: !next, l: T("다음 시간", "Later") }) + "</div>"
+      + '<ul><li class="row th" aria-hidden="true"><span class="n">' + "#" + "</span><span>" + fmt(sl.start) + "</span><span>" + (next ? T("다음 ", "Next ") + fmt(next.start) : "") + "</span><span></span></li>" + rows.join("") + "</ul>"
+      + '<p class="foot" role="status">' + (window.BizContact ? T("이름을 누르면 양쪽에 연락할 수 있어요.", "Press a name to write to both sides.") + " " : "")
+      + (practice || ro ? "" : late ? '<span class="bad">' + T("아직 저장되지 않았어요. 인터넷 연결을 확인해 주세요.", "Not saved yet. Check the internet connection.") + "</span>" : queue.length ? T("저장하는 중", "Saving") : T("모두 저장됐어요.", "Everything is saved.")) + "</p>");
+  }
+
+  const A = {
+    go: (v) => { const x = D.slots[+v.v]; at = x && x !== focus() ? x.k : null; open = talk = null; },
+    day: (v) => { day = +v.v; at = open = talk = null; push(); },
+    mark: (v) => { const on = S.statuses[v.id] === v.v; delete left[v.id]; delete side[v.id]; delete all[v.id]; delete note[v.id]; open = !on && v.v === "Done" ? v.id : null; step({ t: "status", mid: v.id, v: on ? "" : v.v }); },
+    side: (v) => { side[v.id] = v.v; },
+    all: (v) => { all[v.id] = true; },
+    leave: (v) => { left[v.id] = true; },
+    talk: (v) => { talk = talk === v.id ? null : v.id; },
+    res: (v) => { open = open === v.id ? null : v.id; },
+    out: (v) => step({ t: "outcome", mid: v.id, type: v.v, on: !S.outs.some((o) => o[0] === v.id && o[1] === v.v) }),
+    put: (v) => {
+      const m = S.meetings.find((x) => x.id === v.id), sd = side[v.id]; if (!m || !sd) return;
+      const nid = sd === "s" ? v.v + "|" + m.host : m.startup + "|" + v.v, was = S.meetings.find((x) => x.id === nid);
+      note = {}; note[nid] = { who: v.v, op: { t: "unswap", mid: m.id, nid: nid, k: m.k, table: m.table, lock: m.lock, st: "No-Show", nst: S.statuses[nid] || "",
+        pull: was ? [was.k, was.table, was.lock] : null, parked: !was && S.parked.some((x) => x.id === nid) } };
+      step({ t: "swap", mid: m.id, side: sd, who: v.v });
+    },
+    undo: (v) => { const u = note[v.id]; delete note[v.id]; if (u) step(u.op); },
+    practice: () => { const x = D.slots[Math.min(2, D.slots.length - 1)]; practice = { min: x.start + 2, keep: [side, left, note, all] }; side = {}; left = {}; note = {}; all = {}; S = clone(REAL); D.slots.forEach((q) => { if (q.k >= x.k) S.meetings.forEach((m) => { if (m.k === q.k) delete S.statuses[m.id]; }); }); at = open = talk = null; },
+    pend: () => { [side, left, note, all] = practice.keep; practice = null; at = open = talk = null; rebuild(); },
+  };
+  document.addEventListener("click", (e) => { const c = e.target.closest("[data-cn]"); if (c && !c.disabled) BizContact.click(c, draw); });
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; A[b.dataset.act](b.dataset); draw(); });
+  setInterval(() => { if (D && !typing()) draw(); }, 5000);
+  new ResizeObserver(() => send("streamlit:setFrameHeight", { height: document.getElementById("app").offsetHeight + 4 })).observe(document.getElementById("app"));
+
+  window.addEventListener("message", (e) => {
+    const msg = e.data; if (!msg || msg.type !== "streamlit:render") return;
+    const d = msg.args && msg.args.data; if (!d) return;
+    const known = new Set(d.done || []);
+    queue = queue.filter((q) => !known.has(q.op.id));
+    if (D && D.ev !== d.ev) { queue = []; day = at = open = talk = practice = null; side = {}; left = {}; note = {}; all = {}; }
+    if (practice && D.day === d.day) { REAL = take(d); return; }   // practice goes on; the real records wait behind it
+    D = d; D.slots = d.rows.filter((r) => r.kind === "slot");
+    document.documentElement.lang = D.lang;
+    REAL = take(d); rebuild();
+    Object.keys(note).forEach((id) => { if (!S.meetings.some((m) => m.id === id)) delete note[id]; });
+    if (!typing()) draw();
+  });
+  const take = (d) => clone({ meetings: d.meetings, parked: d.parked, polish: d.polish, statuses: d.statuses, outs: d.outs });
+  // writing to both sides of a meeting: the board's window, from the board's folder
+  const sc = document.createElement("script");
+  sc.src = location.pathname.replace("bizmatch_onsite", "bizmatch_board").replace(/[^/]*$/, "") + "contact.js";
+  sc.onload = () => { if (D) draw(); };
+  document.head.appendChild(sc);
+  send("streamlit:componentReady", { apiVersion: 1 });
+})();
+</script></body></html>

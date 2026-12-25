@@ -18,7 +18,8 @@ bizmatching/
 ├── store.py               # team workspace database (events, directory, program documents)
 ├── ui.py                  # the parts every page is built from: titles, cards, rows, stats, status words
 ├── i18n.py                # English and Korean text
-├── board/ summary/ local/ # browser components: matching board, summary, browser backup
+├── eventmerge.py          # joins two people's changes to one event, so neither is lost
+├── board/ summary/ local/ onsite/ # browser components: matching board, summary, browser backup, on-site page
 ├── static/                # cohort.css (the look), Pretendard font (SIL Open Font License) and the Cohort logo
 ├── requirements.txt
 └── .streamlit/config.toml # theme, font, upload limit
@@ -36,8 +37,9 @@ template and everything in it can be changed.
 * The page lists **deadlines in the next two weeks** across all programs and a card per program with its
   progress.
 * Inside a program:
-  * **Overview**: name, client, dates, PM, team, objective, budget, and the business matching events that
-    belong to the program (their meetings count toward the KPIs and reports).
+  * **Overview**: what is due and the next two stages, each with a **Done** button, then name, client, dates, PM,
+    team, objective, budget, and the business matching events that belong to the program (their meetings count
+    toward the KPIs and reports).
   * **Stages & schedule**: a table of stages with status, dates, owner and notes, a timeline with today marked,
     and a checklist per stage.
   * **Startups**: pick the program's startups from Companies and see intake status, meetings and outcomes for
@@ -244,8 +246,16 @@ becomes a new field.
 - **Summary tab**: a live dashboard for the event day. Totals with a completion bar (done, ongoing, upcoming, no-show, pitch practice), a "Now" strip listing which table is meeting right now and when the next round starts, and one row per startup (or per partner) with a progress bar and every meeting as a chip coloured by status. Upcoming and ongoing meetings come first and finished ones move to the end, and by default rows are sorted so whoever is up next is on top. Search, filter (priority, has a no-show, in a meeting now, part days) and sort. Click any chip to mark it done or a no-show; the board and Excel follow.
 - **Download Excel**. Sheets: `Matching Schedule`, `Pitching Practice Schedule`, `Startup Summary`, `Host Summary`, `All Meetings`. The POLISHING SCHEDULE column of the main sheet is a formula that reads the Pitching Practice sheet, so changing a startup there in Excel or Google Sheets updates the main schedule too. Every meeting has a Status dropdown, and its colour changes with the status (conditional formatting). Each meeting cell reads `Startup` with `(Contact - Organisation)` below it, filled with the host's colour, and a No-Show greys it out and strikes it through. Upload the file to Google Drive and open it with Google Sheets: the dropdowns and colours keep working there, so the sheet can be the live board on the day. The sheet prints landscape, fitted to page width.
 
+**On-site page** (**On site**, `/onsite`, built for a phone)
+- What is happening now (time, round and minutes left), then one round at a time as a list of tables. *Done* and *No-show* are one press each; a round that has not begun only offers *No-show*.
+- After a no-show it asks who is missing, then lists who can step in now. *Put in* swaps the meeting on the shared schedule, and *Undo* puts it back.
+- After *Done*, one press records an outcome (NDA, MOU, PoC and so on) in the linked program. Press again to remove it.
+- Press a name to write to both sides of that meeting.
+- *Practice* runs the same screen without saving anything.
+- When two people change the same event at once, both changes are kept. If they pick the same team, the first one keeps it and the other is asked to choose again.
+
 **Contact both sides**
-- Click a meeting on the live board and choose *Contact both sides*. Each side gets its own message with the partner, time and table filled in, which you can edit.
+- Click a meeting on the live board and choose *Contact both sides*, or press a name on the on-site page. Each side gets its own message with the partner, time and table filled in, which you can edit.
 - *Email* opens your own mail app with the message ready. *Open LinkedIn* copies the message and opens the saved profile, or a people search if none is saved. Nothing is sent by the app itself.
 - Addresses come from the Companies page, matched by company name: `Email` and an added `LinkedIn` field.
 

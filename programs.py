@@ -66,6 +66,7 @@ STR = {
     "sched_from": ("Date", "날짜"), "sched_to": ("Until (leave empty for one day)", "끝나는 날 (하루면 비워두기)"),
     "sched_owner": ("Owner", "담당"), "sched_note": ("Note", "메모"), "sched_note_ph": ("Place, time, speakers", "장소, 시간, 연사"),
     "sched_go": ("Add", "추가하기"), "sched_added": ("{n} added to the schedule.", "일정에 추가했어요 ({n})."),
+    "td_head": ("Next up", "남은 일정"),
     "sched_need": ("Give it a name and a date.", "일정 이름과 날짜를 넣어주세요."),
     "p_name": ("Program name", "프로그램 이름"), "p_client": ("Client", "발주처"),
     "p_template": ("Template", "템플릿"), "p_start": ("Start", "시작일"), "p_end": ("End", "종료일"),
@@ -945,6 +946,12 @@ def dday(due: date) -> str:
     return T("today") if n == 0 else T("dday", n=n) if n > 0 else T("overdue", n=-n)
 
 
+def when_tag(due: date) -> str:
+    """How far away a date is, at the left of a row: red once it has passed, orange when it is close."""
+    n = (due - today()).days
+    return f'<span class="u-when {"u-red" if n < 0 else "u-orange" if n <= 3 else ""}">{ui.esc(dday(due))}</span>'
+
+
 def directory_startups() -> list[dict]:
     return API["dir_rows"]("startup") if API.get("dir_rows") else []
 
@@ -1382,9 +1389,8 @@ def hub():
 
     def due_row(box, dd, p, s_, late: bool):
         key, name = f"{p['id']}_{s_.get('id')}", say(s_.get("name"))
-        tone = "u-red" if late else "u-orange" if (dd - t).days <= 3 else ""
         body = ui.row(name, " · ".join(x for x in (p["data"].get("name"), s_.get("owner")) if x), wide=True, chevron=not late,
-                      left=f'<span class="u-when {tone}">{ui.esc(dday(dd))}</span>', act=late)
+                      left=when_tag(dd), act=late)
         r = ui.tap(f"due_{key}", body, T("open_x", n=name), cb_open, (p["id"],), where=box)
         if late:
             r.button(T("mark_done"), key=f"act_done_{key}", on_click=cb_stage_done, args=(p["id"], s_.get("id")), type="tertiary")
@@ -1412,6 +1418,49 @@ def period_text(d: dict) -> str:
     return f"{docgen.kdate(d.get('start'))} ~ {docgen.kdate(d.get('end'))}"
 
 
+# ---------------------------------------------------------------- what is due, above the tabs
+def cb_todo_done(pid: str, sid: str):
+    ss()["pg_op"] = (pid, sid)
+
+
+def apply_done(pid: str, d: dict) -> None:
+    """Mark the stage a Done button asked for in the open program, before anything of it is drawn."""
+    op = ss().pop("pg_op", None)
+    if not op or op[0] != pid or (API.get("viewer") and API["viewer"]()):
+        return
+    stages = [dict(s_) for s_ in d.get("stages") or []]
+    hit = next((s_ for s_ in stages if s_.get("id") == op[1]), None)
+    if hit is None:
+        return
+    hit["status"] = "done"
+    d["stages"] = stages
+    for key, e in ss()["pg_w"].reg.items():
+        if key.startswith(wkey("pg_w", "stages")):
+            e["restart"] = True
+    ss()["pg_flash"] = ("success", T("marked_done", s=say(hit.get("name"))))
+    ss()["_pg_rerun"] = True
+
+
+def todo_list(pid: str, d: dict) -> None:
+    """Stages already due, and the next two coming up, each with a button that marks it done."""
+    t = today()
+    open_ = sorted((s_ for s_ in d.get("stages") or [] if s_.get("status") != "done" and pdate(s_.get("due"))),
+                   key=lambda s_: pdate(s_["due"]))
+    show = [s_ for s_ in open_ if pdate(s_["due"]) <= t] + [s_ for s_ in open_ if pdate(s_["due"]) > t][:2]
+    if not show:
+        return
+    with ui.card("pg_todo"):
+        ui.head(T("td_head"))
+        with st.container(key="lines_todo", gap=None):
+            for s_ in show:
+                due = pdate(s_["due"])
+                with st.container(key=f"line_{s_.get('id')}", horizontal=True, vertical_alignment="center",
+                                  horizontal_alignment="distribute"):
+                    st.html(ui.row(say(s_.get("name")), docgen.kdate(s_["due"]), left=when_tag(due), chevron=False))
+                    st.button(T("mark_done"), key=f"td_{pid}_{s_.get('id')}", on_click=cb_todo_done, args=(pid, s_.get("id")),
+                              type="tertiary")
+
+
 def program_view(pid: str):
     w = wc("pg_w", "program", pid)
     if w.data is None:
@@ -1419,6 +1468,7 @@ def program_view(pid: str):
         st.button(T("back"), on_click=cb_close, type="tertiary", icon=":material/chevron_left:")
         return
     d, g = w.data, w.gen
+    apply_done(pid, d)
     with st.container(key="pg_top", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         st.button(T("back"), key="pg_back", on_click=cb_close, type="tertiary", icon=":material/chevron_left:")
         if w.meta.get("updated_at"):
@@ -1463,6 +1513,7 @@ def cb_delete(pid: str):
 
 
 def tab_overview(pid: str, d: dict):
+    todo_list(pid, d)
     with ui.card("pg_info"):
         c1, c2 = st.columns(2)
         text_box("pg_w", c1, T("p_name"), "name")
