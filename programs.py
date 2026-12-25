@@ -1308,7 +1308,7 @@ def cb_np_gongmun():
 
 def new_program_form():
     import gongmun
-    st.caption(f":material/description: **{T('np_from_gm')}** · {T('np_gm_cap')}")
+    ui.head(T("np_from_gm"), T("np_gm_cap"))
     st.file_uploader(T("np_from_gm"), type=list(gongmun.SUFFIXES), key="np_gm_up", on_change=cb_np_gongmun,
                      label_visibility="collapsed")
     st.text_input(T("p_name"), key="np_name", placeholder="CES 2027 Korea Startup Delegation")
@@ -1519,11 +1519,10 @@ def tab_stages(d: dict, g: int):
                 e["restart"] = True
         ss().pg_flash = ("success", T("sched_added", n=add["name"]))
         ss()["_pg_rerun"] = True
-    out = d.get("stages") or []
     with ui.card("pg_time"):
         top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
         ui.head(T("timeline"), where=top)
-        timeline(out)
+        chart = st.container()   # drawn after the table below has been read, so an edit shows at once
     with top.popover(T("sched_add")):
         st.text_input(T("sched_name"), key="sc_name", placeholder=T("sched_ph"))
         a, b = st.columns(2)
@@ -1545,6 +1544,8 @@ def tab_stages(d: dict, g: int):
                                  "owner": st.column_config.TextColumn(T("col_owner"), width="small"),
                                  "note": st.column_config.TextColumn(T("col_note"), width="large")})
     out = d.get("stages") or []
+    with chart:
+        timeline(out)
     if not out:
         return
     with ui.card("pg_check"):   # the checklist of one stage

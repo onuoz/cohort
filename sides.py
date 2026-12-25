@@ -815,11 +815,11 @@ def budget_view(pid: str, d: dict, eid: str, ev: dict) -> None:
                            "status": lab.get(r.get("status") or "", ""), "vendor": r.get("vendor"), "note": r.get("note")},
                 lambda r: {"item": p.txt(r.get("item")), "est": p.num(r.get("est")), "act": p.num(r.get("act")),
                            "status": inv.get(p.txt(r.get("status")), ""), "vendor": p.txt(r.get("vendor")), "note": p.txt(r.get("note"))},
-                {"item": st.column_config.TextColumn(T("c_item"), width="large"),
+                {"item": st.column_config.TextColumn(T("c_item"), width="medium"),
                  "est": st.column_config.NumberColumn(f"{T('c_est')} ({cur})", format="localized", min_value=0),
                  "act": st.column_config.NumberColumn(f"{T('c_act')} ({cur})", format="localized", min_value=0),
                  "status": st.column_config.SelectboxColumn(T("c_status"), options=[v for v in lab.values() if v], width="small"),
-                 "vendor": st.column_config.TextColumn(T("c_vendor")), "note": st.column_config.TextColumn(T("c_note"), width="medium")},
+                 "vendor": st.column_config.TextColumn(T("c_vendor"), width="medium"), "note": st.column_config.TextColumn(T("c_note"), width="medium")},
                 "item|est|act")
     st.caption(T("b_help"))
     b = budget_of(ev)
@@ -845,7 +845,7 @@ def run_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     _rows_table(eid, "run", ["time", "what", "who", "note"], lambda r: {k: r.get(k) for k in ("time", "what", "who", "note")}, keep,
                 {"time": st.column_config.TextColumn(T("c_time"), width="small"),
                  "what": st.column_config.TextColumn(T("c_what"), width="large"),
-                 "who": st.column_config.TextColumn(T("c_who")), "note": st.column_config.TextColumn(T("c_note"), width="medium")},
+                 "who": st.column_config.TextColumn(T("c_who"), width=240), "note": st.column_config.TextColumn(T("c_note"), width="medium")},
                 "what|time")
 
 
@@ -893,7 +893,7 @@ def door_view(eid: str, ev: dict) -> None:
                 name, org = r.get("name") or r.get("org") or "", r.get("org") if r.get("name") else ""
                 st.html(ui.row(name, org, chevron=False, left=ui.dot("", "green") if r.get("came") else ""))
                 st.button(T("d_undo") if r.get("came") else T("d_in"), key=f"sd_in_{eid}_{rid}", on_click=cb_came,
-                          args=(eid, rid, not r.get("came")), type="tertiary" if r.get("came") else "primary")
+                          args=(eid, rid, not r.get("came")), type="tertiary" if r.get("came") else "secondary")
     if len(rows) > 30:
         st.caption(T("d_more", n=len(rows) - 30))
     if q:

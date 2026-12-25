@@ -1774,7 +1774,7 @@ def sheet_picker(tag: str, paste_key: str):
         return
     st.multiselect(T("sheets_pick", n=len(book)), list(book), key=f"sheets_{tag}", on_change=cb_sheets,
                    args=(tag, paste_key), format_func=lambda n: T("sheet_rows", s=n, n=len(book[n])),
-                   help=T("sheets_help"))
+                   help=T("sheets_help"), placeholder=T("pick"))
 
 
 SPLIT_HOST = "Contact - Organisation (split)"
@@ -2952,7 +2952,7 @@ def setup_tab():
             s.days_df = st.data_editor(
                 s.days_base, key=f"days_{s.ver}", num_rows="dynamic", hide_index=True, width="stretch",
                 column_config={"Label": st.column_config.TextColumn(T("col_day"), required=True, width="small"),
-                               "Date": st.column_config.DateColumn(T("col_date"), format="ddd D MMM YYYY",
+                               "Date": st.column_config.DateColumn(T("col_date"), format="YYYY-MM-DD" if lang() == "ko" else "ddd D MMM YYYY",
                                                                    help=T("date_help"))})
         with c2:
             a, b, c, d = st.columns(4)
@@ -2990,7 +2990,7 @@ def setup_tab():
         with c2:
             s.pol_days = [x for x in s.get("pol_days", []) if x in cfg.labels]
             a, b, c, d = st.columns([1.4, 1, 1, 0.9])
-            a.multiselect(T("pol_days"), cfg.labels, key="pol_days", disabled=not s.pol_on)
+            a.multiselect(T("pol_days"), cfg.labels, key="pol_days", disabled=not s.pol_on, placeholder=T("pick"))
             b.time_input(T("from"), key="t_pol_s", step=timedelta(minutes=5), disabled=not s.pol_on)
             c.time_input(T("until"), key="t_pol_e", step=timedelta(minutes=5), disabled=not s.pol_on)
             d.number_input(T("coaches"), 1, 20, key="pol_cap", disabled=not s.pol_on, help=T("coaches_help"))
@@ -3776,11 +3776,12 @@ def dir_pick_popover(role: str, where):
         names = [dir_display_name(kind, r) for r in df.to_dict("records")]
         missing = [n for n in names if norm(n) not in have]
         st.caption(T("dir_from_cap", n=len(missing), t=len(names)))
-        st.multiselect(T("dir_pick"), names, default=missing, key=f"dimp_{role}", label_visibility="collapsed")
-        a, b = st.columns(2)
-        a.button(T("dir_add_btn"), key=f"dimp_go_{role}", type="primary", on_click=cb_dir_to_event, args=(role, "add"))
-        b.button(T("dir_refresh_btn"), key=f"dimp_rf_{role}", on_click=cb_dir_to_event, args=(role, "refresh"),
-                 help=T("dir_refresh_help"))
+        st.multiselect(T("dir_pick"), names, default=missing, key=f"dimp_{role}", label_visibility="collapsed",
+                       placeholder=T("pick"))
+        with st.container(horizontal=True):
+            st.button(T("dir_add_btn"), key=f"dimp_go_{role}", type="primary", on_click=cb_dir_to_event, args=(role, "add"))
+            st.button(T("dir_refresh_btn"), key=f"dimp_rf_{role}", on_click=cb_dir_to_event, args=(role, "refresh"),
+                      help=T("dir_refresh_help"))
 
 
 def matching_stats(event_ids: list) -> dict:
@@ -4889,7 +4890,7 @@ def companies_page():
         s.dir_view = "list"
     mode = bar.segmented_control("view", views, key="dir_view", on_change=dir_commit, required=True,
                                  format_func=lambda o: T("dir_view_" + o), label_visibility="collapsed") or "list"
-    f1, f2, f3 = st.columns([2.4, 1.3, 1.3], vertical_alignment="center")
+    f1, f2, f3 = st.container(key="dir_find").columns([2.4, 1.3, 1.3], vertical_alignment="center")
     f1.text_input(T("dir_search"), key=f"dir_q_{kind}", on_change=dir_commit, placeholder=T("dir_search_ph"), type="search",
                   label_visibility="collapsed", icon=":material/search:", live="300ms", persist_state="session")
     tag_col = "Tags" if kind == "startup" else "Prefers"

@@ -29,6 +29,8 @@
 [data-testid="stTooltipIcon"] svg,[data-testid="stTooltipIcon"] [data-testid="stIconMaterial"]{opacity:.5}
 [data-testid="stMetricValue"],.stApp table td,.stApp [data-testid="stDataFrame"]{font-variant-numeric:tabular-nums}
 
+/* Korean breaks between words, not inside them */
+.stApp,[data-testid="stPopoverBody"],[data-testid="stMarkdownContainer"] :is(p,li){word-break:keep-all;overflow-wrap:break-word}
 .u-title{font-size:32px;font-weight:700;letter-spacing:-.028em;line-height:1.2;color:var(--ink);margin:0}
 .u-sub{font-size:15px;color:var(--ink-2);line-height:1.5;margin:6px 0 0}
 .u-sec{font-size:20px;font-weight:600;letter-spacing:-.022em;line-height:1.3;color:var(--ink);margin:22px 0 0}
@@ -188,6 +190,9 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 .u-when.u-red{color:var(--red)} .u-when.u-orange{color:var(--orange)}
 .u-row .chev{width:7px;height:12px;flex:none;opacity:.32;background:no-repeat center/contain
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 12' fill='none' stroke='%231D1D1F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l5 5-5 5'/%3E%3C/svg%3E")}
+/* long pick fields grow before they scroll; a table in a small window gets room for its text */
+[data-testid="stMultiSelect"] [role="group"]:has(>[data-testid="stMultiSelectTagsContainer"]){max-height:300px !important}
+[data-testid="stPopoverBody"]:has([data-testid="stDataFrame"]){width:min(640px,calc(100vw - 32px));max-width:none}
 /* the schedule and the summary use the whole window */
 [class*="st-key-wide_"]{width:min(1640px,calc(100vw - 64px)) !important;max-width:none;
   margin-left:calc((100% - min(1640px,100vw - 64px)) / 2)}
@@ -230,6 +235,7 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 [class*="st-key-dots_"] button [aria-hidden="true"]:has([data-testid="stIconMaterial"]):last-child:not(:first-child){display:none}
 .stApp [class*="st-key-red_"] button,[data-testid="stPopoverBody"] [class*="st-key-red_"] button{color:var(--red) !important}
 .u-lines>.u-row:not(:first-child),[class*="st-key-lines_"]>div:not(:first-child){border-top:1px solid var(--line)}
+.stApp .st-key-lines_door button[kind="secondary"]{color:var(--blue)} .st-key-lines_door button[kind="secondary"] p{font-weight:600}
 /* a message or a text that reads like paper, not like code */
 [data-testid="stCode"]{border-radius:12px}
 [data-testid="stCode"] pre{background:var(--field) !important;padding:16px 18px;border:0;border-radius:12px}
@@ -295,16 +301,26 @@ body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";pos
   .st-key-lang_menu button [data-testid="stMarkdownContainer"]{display:none}
   .st-key-lang_menu button span[data-has-shortcut]>span:has(>[data-testid="stIconMaterial"]){display:inline-flex}
   .st-key-lang_menu button [data-testid="stIconMaterial"]{font-size:21px}
+  .stApp :is(button[kind="primary"],button[kind="secondary"],button[data-testid="stPopoverButton"]:not([kind="tertiary"])){padding:0 13px}
+  button[data-variant="segmented_control"]{padding:0 11px}
+  .stApp [data-testid="stHorizontalBlock"]:not(:has(>[data-testid="stColumn"])){gap:8px}
+  [data-testid="stHorizontalBlock"]>:is([data-testid="stElementContainer"],[data-testid="stLayoutWrapper"]):has(:is(.u-head,.u-sec)+.u-note){flex:1 1 100% !important}
   [class*="st-key-picks_"]{max-height:320px}
+  [data-testid="stLayoutWrapper"]:has(>[class*="st-key-picks_"]){flex:none !important;height:auto !important}
+  .st-key-dir_find [data-testid="stHorizontalBlock"]{gap:10px}
+  .st-key-dir_find [data-testid="stColumn"]{min-width:0 !important;flex:1 1 calc(50% - 10px) !important}
+  .st-key-dir_find [data-testid="stColumn"]:first-child{flex-basis:100% !important}
+  .st-key-ppl_prog,.st-key-ppl_q{flex:1 1 100% !important;width:100% !important}
   [class*="st-key-wide_"]{width:100% !important;margin-left:0}
   [data-testid="stLayoutWrapper"]:has(>.st-key-ev_bar){width:100% !important;flex:1 0 100% !important;max-width:none}
   .st-key-ev_bar{width:100% !important;flex-wrap:nowrap !important;gap:10px !important}
   .st-key-ev_bar>.st-key-ev_pick{flex:1 1 0 !important;width:0 !important;min-width:0}
   .pf-top{gap:14px} .u-ava.big{width:56px;height:56px;font-size:20px} .u-ava.logo.big{width:72px} .pf-top h2{font-size:21px}
-  .pf-facts{grid-template-columns:repeat(2,1fr);row-gap:14px}
+  .pf-facts{grid-template-columns:repeat(2,1fr);row-gap:14px} .pf-facts>div:nth-child(odd){padding-left:1px}
   .u-row.wide .grow{display:block}
   .u-row.wide .d{max-width:none}
   .u-row.kpi{flex-wrap:wrap;gap:4px 12px} .u-row.kpi .t{flex:1 1 60%} .u-row.kpi .m{order:9;flex:1 1 100%}
+  .u-row.kpi .t{flex:1 1 100%} .u-row.kpi .n{width:auto;text-align:left} .u-row.kpi .p{margin-left:auto}
   .ik-prog{width:100%}
   [class*="st-key-act_"]{right:16px}
   [class*="st-key-card_"],[class*="st-key-tap_card_"]{padding:18px 16px;border-radius:16px}
@@ -313,8 +329,10 @@ body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";pos
   [class*="st-key-card_"] .u-stats{margin:0 -16px}
   .u-stats{grid-template-columns:repeat(2,1fr);row-gap:16px}
   .u-stats>div{padding:2px 16px}
-  .u-stats b{font-size:22px}
+  .u-stats b{font-size:20px;white-space:nowrap}
   [data-testid="stTabs"] [role="tablist"]{gap:22px}
 }
+/* without a mouse a table's tools show once the table is touched, so they do not sit on the button above it */
+@media (hover:none){[data-testid="stDataFrame"]:not(:focus-within) [data-testid="stElementToolbar"]{display:none}}
 @media (prefers-reduced-motion:reduce){.stApp *{transition:none !important;animation:none !important}
   .stApp button{transform:none !important}}

@@ -38,7 +38,7 @@ STR = {
                 "LinkedIn 글 링크를 붙여넣으면 글을 쓴 날짜를 링크에서 읽어요."),
     "f_name": ("Name", "이름"), "f_company": ("Company", "회사"), "f_title": ("Title", "직함"),
     "f_post": ("Link to their post", "글 링크"), "f_linkedin": ("LinkedIn profile", "LinkedIn 프로필"),
-    "f_email": ("Email", "이메일"), "f_fits": ("Startups to introduce", "소개할 스타트업"), "f_note": ("Notes", "메모"),
+    "f_email": ("Email", "이메일"), "pick": ("Choose", "고르기"), "f_fits": ("Startups to introduce", "소개할 스타트업"), "f_note": ("Notes", "메모"),
     "go_add": ("Add to the list", "명단에 넣기"), "need": ("Type a name first.", "이름을 먼저 적어주세요."),
     "added": ("{n} added.", "{n}명을 넣었어요."), "dup": ("Already on the list: {n}", "이미 명단에 있어요: {n}"),
     "old": ("This post is from {d}, so it may be about an earlier event. Check before you write to them.",
@@ -49,7 +49,7 @@ STR = {
     "imp_done": ("{n} added, {d} already on the list.", "{n}명을 넣었어요. {d}명은 이미 있었어요."),
     "imp_bad": ("No name column was found in this file.", "이 파일에서 이름 열을 찾지 못했어요."),
     "imp_fail": ("This file could not be read.", "이 파일을 읽지 못했어요."),
-    "find": ("Find people on LinkedIn", "LinkedIn에서 찾기"),
+    "find": ("LinkedIn search", "LinkedIn 검색"),
     "kw": ("Keyword", "검색어"), "go_find": ("Search", "찾기"), "open_li": ("Open on LinkedIn", "LinkedIn에서 열기"),
     "find_cap": ("Search looks at public web results only, so recent posts are often missing. To see the newest posts, "
                  "open the search on LinkedIn and paste what you find below.",
@@ -522,7 +522,7 @@ def _actions(bar, people: dict, startups: list[str], ev: dict) -> None:
                 st.text_input(T("ev_name"), value=ev["name"], key="ppl_ev_name")
                 for f in ("start", "end"):
                     st.date_input(T(f"ev_{f}"), value=date.fromisoformat(ev[f]) if ev[f] else None, key=f"ppl_ev_{f}")
-                st.form_submit_button(T("save"), on_click=cb_event)
+                st.form_submit_button(T("save"), type="primary", on_click=cb_event)
         ui.head(T("sender"), T("sender_cap"))
         st.text_input(T("sender"), key="ppl_sender", label_visibility="collapsed")
         if people:
@@ -546,7 +546,7 @@ def _actions(bar, people: dict, startups: list[str], ev: dict) -> None:
         st.text_input(T("f_post"), key="ppl_new_post", placeholder="https://www.linkedin.com/posts/…")
         for f in ("name", "company", "title", "linkedin", "email"):
             st.text_input(T(f"f_{f}"), key=f"ppl_new_{f}")
-        st.multiselect(T("f_fits"), startups, key="ppl_new_fits")
+        st.multiselect(T("f_fits"), startups, key="ppl_new_fits", placeholder=T("pick"))
         st.text_input(T("f_note"), key="ppl_new_note")
         st.button(T("go_add"), key="ppl_add", type="primary", on_click=cb_add)
 
