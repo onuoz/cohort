@@ -246,6 +246,13 @@ def left(text: str) -> int:
 _WEEK = "월화수목금토일"
 
 
+def _venue(note) -> str:
+    """A stage's note when it is where the stage took place ('Las Vegas'), '' when it is a reminder ('장소 확인 필요')."""
+    t = str(note or "").strip()
+    reminder = re.search(r"확인|미정|임시|예정|필요|준비|요청|\?|\b(?:TBD|TBC|tentative|confirm|need|check|pending)\b|(?:함|됨|냄|음|완료|정리|확정|진행|협의|논의|제출|하기|할 것|다|요|중)\.?$", t, re.I)
+    return "" if "\n" in t or len(t) > 60 or reminder else t
+
+
 def _date(v) -> date | None:
     if isinstance(v, date):
         return v
@@ -358,7 +365,7 @@ class Data:
             n = str(s.get("name") or "").strip()
             if not a or not n or DESK_WORK.search(n) and not WORKSHOP.search(n) or (b - a).days > 14:
                 continue
-            out.append({"date": a, "end": b, "time": "", "name": n, "place": str(s.get("note") or "").strip(),
+            out.append({"date": a, "end": b, "time": "", "name": n, "place": _venue(s.get("note")),
                         "who": str(s.get("owner") or "").strip(), "kind": "workshop" if WORKSHOP.search(n) else "event"})
         held = Counter(_date(m["date"]) for m in self.meetings() if m.get("date"))
         runs: list[list[date]] = []
