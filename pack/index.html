@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Pretendard;font-weight:400;font-display:swap;src:url("../../app/static/fonts/Pretendard-Regular.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:500;font-display:swap;src:url("../../app/static/fonts/Pretendard-Medium.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:600;font-display:swap;src:url("../../app/static/fonts/Pretendard-SemiBold.subset.woff2") format("woff2")}
+:root{--ink:#1D1D1F;--mut:#6E6E73;--dim:#86868B;--line:rgba(60,60,67,.13);--bg:#F5F5F7;--fill:rgba(118,118,128,.12);--fill2:rgba(118,118,128,.2);
+ --blue:#2B65D9;--red:#C9343A;--orange:#A35200;
+ font-family:Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:var(--ink);font-size:15px;line-height:1.45;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;
+ -webkit-text-size-adjust:100%;word-break:keep-all;overflow-wrap:anywhere}
+button,select{font:inherit;color:inherit;letter-spacing:inherit}
+:focus-visible{outline:3px solid rgba(43,101,217,.4);outline-offset:2px}
+p{margin:0}
+.card{background:#fff;border-radius:18px;padding:22px 24px}
+.card+.card{margin-top:16px}
+.drop{border-radius:14px;background:var(--bg);padding:26px 18px;text-align:center;transition:background-color .15s,box-shadow .15s}
+.drop.on{background:#EAF0FC;box-shadow:inset 0 0 0 2px var(--blue)}
+.drop b{display:block;font-size:17px;font-weight:600;letter-spacing:-.018em}
+.drop p{font-size:13px;color:var(--mut);margin:4px 0 14px}
+.b{display:inline-block;min-height:36px;padding:7px 16px;border:0;border-radius:99px;background:var(--fill);font-size:14px;font-weight:500;cursor:pointer;
+ transition:background-color .15s,transform .15s}
+.b:active{transform:scale(.97)}
+@media (hover:hover){.b:hover{background:var(--fill2)}.go:not(:disabled):hover{background:#2358C2}}
+.go{background:var(--blue);color:#fff;font-weight:600}
+.go:disabled{opacity:.45;background:var(--fill);color:var(--ink);cursor:default}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:62px 1fr auto;gap:4px 14px;align-items:center;min-height:56px;padding:10px 0}
+li+li{border-top:1px solid var(--line)}
+li>.n{font-size:13px;font-weight:500;color:var(--mut)}
+li .t{font-weight:500}
+li .d{font-size:13px;color:var(--mut)}
+li .w{font-size:13px;color:var(--orange)}
+.dot{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mut);white-space:nowrap}
+.dot::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c,#C7C7CC)}
+.file{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.file>span{flex:1 1 180px;min-width:0}
+select{border:0;background:var(--fill);border-radius:9px;padding:5px 8px;font-size:13px;max-width:140px}
+label{display:flex;align-items:center;gap:9px;font-size:15px;cursor:pointer}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--blue);margin:0}
+.foot{display:flex;align-items:center;gap:14px 18px;flex-wrap:wrap;margin-top:18px}
+.foot .say{font-size:13px;color:var(--mut)}
+.bar{height:4px;border-radius:2px;background:rgba(43,101,217,.14);overflow:hidden;margin-top:14px}
+.bar i{display:block;height:100%;width:0;border-radius:2px;background:var(--blue)}
+h3{font-size:17px;font-weight:600;letter-spacing:-.018em;margin:0 0 8px}
+.tips{font-size:14px;color:var(--ink);padding-left:18px;margin:0;list-style:disc}
+.tips li{display:list-item;min-height:0;padding:3px 0;border:0}
+[hidden]{display:none !important}
+@media (max-width:640px){.card{padding:18px 16px;border-radius:16px}li{grid-template-columns:52px 1fr}li>.s{grid-column:2}}
+</style></head><body>
+<section class="card">
+  <div class="drop" id="drop"><b id="t_drop"></b><p id="t_dropd"></p>
+    <button class="b" id="pick"></button><input type="file" id="in" multiple hidden></div>
+</section>
+<section class="card" id="listcard" hidden>
+  <ul id="list"></ul>
+  <div class="foot"><label><input type="checkbox" id="names" checked><span id="t_names"></span></label></div>
+  <div class="foot"><button class="b go" id="go"></button><span class="say" id="say" role="status"></span></div>
+  <div class="bar" id="bar" hidden><i></i></div>
+</section>
+<section class="card"><h3 id="t_tips"></h3><ul class="tips" id="tips"></ul></section>
+<script>
+"use strict";
+// Puts the report and its attachments into one zip inside this browser. Nothing is uploaded: each file is read once to work
+// out its checksum, then the zip is the files themselves with their headers between them. Names go in as composed Korean
+// marked UTF-8, so a zip made on a Mac opens on Windows with its names whole.
+const $ = (id) => document.getElementById(id);
+const TXT = {
+  ko: {drop: "본문과 별첨 파일을 모두 끌어다 놓으세요", dropd: "이름에 '별첨 3'처럼 번호가 있으면 자리를 알아서 찾아요", pick: "파일 고르기", more: "파일 더 넣기",
+       main: "본문", annex: "별첨", ok: "있음", none: "없음", two: "두 개예요", extra: "목록에 없음", out: "빼기", names: "별첨 파일 이름을 목록대로 맞추기",
+       go: (n, mb) => `zip으로 묶기 · ${n}개 ${mb}MB`, wait: "묶고 있어요…", done: (f) => `${f} 파일을 내려받았어요.`, nomain: "본문 파일을 넣어 주세요",
+       draft: "초안이나 사본 같은 이름이에요. 이 파일이 맞는지 확인해 주세요.", big: "4GB가 넘어서 한 번에 묶을 수 없어요.", fail: "파일을 읽지 못했어요. 파일이 옮겨졌거나 열려 있는지 확인해 주세요.",
+       miss: (x) => `아직 없는 별첨: ${x}`, tips: "묶기 전에 한 번만",
+       list: ["출석부와 명단은 주민번호, 여권번호를 가린 파일이 맞나요?", "한글본과 영어본을 같이 낸다면 같은 날 확정한 버전인가요?", "묶은 뒤에 파일을 하나라도 고쳤다면 다시 묶어 주세요."]},
+  en: {drop: "Drop the report and every attachment here", dropd: "A number in the name, such as Annex 3, puts a file in its place", pick: "Choose files", more: "Add files",
+       main: "Report", annex: "Annex", ok: "There", none: "Missing", two: "Two files", extra: "Not in the list", out: "Leave out", names: "Name attachments as in the list",
+       go: (n, mb) => `Make the zip · ${n} files, ${mb} MB`, wait: "Packing…", done: (f) => `${f} was downloaded.`, nomain: "Add the report itself",
+       draft: "Looks like a draft or a copy. Is this the right file?", big: "More than 4 GB cannot go in one zip.", fail: "A file could not be read. Check that it was not moved.",
+       miss: (x) => `Still missing: ${x}`, tips: "Before you send it",
+       list: ["Are ID and passport numbers hidden in the attendance sheets and guest lists?", "If both languages go in, are they the same version?", "If any file changes after this, make the zip again."]}};
+let T = TXT.ko, want = [], title = "report", files = [], busy = false;   // files: {file, at} with at = 0 report, n attachment, -1 left out
+const post = (type, data) => window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, data || {}), "*");
+const size = () => post("streamlit:setFrameHeight", {height: Math.ceil(document.body.getBoundingClientRect().height) + 2});
+const mb = (n) => (n / 1e6).toFixed(n < 1e7 ? 1 : 0);
+const ext = (n) => { const m = /\.[A-Za-z0-9]{1,5}$/.exec(n); return m ? m[0] : ""; };
+const clean = (n) => n.normalize("NFC").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
+const place = (n) => { const m = /(?:별첨|붙임|Annex|Attachment)[\s_\-.]*0*(\d{1,2})(?!\d)/i.exec(n.normalize("NFC")); return m ? +m[1] : 0; };
+
+function add(more) {
+  for (const f of more) if (!f.name.startsWith(".") && !files.some((x) => x.file.name === f.name && x.file.size === f.size)) files.push({file: f, at: place(f.name)});
+  draw();
+}
+function target(x, used) {
+  let n = clean(x.file.name);
+  if (x.at > 0 && $("names").checked && want[x.at - 1]) n = clean(`${T.annex} ${x.at}. ${want[x.at - 1]}${ext(x.file.name)}`);
+  let k = n, i = 2;
+  while (used.has(k.toLowerCase())) k = n.replace(/(\.[^.]*)?$/, (e) => ` ${i}${e}`), i++;
+  used.add(k.toLowerCase());
+  return k;
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function fileLine(x) {
+  const box = el("div", "file"), say = el("span");
+  say.append(el("span", "d", `${clean(x.file.name)} · ${mb(x.file.size)}MB`));
+  if (/초안|draft|수정 ?중|작업|임시|사본|copy|\(\d+\)\.\w+$/i.test(x.file.name.normalize("NFC"))) { const w = el("div", "w", T.draft); say.append(w); }
+  const s = el("select"); s.setAttribute("aria-label", clean(x.file.name));
+  const top = Math.max(want.length, ...files.map((y) => y.at));
+  for (const [v, l] of [[0, T.main], ...Array.from({length: top}, (_, i) => [i + 1, `${T.annex} ${i + 1}`]), [-1, T.out]]) { const o = el("option", "", l); o.value = v; o.selected = v === x.at; s.append(o); }
+  s.onchange = () => { x.at = +s.value; draw(); };
+  box.append(say, s);
+  return box;
+}
+function row(no, name, mine, colour, state) {
+  const li = el("li"), mid = el("div");
+  mid.append(el("div", "t", name)); mine.forEach((x) => mid.append(fileLine(x)));
+  const s = el("span", "s dot", state); s.style.setProperty("--c", colour);
+  li.append(el("span", "n", no), mid, s);
+  return li;
+}
+function draw() {
+  const list = $("list"), top = Math.max(want.length, 0, ...files.map((x) => x.at)), miss = [];
+  $("pick").textContent = files.length ? T.more : T.pick;
+  $("listcard").hidden = !files.length; list.replaceChildren();
+  const at = (n) => files.filter((x) => x.at === n), GREEN = "#34A562", ORANGE = "#F0932B", RED = "#E5484D";
+  list.append(row(T.main, title, at(0), at(0).length ? GREEN : ORANGE, at(0).length ? T.ok : T.none));
+  for (let n = 1; n <= top; n++) {
+    const mine = at(n), known = want[n - 1];
+    if (!mine.length) miss.push(n);
+    list.append(row(`${T.annex} ${n}`, known || (mine[0] ? clean(mine[0].file.name) : ""), mine, mine.length > 1 ? RED : !mine.length || (want.length && !known) ? ORANGE : GREEN,
+      mine.length > 1 ? T.two : !mine.length ? T.none : want.length && !known ? T.extra : T.ok));
+  }
+  const out = at(-1); if (out.length) list.append(row("", T.out, out, "", ""));
+  const go = files.filter((x) => x.at >= 0), total = go.reduce((a, x) => a + x.file.size, 0);
+  $("go").textContent = busy ? T.wait : T.go(go.length, mb(total)); $("go").disabled = busy || !at(0).length;
+  if (!busy) $("say").textContent = !at(0).length ? T.nomain : miss.length && want.length ? T.miss(miss.map((n) => `${T.annex} ${n}`).join(", ")) : "";
+  $("names").closest(".foot").hidden = !want.length;
+  size();
+}
+const TABLE = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[i] = c >>> 0; } return t; })();
+async function crc(file, step) {
+  let c = 0xFFFFFFFF; const r = file.stream().getReader();
+  for (;;) { const {done, value} = await r.read(); if (done) break; for (let i = 0; i < value.length; i++) c = TABLE[(c ^ value[i]) & 255] ^ (c >>> 8); step(value.length); }
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+async function make() {
+  const go = files.filter((x) => x.at >= 0).sort((a, b) => a.at - b.at), total = go.reduce((a, x) => a + x.file.size, 0);
+  if (total > 4.2e9) { $("say").textContent = T.big; return; }
+  busy = true; draw(); $("say").textContent = ""; $("bar").hidden = false; size();
+  const fill = $("bar").firstElementChild, folder = clean(title) || "report", used = new Set(), parts = [], centre = [], enc = new TextEncoder();
+  let done = 0, pos = 0;
+  try {
+    for (const x of go) {
+      const name = enc.encode(`${folder}/${target(x, used)}`), sum = await crc(x.file, (n) => { done += n; fill.style.width = `${100 * done / Math.max(1, total)}%`; });
+      const d = new Date(x.file.lastModified || Date.now()), time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, day = Math.max(0, d.getFullYear() - 1980) << 9 | d.getMonth() + 1 << 5 | d.getDate();
+      const h = new DataView(new ArrayBuffer(30)), e = new DataView(new ArrayBuffer(46));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, time, true); h.setUint16(12, day, true);
+      h.setUint32(14, sum, true); h.setUint32(18, x.file.size, true); h.setUint32(22, x.file.size, true); h.setUint16(26, name.length, true);
+      e.setUint32(0, 0x02014b50, true); e.setUint16(4, 20, true); e.setUint16(6, 20, true); e.setUint16(8, 0x0800, true); e.setUint16(12, time, true); e.setUint16(14, day, true);
+      e.setUint32(16, sum, true); e.setUint32(20, x.file.size, true); e.setUint32(24, x.file.size, true); e.setUint16(28, name.length, true); e.setUint32(42, pos, true);
+      parts.push(h.buffer, name, x.file); centre.push(e.buffer, name); pos += 30 + name.length + x.file.size;
+    }
+    const n = centre.reduce((a, b) => a + b.byteLength, 0), z = new DataView(new ArrayBuffer(22));
+    z.setUint32(0, 0x06054b50, true); z.setUint16(8, go.length, true); z.setUint16(10, go.length, true); z.setUint32(12, n, true); z.setUint32(16, pos, true);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([...parts, ...centre, z.buffer], {type: "application/zip"})); a.download = `${folder}.zip`;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    busy = false; draw(); $("say").textContent = T.done(a.download);
+  } catch (err) { busy = false; draw(); $("say").textContent = T.fail; }
+  $("bar").hidden = true; fill.style.width = "0"; size();
+}
+$("pick").onclick = () => $("in").click();
+$("in").onchange = (e) => { add(e.target.files); e.target.value = ""; };
+$("names").onchange = draw; $("go").onclick = make;
+for (const ev of ["dragenter", "dragover"]) document.addEventListener(ev, (e) => { e.preventDefault(); $("drop").classList.add("on"); });
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("drop").classList.remove("on"); });
+document.addEventListener("drop", (e) => { e.preventDefault(); $("drop").classList.remove("on"); add(e.dataTransfer.files); });
+window.addEventListener("message", (e) => {
+  if (!e.data || e.data.type !== "streamlit:render") return;
+  const a = e.data.args || {}; T = TXT[a.lang] || TXT.en; want = a.annexes || []; title = a.name || "report"; document.documentElement.lang = a.lang || "en";
+  $("t_drop").textContent = T.drop; $("t_dropd").textContent = T.dropd; $("t_names").textContent = T.names; $("t_tips").textContent = T.tips;
+  $("tips").replaceChildren(...T.list.map((x) => el("li", "", x)));
+  draw();
+});
+new ResizeObserver(size).observe(document.body);
+post("streamlit:componentReady", {apiVersion: 1});
+</script></body></html>

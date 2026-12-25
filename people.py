@@ -539,7 +539,7 @@ def _actions(bar, people: dict, startups: list[str], ev: dict) -> None:
         return
     with bar.popover(T("import")):
         ui.head(T("imp_t"), T("imp_cap"))
-        st.file_uploader(T("imp_t"), type=["xlsx", "csv"], key="ppl_file", on_change=cb_import, label_visibility="collapsed")
+        st.file_uploader(T("imp_t"), type=["xlsx", "csv"], key="ppl_file", on_change=cb_import, label_visibility="collapsed", max_upload_size=ui.MAX_UPLOAD)
     bar.button(T("find"), key="ppl_finder", on_click=cb_finder)
     with bar.popover(T("add"), type="primary"):
         st.caption(T("add_cap"))

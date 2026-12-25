@@ -20,6 +20,7 @@ import streamlit.components.v1 as components
 import ai
 import company
 import docgen
+import finalview
 import sides
 import ui
 from i18n import lang
@@ -656,6 +657,9 @@ def _get(slot: str, data: dict, f: str) -> str:
         if f in ("notes", "summary"):
             return data.get(f) or ""
         return (data.get("answers") or {}).get(f) or ""
+    if slot == "rp_w" and "/" in f:            # a box of the report's cover or its settled choices: front/title
+        part, name = f.split("/", 1)
+        return str((data.get(part) or {}).get(name) or "")
     if slot == "rp_w" and f not in ("title", "byline"):
         return (data.get("sections") or {}).get(f) or ""
     if slot == "pg_w" and f.startswith("side/"):   # a box of a side event: side/<event id>/<field>
@@ -682,6 +686,14 @@ def _put(slot: str, data: dict, f: str, v: str) -> None:
             data.setdefault("answers", {})[f] = v
     elif f in ("title", "byline"):
         data[f] = v
+    elif "/" in f:                             # kept only while something is typed, so an empty box is no change
+        part, name = f.split("/", 1)
+        if v.strip():
+            data.setdefault(part, {})[name] = v
+        elif name in (data.get(part) or {}):
+            del data[part][name]
+            if not data[part]:
+                del data[part]
     else:
         data.setdefault("sections", {})[f] = v
 
@@ -1063,7 +1075,8 @@ def matching_for(d: dict) -> dict:
                 by[s_] = by.get(s_, 0) + n
         partners = set().union(*[set(v["partners"]) for v in sts.values()]) if sts else set()
         return {"events": stats["events"], "total": sum(v["total"] for v in sts.values()), "by": by,
-                "partners": partners, "startups": sts}
+                "partners": partners, "startups": sts, "types": stats.get("types") or {},
+                "meetings": [m for m in stats.get("meetings") or [] if m["key"] in keys]}
     return stats
 
 
@@ -1319,7 +1332,7 @@ def new_program_form():
     import gongmun
     ui.head(T("np_from_gm"), T("np_gm_cap"))
     st.file_uploader(T("np_from_gm"), type=list(gongmun.SUFFIXES), key="np_gm_up", on_change=cb_np_gongmun,
-                     label_visibility="collapsed")
+                     label_visibility="collapsed", max_upload_size=ui.MAX_UPLOAD)
     st.text_input(T("p_name"), key="np_name", placeholder="CES 2027 Korea Startup Delegation")
     st.text_input(T("p_client"), key="np_client", placeholder="창업진흥원")
     st.selectbox(T("p_template"), list(TEMPLATES), key="np_tpl", format_func=lambda k: L2(TEMPLATES[k][0]))
@@ -2247,7 +2260,7 @@ def gm_box(pid: str) -> None:
     with ui.card("gm"):
         ui.head(T("gm_title"), T("gm_cap"))
         st.file_uploader(T("gm_upload"), type=list(gongmun.SUFFIXES), key=f"gm_up_{pid}", on_change=cb_gm_read,
-                         args=(pid, "file"), label_visibility="collapsed")
+                         args=(pid, "file"), label_visibility="collapsed", max_upload_size=ui.MAX_UPLOAD)
         with st.expander(T("gm_paste")):
             st.text_area(T("gm_paste"), key=f"gm_txt_{pid}", height=160, placeholder=T("gm_paste_ph"),
                          label_visibility="collapsed")
@@ -2449,13 +2462,22 @@ def tab_report(pid: str, d: dict, g: int):
     kinds = {"proposal": T("rp_proposal"), "quote": T("rp_quote"), "interim": T("rp_interim"), "final": T("rp_final")}
     kk, mem = f"rp_kind_{pid}", ss().setdefault("rp_kind_mem", {})
     drop_if_invalid(kk, lambda v: v in kinds)
-    kind = st.segmented_control(T("rp_kind"), list(kinds), format_func=kinds.get, key=kk, required=True,
-                                default=mem[pid] if mem.get(pid) in kinds else default_kind(d),
-                                label_visibility="collapsed") or "interim"
+    bar = st.container(key="rp_bar", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    kind = bar.segmented_control(T("rp_kind"), list(kinds), format_func=kinds.get, key=kk, required=True,
+                                 default=mem[pid] if mem.get(pid) in kinds else default_kind(d),
+                                 label_visibility="collapsed") or "interim"
     mem[pid] = kind
     if kind == "quote":
         quote_view(pid, d, g)
-        return
+    elif kind == "final":
+        finalview.draw(pid, d, g, bar)
+    else:
+        sections_view(pid, d, kind)
+
+
+def sections_view(pid: str, d: dict, kind: str) -> None:
+    """A report as a list of sections to open and edit: the proposal, the interim report, the short final report."""
+    kinds = {"proposal": T("rp_proposal"), "interim": T("rp_interim"), "final": T("rp_final")}
     gov = kind == "final"
     titles = docgen.section_titles(kind, lang())
     default = {"kind": kind, "title": f"{d.get('name')} {T('rp_doc_' + kind)}", "asof": today().isoformat(),

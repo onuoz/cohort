@@ -16,6 +16,7 @@ import streamlit as st
 from i18n import lang
 
 CSS = Path(__file__).parent / "static" / "cohort.css"
+MAX_UPLOAD = 20                                # MB for one file; only a finished report may be bigger (finalview.MAX_MB)
 
 # Words Streamlit writes itself and does not translate
 KO_CSS = """
@@ -23,6 +24,7 @@ KO_CSS = """
 [data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] p::after{content:"파일 선택";font-size:14px}
 [data-testid="stFileUploaderDropzoneInstructions"] span{font-size:0}
 [data-testid="stFileUploaderDropzoneInstructions"] span::after{content:"끌어다 놓아도 돼요 · 20MB까지";font-size:13px}
+[class*="st-key-fr_ck_"] [data-testid="stFileUploaderDropzoneInstructions"] span::after{content:"끌어다 놓아도 돼요 · 100MB까지"}
 """
 
 
@@ -114,9 +116,10 @@ def picks(key: str, n: int, where=None):
 
 
 def pick_row(text: str, note: str = "", small: str = "", left: str = "", right: str = "", on: bool = False,
-             num: int | None = None) -> str:
-    """The inside of a row in picks(). `left` and `right` are HTML, the rest is plain text; on: this one is open."""
-    return (f'<div class="u-row pick{" on" if on else ""}">' + ("" if num is None else f'<span class="num">{num}</span>')
+             num: int | None = None, slim: bool = False) -> str:
+    """The inside of a row in picks(). `left` and `right` are HTML, the rest is plain text; on: this one is open; slim: one
+    line, for a long list under headings."""
+    return (f'<div class="u-row pick{" slim" if slim else ""}{" on" if on else ""}">' + ("" if num is None else f'<span class="num">{num}</span>')
             + f'{left}<div class="grow"><div class="t">{esc(text)}' + (f"<small>{esc(small)}</small>" if small else "") + "</div>"
             + (f'<div class="d">{esc(note)}</div>' if note else "") + "</div>"
             + (f'<div class="r">{right}</div>' if right else "") + "</div>")

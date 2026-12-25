@@ -13,13 +13,16 @@ bizmatching/
 ├── sides.py               # side events: details, budget, run of show, guests and check-in, to-dos, invitation
 ├── company.py             # company fields, profile layout and investment stages
 ├── docgen.py              # documents from the data (reports, intake, company booklet), Markdown -> .hwpx (한글)
+├── finalreport.py         # the government final report: chapters, sections, wording rules and its .hwpx
+├── finalview.py           # its screen: settle, write, check, hand in
+├── reportcheck.py         # checks, repairs and compares finished reports (.hwpx, PDF)
 ├── ai.py                  # optional AI drafts (Claude API)
 ├── people.py              # outreach: people to contact before an event, per program
 ├── store.py               # team workspace database (events, directory, program documents)
 ├── ui.py                  # the parts every page is built from: titles, cards, rows, stats, status words
 ├── i18n.py                # English and Korean text
 ├── eventmerge.py          # joins two people's changes to one event, so neither is lost
-├── board/ summary/ local/ onsite/ # browser components: matching board, summary, browser backup, on-site page
+├── board/ summary/ local/ onsite/ pack/ # browser components: matching board, summary, browser backup, on-site page, zip maker
 ├── static/                # cohort.css (the look), Pretendard font (SIL Open Font License) and the Cohort logo
 ├── requirements.txt
 └── .streamlit/config.toml # theme, font, upload limit
@@ -56,12 +59,27 @@ template and everything in it can be changed.
     a .hwpx (title band, numbered sections, □ and - bullets, ruled tables, page numbers). It opens in 한글 2014
     or later, and HWPX is now the standard format for Korean public offices, so it can be submitted as it is.
     **Preview pages** shows an approximate layout in the browser.
-    * **결과보고서** follows the layout government offices ask for: a cover, a letter of submission (제출문 to the
-      office, signed by our company), a table of contents (한글 fills the page numbers when it opens the file),
-      then Ⅰ 사업 개요, Ⅱ 추진 경과, Ⅲ 사업 성과, Ⅳ 참가기업별 성과, Ⅴ 예산 집행 현황 (budget from the quote, spent per
-      item typed in the report), Ⅵ 문제점 및 개선방안, Ⅶ 향후 계획, and attachments (참가기업 현황, 비즈매칭 실적,
-      사진). Page numbers start at 1 on the first body page. Text is 개조식 and only says what the data says;
-      ※ lines mark what a person has to write.
+    * **결과보고서** has the layout, tables and wording of a final report that was really submitted (정부 최종보고서),
+      and its screen follows the order one is finished in:
+      * **정하기** (settle): the cover, the names and words to keep to one form, the meeting goals, which sections go in and
+        what they are called, the attachments in order, and which file decides when a Korean and an English version differ.
+        Section numbers, references (「Ⅲ-7. 만족도 조사」) and [별첨 n] follow from here. The attachments the data can fill
+        (startups, meetings, guests) download as files of their own.
+      * **쓰기** (write): every section is filled from the program; a line with ✎ is for a person. Mentoring, attendance and
+        booth numbers are typed once per startup and the tables, totals and KPIs all use them. **기준본과 맞춰 보기** takes the
+        same section of the other version and shows which numbers, dates and names differ. Photos go into 2 × 2 tables with
+        captions (kept in the browser session only). The .hwpx comes with the contents page already numbered, no row cut at
+        a page end, and header rows repeated on long tables.
+      * **점검** (check): the finished .hwpx or PDF, up to 100 MB, is read and not kept. It looks for places not written yet, wrong
+        page numbers in the contents, tables cut at a page end, totals that do not add up, section and attachment numbers, days
+        of the week, ID numbers, highlights and tracked changes, bullets run together, two spellings of one name, particles,
+        English left in a Korean report and heavy photos. Contents, cut tables, settled words and photos can be repaired there,
+        and nothing else in the file changes. A second file shows what changed since an older version, or what differs from
+        the other language, section by section.
+      * **묶기** (hand in): the report and its attachments in one zip, made in the browser, with names Windows can read.
+      * **간단형** is the short layout: a cover, a letter of submission (제출문 to the office, signed by our company), a table of
+        contents (한글 fills the page numbers when it opens the file), then Ⅰ 사업 개요 to Ⅶ 향후 계획 and attachments. Text is
+        개조식 and only says what the data says; ※ lines mark what a person has to write.
     * **견적서**: drop the official letter (공문: PDF, .hwp, .hwpx, .docx or pasted text) and the recipient
       (…원장), project, period, budget, reply date and tasks are read from it (no AI: 공문 follow one layout). The
       tasks become items; **Spread the rest of the budget** fills empty prices as a first draft. The download is
@@ -85,7 +103,9 @@ case the first one stays and the second person sees a note.
 `tools/cohort_docs.py` makes the same 한글 files from the command line, with the app's own code: `facts` reads a
 공문, `quote` writes a 견적서 from it (items can be given as JSON), `report` writes a program's 결과보고서 from one
 database export (`sql` prints the query; `--dump` writes the sections to edit and `--sections` puts the edited text
-back), and `render` turns a .hwpx into page pictures for a look (needs LibreOffice with H2Orestart).
+back; `--layout full` is the government final report), `check` and `fix` do what **점검** does (`--against` compares with an
+older version or the other language), and `render` turns a .hwpx into page pictures for a look (needs LibreOffice with
+H2Orestart).
 
 ### AI drafts (optional)
 

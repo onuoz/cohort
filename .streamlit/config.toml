@@ -70,5 +70,5 @@ weight = 700
 toolbarMode = "minimal"
 
 [server]
-maxUploadSize = 20
+maxUploadSize = 100                 # a finished report with its photos; every other upload asks for 20 (ui.MAX_UPLOAD)
 enableStaticServing = true

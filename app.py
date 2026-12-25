@@ -2043,7 +2043,7 @@ def paste_box(role: str):
     raw = s.get(f"paste_{role}", "")
     what = T("what_s" if role == "startup" else "what_h")
     with st.expander(T("paste_title", what=what), expanded=bool(raw)):
-        st.file_uploader(T("import_file"), type=["csv", "xlsx", "xls"], key=f"up_{role}", on_change=cb_upload, args=(role,))
+        st.file_uploader(T("import_file"), type=["csv", "xlsx", "xls"], key=f"up_{role}", on_change=cb_upload, args=(role,), max_upload_size=ui.MAX_UPLOAD)
         sheet_picker(role, f"paste_{role}")
         st.text_area(T("paste_label"),
                      key=f"paste_{role}", height=140,
@@ -2247,9 +2247,9 @@ def cb_edit_lock():
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
 VIEW_SAFE = {"cb_more", "cb_dir_pick", "cb_pf_more", "cb_or_pick", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
-             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched"}
+             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched", "cb_section"}
 VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths",
-                  "ppl_q", "ppl_sender", "sd_find_")
+                  "ppl_q", "ppl_sender", "sd_find_", "fr_ck_")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
              "file_uploader", "checkbox", "toggle", "color_picker", "slider", "select_slider")
 RO_REV = 4
@@ -2593,7 +2593,7 @@ def workspace_bar():
         st.download_button(T("save_project"), project_json(), "cohort_backup.json", "application/json", on_click="ignore")
         if not viewer():
             st.file_uploader(T("open_project"), type=["json"], key="up_project", on_change=cb_project,
-                             label_visibility="collapsed")
+                             label_visibility="collapsed", max_upload_size=ui.MAX_UPLOAD)
             if not S:   # in the team workspace, new events come from the button beside this one
                 st.button(T("load_sample"), on_click=cb_sample)
                 st.button(T("start_blank"), on_click=cb_blank)
@@ -3688,7 +3688,7 @@ def cb_dir_import(kind: str):
 def dir_import_box(kind: str):
     s = ss()
     st.file_uploader(T("import_file"), type=["csv", "xlsx", "xls"], key=f"dir_up_{kind}",
-                     on_change=cb_dir_upload, args=(kind,))
+                     on_change=cb_dir_upload, args=(kind,), max_upload_size=ui.MAX_UPLOAD)
     sheet_picker(f"dir_{kind}", f"dir_paste_{kind}")
     st.text_area(T("dir_paste"), key=f"dir_paste_{kind}", height=110,
                  placeholder="회사명\t영문명\t대표자\t이메일\n플렉스컷\tFlexcuit\t김민지\tmj@flexcuit.com")
@@ -3862,7 +3862,7 @@ def dir_pick_popover(role: str, where):
 
 def matching_stats(event_ids: list) -> dict:
     """Meetings of the chosen business matching events, counted by live status, overall and per startup."""
-    out = {"events": [], "total": 0, "by": {}, "partners": set(), "startups": {}}
+    out = {"events": [], "total": 0, "by": {}, "partners": set(), "startups": {}, "meetings": [], "types": {}}
     S = store()
 
     def cfg_of(res: dict, data: dict | None) -> EventConfig | None:
@@ -3877,10 +3877,11 @@ def matching_stats(event_ids: list) -> dict:
             pass
         return None
 
-    def add(name: str, cfg: EventConfig | None, meetings: list, statuses: dict):
+    def add(name: str, cfg: EventConfig | None, meetings: list, statuses: dict, hosts: list = ()):
         if not meetings:
             return
         out["events"].append(name)
+        out["types"].update({str(x.get("Name") or "").strip(): x.get("Type") for x in hosts if x.get("Type") in HOST_TYPES})
         for m in meetings:
             if not isinstance(m, dict) or not m.get("startup") or not m.get("host"):
                 continue
@@ -3899,6 +3900,8 @@ def matching_stats(event_ids: list) -> dict:
             k = norm(m["startup"])
             e = out["startups"].setdefault(k, {"name": m["startup"], "total": 0, "done": 0, "noshow": 0, "by": {},
                                               "partners": []})
+            day = cfg.day_date(m.get("day") or 0) if cfg else None
+            out["meetings"].append({"startup": m["startup"], "key": k, "host": m["host"], "status": stt, "date": day.isoformat() if day else ""})
             e["total"] += 1
             e["by"][stt] = e["by"].get(stt, 0) + 1
             e["done"] += stt == "Done"
@@ -3913,7 +3916,9 @@ def matching_stats(event_ids: list) -> dict:
                 cfg = current_cfg() if "days_df" in ss() else cfg_of(r, None)
             except Exception:  # noqa: BLE001
                 cfg = cfg_of(r, None)
-            add(ss().get("ev_name") or "Business matching", cfg, r.get("meetings") or [], ss().get("statuses", {}))
+            df = ss().get("h_df")
+            add(ss().get("ev_name") or "Business matching", cfg, r.get("meetings") or [], ss().get("statuses", {}),
+                df.to_dict("records") if df is not None else ())
         elif S:
             row = S.get(eid)
             if not row or row.get("archived"):
@@ -3925,7 +3930,7 @@ def matching_stats(event_ids: list) -> dict:
             res = d.get("result") or {}
             items = S.items(eid)
             sts = {i["item_id"]: i["value"] for i in items if i["kind"] == "status" and i["value"] in STATUSES}
-            add(row.get("name") or "?", cfg_of(res, d), res.get("meetings") or [], sts)
+            add(row.get("name") or "?", cfg_of(res, d), res.get("meetings") or [], sts, d.get("hosts") or [])
     return out
 
 
@@ -4482,7 +4487,7 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
                 ui.head(T("pf_photo"), T("pf_photo_help"))
                 up = f"pf_photo_up_{rid}_{ss().get('pf_photo_ep', 0)}"
                 st.file_uploader(T("pf_photo_up"), type=["jpg", "jpeg", "png", "webp"], key=up,
-                                 on_change=cb_pf_photo, args=(kind, rid, up), label_visibility="collapsed")
+                                 on_change=cb_pf_photo, args=(kind, rid, up), label_visibility="collapsed", max_upload_size=ui.MAX_UPLOAD)
                 if photo:
                     st.button(T("pf_photo_remove"), key=f"pf_photo_rm_{rid}", type="tertiary",
                               on_click=cb_pf_photo_remove, args=(kind, rid))
@@ -5273,7 +5278,7 @@ def data_popover():
                            mime="application/json", on_click="ignore", key="data_dl", help=T("data_backup_cap"))
         if not team:
             st.file_uploader(T("data_restore"), type=["json"], key="up_backup", on_change=cb_project,
-                             args=("up_backup",), help=T("data_restore_cap"))
+                             args=("up_backup",), help=T("data_restore_cap"), max_upload_size=ui.MAX_UPLOAD)
 
 
 # --------------------------------------------------------------------------------------

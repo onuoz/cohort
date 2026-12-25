@@ -73,6 +73,7 @@ header.stAppHeader nav[data-testid="stTopNav"]{padding:0 0 0 20px;height:52px;al
 .st-key-lang_menu button>div{margin-right:0}
 .st-key-pg_top button p{font-size:15px}
 .st-key-pg_top{margin-bottom:-6px}
+.stApp .st-key-rp_bar{row-gap:12px !important;padding:3.1875px 0}
 
 .st-key-gate{padding-top:9vh;gap:16px !important}
 .st-key-gate>div:not(:has(.st-key-card_gate)) :is(h1,p){text-align:center}
@@ -210,6 +211,15 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 .u-row.pick .num{width:18px;flex:none;text-align:right;font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .u-row.pick .r{font-size:12px}
 .u-row.pick.on{background:#EAF0FC}
+.u-row.pick.slim{min-height:42px;padding:5px 12px}
+.u-row.pick .tick{display:block;width:13px;height:10px;background:no-repeat center/contain
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 10' fill='none' stroke='%2334A562' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 5l3.7 3.7L12 1.2'/%3E%3C/svg%3E")}
+.u-cap{font-size:12px;font-weight:600;color:var(--ink-2);padding:14px 12px 5px;line-height:1.4}
+[class*="st-key-picks_"]>:first-child .u-cap{padding-top:6px}
+/* what a check found: one line each, the page it is on at the left */
+.u-row.slim:not(.pick){min-height:0;padding:9px 0;align-items:baseline}
+.u-row.slim:not(.pick) .t{font-size:14px;font-weight:400;white-space:normal;overflow-wrap:anywhere} .u-row.slim .u-when{width:48px}
+.u-row.slim:not(.pick) .d{white-space:normal;overflow-wrap:anywhere} .u-finds{margin-top:8px}
 @media (hover:hover){[class*="st-key-picks_"] [class*="st-key-tap_"]:hover .u-row:not(.on){background:rgba(118,118,128,.07)}}
 .u-ava{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:#E8E8ED
   center/cover no-repeat;color:var(--ink-2);font-size:15px;font-weight:600}
@@ -246,6 +256,10 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 [data-testid="stCode"] pre{background:var(--field) !important;padding:16px 18px;border:0;border-radius:12px}
 [data-testid="stCode"] pre :is(code,code *){font-family:Pretendard,sans-serif !important;font-size:14px;line-height:1.65;color:var(--ink) !important}
 [class*="st-key-paper_"]{background:var(--field);border-radius:10px;padding:16px 18px}
+.st-key-fr_paper{background:var(--field);border-radius:10px;padding:16px 18px;max-height:620px;overflow:auto}
+.st-key-fr_paper [data-testid="stMarkdownContainer"] :is(p,li){font-size:14px} .st-key-fr_paper p:has(>strong:only-child){margin:10px 0 6px}
+.st-key-fr_paper table{width:100%;background:var(--card)} .stApp .st-key-fr_paper :is(td,th){font-size:13px;padding:6px 10px;line-height:1.45}
+.stApp .st-key-fr_paper th{color:var(--ink-2);font-weight:600;white-space:nowrap} .stApp .st-key-fr_paper td:first-child{white-space:nowrap}
 
 .u-row.kpi .t{flex:1.2;min-width:0} .u-row.kpi .m{flex:1} .u-row.kpi .n{flex:none;width:150px;text-align:right;font-size:13px;color:var(--ink-2)}
 .u-row.kpi .n b{font-weight:600;color:var(--ink);font-size:15px} .u-row.kpi .p{flex:none;width:52px;text-align:right;font-size:13px;color:var(--ink-2)}

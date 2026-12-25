@@ -102,6 +102,32 @@ def draft_section(report_kind: str, title: str, instruction: str, data: dict, cu
     return _clean(_call(SYSTEM.get(lang, SYSTEM["ko"]), prompt))
 
 
+def draft_final(title: str, guide: str, data: str, current: str, source: str, rules: list[str], words: list[str], lang: str = "ko") -> str:
+    """One section of the final report in its learned layout. `data` is the section as the program fills it in (tables and all),
+    `source` the same section of the version to follow, when there is one."""
+    if lang == "ko":
+        prompt = (f"보고서 종류: 정부 최종보고서\n섹션: {title}\n이 절에 들어갈 것: {guide}\n\n쓰는 규칙:\n" + "\n".join(f"- {x}" for x in rules)
+                  + ("\n- 이름과 말은 괄호 앞의 표기로만 씀: " + ", ".join(words) if words else "")
+                  + "\n- '□ 소제목' 줄과 표의 칸은 자료에 있는 그대로 두고, '✎'가 있는 줄과 빈칸을 채움. 채울 근거가 없으면 그 줄의 '✎'를 그대로 남김"
+                  + "\n- [별첨 n]과 '[사진 4]' 줄은 그대로 둠\n")
+        prompt += (f"\n기준본의 이 절 (숫자, 이름, 순서는 이것을 그대로 따르고 우리말 보고서 문체로 옮김):\n{source}\n" if source.strip() else "")
+        prompt += f"\n프로그램 자료로 채운 이 절:\n{data}\n"
+        if current.strip() and current.strip() != data.strip():
+            prompt += f"\n지금 써 둔 글 (맞는 내용은 살림):\n{current}\n"
+    else:
+        prompt = (f"Report: final report for a public office\nSection: {title}\nWhat belongs in it: {guide}\n\nRules:\n" + "\n".join(f"- {x}" for x in rules)
+                  + ("\n- Names and words only in the form before the bracket: " + ", ".join(words) if words else "")
+                  + "\n- Keep the '□' heading lines and the table columns as they are; fill in the lines with '✎' and the empty cells. "
+                    "Where nothing supports an answer, leave the '✎' in place\n- Keep [Annex n] and '[Photos 4]' lines\n")
+        prompt += (f"\nThis section in the version to follow (same numbers, names and order, in English report style):\n{source}\n" if source.strip() else "")
+        prompt += f"\nThis section as the program's data fills it in:\n{data}\n"
+        if current.strip() and current.strip() != data.strip():
+            prompt += f"\nWhat is written now (keep what is right):\n{current}\n"
+    system = SYSTEM.get(lang, SYSTEM["ko"]).replace("'#' 제목은 쓰지 않는다 (섹션 제목은 이미 있다). ", "섹션 제목은 이미 있으니 다시 쓰지 않는다. ").replace(
+        "no '#' headings (the section title already exists), ", "do not repeat the section title, ")
+    return _clean(_call(system, prompt, max_tokens=6000))
+
+
 def summarize_intake(startup: str, profile: dict, qa: list[tuple[str, str, str]], notes: str,
                      lang: str = "ko") -> tuple[str, dict]:
     """Interview notes -> (summary Markdown, suggested directory fields)."""
