@@ -170,6 +170,7 @@ S = {
     "dropped": ("These kept meetings no longer fit the setup and were dropped: ", "지금 설정에 맞지 않아 빠진 미팅: "),
     "last_run": ("Current schedule: {n} meetings", "지금 일정: 미팅 {n}개"),
     # results
+    "gen_need": ("Add startups and hosts first.", "스타트업과 호스트를 먼저 넣어 주세요."),
     "gen_first": ("Generate a schedule first.", "먼저 일정을 생성해 주세요."),
     "day": ("Day", "일차"),
     "setup_changed": ("Setup changed since this schedule was generated. Generate again to apply the changes.",

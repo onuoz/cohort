@@ -660,8 +660,9 @@ def page():
     if progs:
         at = s.get("ppl_pid") if s.get("ppl_pid") in progs else next(iter(progs))
         if len(progs) > 1:
+            names = ui.distinct({i: progs[i].get("name") or i for i in sorted(progs)})
             at = scope.selectbox(T("program"), list(progs), index=list(progs).index(at), key="ppl_prog", width=250,
-                                 label_visibility="collapsed", format_func=lambda i: progs[i].get("name") or i)
+                                 label_visibility="collapsed", format_func=lambda i: names.get(i, i))
         if at != s.get("ppl_pid"):   # another program: its own list, event and first keyword
             for k in ("ppl_kw", "ppl_found", "ppl_shown", "ppl_ev_name", "ppl_ev_start", "ppl_ev_end", "ppl_sel"):
                 s.pop(k, None)

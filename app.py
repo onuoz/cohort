@@ -2537,7 +2537,7 @@ def cb_pick():
 
 def cb_new():
     S, s = store(), ss()
-    name = (s.get("new_ev_name") or "").strip() or "New matching event"
+    name = (s.get("new_ev_name") or "").strip() or T("ws_new")
     src = s.get("new_ev_from", "blank")
     if src == "copy":
         d = project_dict(live=False)
@@ -2559,10 +2559,17 @@ def cb_archive():
         ss().event_id, ss().del_confirm = None, False
 
 
+def event_names(events: list) -> dict:
+    """id -> name of the shared events, in the order given. Two with the same name are numbered from the oldest."""
+    old = sorted(events, key=lambda e: e.get("created_at") or 0)
+    names = ui.distinct({e["id"]: e["name"] or T("ws_new") for e in old})
+    return {e["id"]: names[e["id"]] for e in events}
+
+
 def workspace_bar():
     """The page title, with the open event beside it. A new event and everything rare sit behind buttons."""
     S, s = store(), ss()
-    names = {e["id"]: e["name"] or "Untitled" for e in (S.list_events() if S else [])}
+    names = event_names(S.list_events() if S else [])
     team, down = s.get("event_id") in names, not S and bool(_secret("database", "url"))
     if down:
         st.error(T("ws_db_error", e=s.get("db_error", "")))
@@ -3116,6 +3123,8 @@ def generate_tab():
     row = st.container(horizontal=True, vertical_alignment="center", gap="medium")
     go = row.button(T("generate"), type="primary", disabled=bool(errors) or not startups or not hosts or not slots)
     last = row.empty()
+    if not startups or not hosts:
+        last.caption(T("gen_need"))
     if go:
         fixed, fixed_pol = [], []
         if s.result and s.result.get("meetings"):
@@ -3248,11 +3257,11 @@ def results_tab():
                            build_excel(cfg, slots, startups, hosts, meetings, s.statuses, now, polish,
                                        s.get("pol_notes", {})),
                            f"matching_schedule_{stamp}.xlsx",
-                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary", key="dl_xlsx")
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary", on_click="ignore", key="dl_xlsx")
         ui.head(T("dl_csv"))
         st.download_button(T("dl_go"),
                            meetings_table(cfg, meetings, s.statuses, now, hosts).to_csv(index=False).encode("utf-8-sig"),
-                           f"meetings_{stamp}.csv", "text/csv", key="dl_csv")
+                           f"meetings_{stamp}.csv", "text/csv", on_click="ignore", key="dl_csv")
 
 
 # --------------------------------------------------------------------------------------
@@ -3923,7 +3932,7 @@ def matching_stats(event_ids: list) -> dict:
 def event_choices() -> list:
     S = store()
     if S:
-        return [(e["id"], e["name"] or "Untitled") for e in S.list_events()]
+        return list(event_names(S.list_events()).items())
     r = ss().get("result")
     return [("current", ss().get("ev_name") or "Business matching")] if r and r.get("meetings") else []
 
@@ -5397,7 +5406,7 @@ def onsite_page():
                      "outs": [[f"{o.get('startup')}|{o.get('partner')}", o.get("type")] for o in prog.get("outcomes") or []]},
                key="onsite", default=None)
     if S:
-        names = {e["id"]: e["name"] or "Untitled" for e in S.list_events()}
+        names = event_names(S.list_events())
         if len(names) > 1 and ss().get("event_id") in names:
             ss().ev_pick = ss().event_id
             st.selectbox(T("on_pick"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick", on_change=cb_pick)

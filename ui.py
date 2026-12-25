@@ -45,6 +45,15 @@ def esc(v) -> str:
     return html.escape("" if v is None else str(v))
 
 
+def distinct(names: dict) -> dict:
+    """id -> name for a picker, with a number after a name that was used before: a picker finds a choice by its text."""
+    seen, out = {}, {}
+    for k, n in names.items():
+        seen[n] = seen.get(n, 0) + 1
+        out[k] = n if seen[n] == 1 else f"{n} ({seen[n]})"
+    return out
+
+
 def style() -> None:
     """The shared look; call once per run, before anything is drawn."""
     st.html(f"<style>{CSS.read_text(encoding='utf-8')}{KO_CSS if lang() == 'ko' else ''}</style>")

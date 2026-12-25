@@ -1600,7 +1600,7 @@ def tab_stages(d: dict, g: int):
         return
     with ui.card("pg_check"):   # the checklist of one stage
         a, b = st.columns([2, 1], vertical_alignment="center")
-        names = {s_["id"]: s_["name"] for s_ in out}
+        names = ui.distinct({s_["id"]: s_["name"] for s_ in out})
         k = wkey("pg_w", "ckpick")
         drop_if_invalid(k, lambda v: v in names)
         first_open = next((s_["id"] for s_ in out if s_["status"] == "doing"), out[0]["id"])
