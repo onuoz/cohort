@@ -2920,7 +2920,7 @@ def summary_tab():
     r = s.result
     if not r or not r.get("meetings"):
         with ui.card("no_sum"):
-            ui.empty(T("gen_first"))
+            ui.empty(T("gen_first"), T("gen_first_d"))
         return
     cfg = EventConfig(**r["cfg"])
     startups, _ = parse_parties(r["s_df"], "startup", cfg.labels)
@@ -3175,7 +3175,7 @@ def results_tab():
     r = s.result
     if not r or not r.get("meetings"):
         with ui.card("no_board"):
-            ui.empty(T("gen_first"))
+            ui.empty(T("gen_first"), T("gen_first_d"))
         return
     cfg = EventConfig(**r["cfg"])
     slots = build_slots(cfg)
@@ -4092,11 +4092,18 @@ PF_PH = {"Founded": "2021", "Employees": "12", "Location": "서울 강남구", "
          "Revenue": "3억 원 (2024)", "Deck": "https://", "Booth": "A-12"}
 
 
+def pf_long(v) -> bool:
+    """More than a one-line box can show: several lines, or a long sentence (an address stays on one line)."""
+    v = str(v or "").strip()
+    return "\n" in v or (len(v) > 60 and " " in v)
+
+
 def pf_box(where, kind: str, rid: str, field: str, cur: str, reg: dict) -> None:
     """One profile field. Its key carries a generation, so a value changed elsewhere (a teammate, an import)
     draws the box again from the directory instead of showing what the box held before."""
     gen, ep = ss().get("pf_gen", 0), ss().setdefault("pf_ep", {})
-    base = f"{kind}|{rid}|{field}"
+    area = field in company.LONG or pf_long(cur)
+    base = f"{kind}|{rid}|{field}" + ("|area" if area and field not in company.LONG else "")
     key = f"pf{gen}.{ep.get(base, 0)}|{base}"
     e = (ss().get("pf_reg") or {}).get(key)
     if e and key in ss() and ss()[key] == e["shown"] and pf_norm(kind, field, e["shown"]) != cur:
@@ -4115,8 +4122,8 @@ def pf_box(where, kind: str, rid: str, field: str, cur: str, reg: dict) -> None:
         opts = OUTREACH + ([cur] if cur and cur not in OUTREACH else [])
         v = where.selectbox(lab, opts, index=opts.index(cur) if cur in opts else 0, key=key, help=hp,
                             format_func=outreach_label, disabled=viewer())
-    elif field in company.LONG:
-        v = where.text_area(lab, value=cur, key=key, help=hp, height=140 if field in ("Description", "Notes") else 96)
+    elif area:
+        v = where.text_area(lab, value=cur, key=key, help=hp, height="content" if cur else 96)
     else:
         ph = PF_PH.get(field)
         v = where.text_input(lab, value=cur, key=key, help=hp,
@@ -4125,17 +4132,48 @@ def pf_box(where, kind: str, rid: str, field: str, cur: str, reg: dict) -> None:
 
 
 def pf_fields(kind: str, rid: str, r: dict, fields: list[str], reg: dict) -> None:
-    """Short fields two to a row; sentences and longer texts across the whole width."""
-    row, i = None, 0
+    """Short fields two to a row; sentences and longer texts across the whole width, once the open row is full."""
+    row, i, later = None, 0, []
+
+    def box(where, f):
+        pf_box(where, kind, rid, f, r.get(f, "") or "", reg)
+
     for f in fields:
-        if f in company.LONG or f in company.WIDE:
-            pf_box(st, kind, rid, f, r.get(f, "") or "", reg)
-            row, i = None, 0
+        if f in company.LONG or f in company.WIDE or pf_long(r.get(f)):
+            later.append(f)
+        else:
+            if i % 2 == 0:
+                row = st.columns(2)
+            box(row[i % 2], f)
+            i += 1
+        if i % 2 == 0:
+            for x in later:
+                box(st, x)
+            later = []
+    for x in later:
+        box(st, x)
+
+
+def pf_read(kind: str, r: dict, fields: list[str]) -> None:
+    """The same fields for someone who only looks: what is filled in, as text instead of boxes."""
+    say = {"Stage": stage_text, "Outreach": outreach_label}
+    cells, i, later = [], 0, []
+    for f in fields:
+        v = str(r.get(f) or "").strip()
+        if not v or f == "Logo":   # the logo is in the header
             continue
-        if row is None or i % 2 == 0:
-            row = st.columns(2)
-        pf_box(row[i % 2], kind, rid, f, r.get(f, "") or "", reg)
-        i += 1
+        cell = pf_cell(dir_label(f), say[f](v) if f in say else v)
+        if f in company.LONG or f in company.WIDE or pf_long(v):
+            later.append(f'<div class="w">{cell}</div>')
+        else:
+            cells.append(cell)
+            i += 1
+        if i % 2 == 0:
+            cells, later = cells + later, []
+    if cells + later:
+        st.html(f'<div class="pf-read">{"".join(cells + later)}</div>')
+    else:
+        st.caption(T("pf_none"))
 
 
 def pf_names(r: dict) -> list[str]:
@@ -4272,7 +4310,7 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
                 sub = (T("pt_wanted_by", n=want) if want else
                        " · ".join(x for x in (r.get("Contact"), r.get("Country")) if x))
                 side = outreach_label(r.get("Outreach") or "") if r.get("Outreach") else ""
-            ava = ui.avatar(name, thumbs.get(rid, ""), logos.get(str(r.get("Logo") or "").strip(), ""))
+            ava = ui.avatar(name, thumbs.get(rid, ""), logos.get(str(r.get("Logo") or "").strip(), ""), company=True)
             body = ui.pick_row(name, sub, kr, ava, esc(side), rid == cur, i)
             ui.tap(f"dl_{rid}", body, name, cb_dir_pick, (kind, rid))
     return cur
@@ -4430,7 +4468,7 @@ def pf_header(kind: str, rid: str, r: dict) -> None:
         url = web if web.lower().startswith(("http://", "https://")) else f"https://{web}"
         meta.append(f'<a href="{esc(url)}" target="_blank" rel="noopener">{esc(web.split("://")[-1].rstrip("/"))}</a>')
     with st.container(key="pf_head", horizontal=True, vertical_alignment="top", gap="small"):
-        st.html(f'<div class="pf-top">{ui.avatar(name, photo, "" if photo else pf_logo(r), big=True)}<div class="grow">'
+        st.html(f'<div class="pf-top">{ui.avatar(name, photo, "" if photo else pf_logo(r), big=True, company=True)}<div class="grow">'
                 f'<h2>{esc(name)}</h2><p>{" · ".join(meta)}</p>'
                 + (f'<div class="u-chips">{"".join(f"<span>{esc(c)}</span>" for c in chips)}</div>' if chips else "")
                 + "</div></div>")
@@ -4516,17 +4554,20 @@ def cb_pf_more(rid: str):
     ss()[f"pf_full_{rid}"] = not ss().get(f"pf_full_{rid}")
 
 
+def pf_cell(label: str, value: str) -> str:
+    """A name in grey with its value below; mail and web addresses can be clicked."""
+    lines = [x.strip() for x in str(value).splitlines() if x.strip()]
+    mails = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", value)
+    if mails and len("".join(mails)) >= len(re.sub(r"[\s,;/]", "", value)) * 0.8:   # only addresses
+        val = "<br>".join(f'<a href="mailto:{esc(m)}">{esc(m)}</a>' for m in mails)
+    else:
+        val = "<br>".join(f'<a href="{esc(x)}" target="_blank" rel="noopener">{esc(x.split("://", 1)[1].rstrip("/"))}</a>'
+                          if re.fullmatch(r"https?://\S+", x) else esc(x) for x in lines)
+    return f'<div class="pf-kv"><span>{esc(label)}</span><div>{val}</div></div>'
+
+
 def pf_kv_html(items: list[tuple[str, str]]) -> str:
-    cells = []
-    for label, value in items:
-        lines = [x.strip() for x in str(value).splitlines() if x.strip()]
-        mails = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", value)
-        if mails and len("".join(mails)) >= len(re.sub(r"[\s,;/]", "", value)) * 0.8:   # only addresses
-            val = "<br>".join(f'<a href="mailto:{esc(m)}">{esc(m)}</a>' for m in mails)
-        else:
-            val = "<br>".join(esc(x) for x in lines)
-        cells.append(f'<div class="pf-kv"><span>{esc(label)}</span><div>{val}</div></div>')
-    return '<div class="pf-kvs">' + "".join(cells) + "</div>"
+    return '<div class="pf-kvs">' + "".join(pf_cell(k, v) for k, v in items) + "</div>"
 
 
 def pf_overview(kind: str, r: dict) -> None:
@@ -4634,6 +4675,9 @@ def dir_profile_panel(kind: str, rid: str, where) -> None:
             if tab.open is False:
                 continue
             with tab:
+                if viewer():
+                    pf_read(kind, r, fields)
+                    continue
                 if g == "notes" and extra:
                     pf_fields(kind, rid, r, [f for f in fields if f not in extra], reg)
                     st.caption(T("pf_extra"))
@@ -4820,7 +4864,7 @@ def dir_outreach(view: pd.DataFrame) -> None:
         for r in rows:
             name = str(r.get("Organisation") or "")
             body = ui.pick_row(name, " · ".join(b for b in (r.get("Contact"), r.get("CES 위치")) if b), "",
-                               ui.avatar(name, "", logos.get(str(r.get("Logo") or "").strip(), "")),
+                               ui.avatar(name, "", logos.get(str(r.get("Logo") or "").strip(), ""), company=True),
                                outreach_dot(r.get("Outreach") or ""), r["_id"] == cur)
             ui.tap(f"or_{r['_id']}", body, name, cb_or_pick, (r["_id"],))
     r = next(x for x in rows if x["_id"] == cur)
@@ -5379,8 +5423,10 @@ def onsite_page():
     S, r = store(), ss().result
     if not r or not r.get("meetings"):
         ui.title(T("nav_onsite"))
-        with ui.card("no_floor"):
-            ui.empty(T("gen_first"))
+        with ui.card("no_floor", horizontal_alignment="center"):
+            ui.empty(T("gen_first"), T("on_first"))
+            if st.button(T("on_open")):
+                st.switch_page(PAGES["matching"])
     else:
         cfg = EventConfig(**r["cfg"])
         ui.title(T("nav_onsite"), cfg.name)

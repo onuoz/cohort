@@ -154,6 +154,8 @@ STR = {
                                                         "후속 미팅, MOU, PoC, 투자 등을 한 줄씩 적어요."),
     "o_date": ("Date", "일자"), "o_startup": ("Startup", "스타트업"), "o_partner": ("Partner", "파트너"),
     "o_type": ("Type", "유형"), "o_amount": ("Amount", "금액"), "o_note": ("Notes", "메모"),
+    "m_pick": ("Pick this program's matching event in Overview and its meetings are counted here.",
+               "개요 탭에서 비즈매칭 일정을 고르면 미팅 수가 여기에 나와요."),
     "m_title": ("Business matching", "비즈매칭"), "m_total": ("Meetings", "전체 미팅"), "m_done": ("Done", "완료"),
     "m_noshow": ("No-shows", "노쇼"), "m_up": ("Upcoming", "예정"), "m_partners": ("Partners", "파트너"),
     "rp_kind": ("Document", "문서"), "rp_proposal": ("Proposal", "제안서"), "rp_quote": ("Quote", "견적서"),
@@ -251,7 +253,8 @@ STR = {
 }
 
 STATUS = {"todo": ("Planned", "예정"), "doing": ("In progress", "진행 중"), "done": ("Done", "완료"), "hold": ("On hold", "보류")}
-STATUS_COLORS = {"todo": "#C7C7CC", "doing": "#2B65D9", "done": "#5BB283", "hold": "#E8A33D"}
+STATUS_COLORS = {"todo": "#C7C7CC", "doing": "#2B65D9", "done": "#34A562", "hold": "#F0932B"}   # as the dots in cohort.css
+STATUS_TONE = {"doing": "blue", "done": "green", "hold": "orange"}
 OUTCOMES = {"followup": ("Follow-up meeting", "후속 미팅"), "nda": ("NDA", "NDA"), "mou": ("MOU / LOI", "MOU·LOI"),
             "poc": ("PoC", "PoC"), "inv_review": ("Investment review", "투자 검토"),
             "inv_closed": ("Investment closed", "투자 유치"), "contract": ("Contract / sales", "계약·매출"),
@@ -1333,7 +1336,7 @@ def new_program_form():
     st.button(T("create"), type="primary", on_click=cb_create)
 
 
-def program_card(p: dict) -> str:
+def program_card(p: dict, alone: bool = False) -> str:
     """What a program shows in the list: its name, who it is for, and how far along it is."""
     d = p["data"]
     sm = stage_summary(d)
@@ -1344,7 +1347,7 @@ def program_card(p: dict) -> str:
         foot = ui.esc(T("next_due", s=say(sm["next"]["name"]), d=dday(pdate(sm["next"]["due"]))))
     else:
         foot = ui.esc(T("all_done")) if sm["n"] and sm["done"] == sm["n"] else ""
-    return (f'<div class="pg-card"><h3 class="u-head">{ui.esc(d.get("name"))}</h3>'
+    return (f'<div class="pg-card{" one" if alone else ""}"><h3 class="u-head">{ui.esc(d.get("name"))}</h3>'
             f'<p class="u-note">{ui.esc(d.get("client") or "")}</p><p class="u-note">{ui.esc(facts)}</p>'
             f'<div class="pg-foot">{ui.meter(sm["done"] / sm["n"] if sm["n"] else 0.0)}'
             f'<p class="u-note">{ui.esc(T("progress", d=sm["done"], n=sm["n"])) if sm["n"] else ""}</p>'
@@ -1369,9 +1372,10 @@ def hub():
         return bool(sm["n"]) and sm["done"] == sm["n"]
 
     progs = sorted(progs, key=finished)   # what is still running first; otherwise the order stays
-    for i in range(0, len(progs), 3):
-        for col, p in zip(st.columns(3), progs[i:i + 3]):
-            ui.tap(f"card_{p['id']}", program_card(p), T("open_x", n=p["data"].get("name") or ""), cb_open, (p["id"],), where=col)
+    per_row = min(3, len(progs))   # one or two programs use the whole width
+    for i in range(0, len(progs), per_row):
+        for col, p in zip(st.columns(per_row), progs[i:i + per_row]):
+            ui.tap(f"card_{p['id']}", program_card(p, len(progs) == 1), T("open_x", n=p["data"].get("name") or ""), cb_open, (p["id"],), where=col)
 
     # deadlines across every program: what is coming up, and apart from it what slipped by without being marked done
     t = today()
@@ -1637,19 +1641,19 @@ def timeline(stages: list[dict]) -> None:
         y=alt.Y("stage:N", sort=None, title=None, axis=alt.Axis(
             labelOverlap=False, labelLimit=220, labelFontSize=13, labelColor="#1D1D1F", labelPadding=14, domain=False, ticks=False)),
         color=alt.Color("status:N", title=None, scale=alt.Scale(domain=[L2(v) for v in STATUS.values()],
-                                                               range=list(STATUS_COLORS.values())),
-                        legend=alt.Legend(orient="top", offset=14, labelFontSize=12, labelColor="#6E6E73", symbolType="circle",
-                                          symbolSize=60, columnPadding=18)),
+                                                               range=list(STATUS_COLORS.values())), legend=None),
         tooltip=[alt.Tooltip("stage", title=T("col_stage")), alt.Tooltip("status", title=T("col_status")),
                  alt.Tooltip("a", title=T("col_start")), alt.Tooltip("b", title=T("col_due")),
                  alt.Tooltip("owner", title=T("col_owner"))])
+    used = {s_["status"] for s_ in tl}
+    st.html('<div class="u-legend">' + "".join(ui.dot(L2(v), STATUS_TONE.get(k, "")) for k, v in STATUS.items() if k in used) + "</div>")
     layers = [bars]
     if first <= today() <= last:
         now = pd.DataFrame({"t": [pd.Timestamp(today())], "n": [T("today")]})
         layers.append(alt.Chart(now).mark_rule(color="#86868B", strokeWidth=1).encode(x="t:T"))
         layers.append(alt.Chart(now).mark_text(baseline="bottom", dy=-5, fontSize=12, fontWeight=600, color="#6E6E73").encode(
             x="t:T", y=alt.value(0), text="n:N"))
-    st.altair_chart(alt.layer(*layers).properties(height=max(120, 28 * len(tl))).configure_view(strokeWidth=0), width="stretch")
+    st.altair_chart(alt.layer(*layers).properties(height=58 + 30 * len(tl)).configure_view(strokeWidth=0), width="stretch")
 
 
 def tab_startups(pid: str, d: dict):
@@ -1978,7 +1982,7 @@ def tab_kpi(pid: str, d: dict, g: int):
     match = matching_for(d)
     intakes = intake_map(pid)
     ui.section(T("m_title"), "" if match["events"] else T("no_events") if not (
-        API.get("event_choices") and API["event_choices"]()) else T("events_help"))
+        API.get("event_choices") and API["event_choices"]()) else T("m_pick"))
     if match["events"]:
         by = match["by"]
         ui.stats([(T("m_total"), match["total"]), (T("m_done"), by.get("Done", 0)), (T("m_noshow"), by.get("No-Show", 0)),

@@ -43,6 +43,7 @@
 .u-dot::before{content:"";width:7px;height:7px;border-radius:50%;background:#C7C7CC;flex:none}
 .u-dot.blue::before{background:var(--blue)} .u-dot.green::before{background:#34A562}
 .u-dot.orange::before{background:#F0932B} .u-dot.red::before{background:#E5484D}
+.u-legend{display:flex;flex-wrap:wrap;gap:4px 18px}
 .u-red{color:var(--red)} .u-orange{color:var(--orange)} .u-green{color:var(--green)} .u-blue{color:var(--blue)}
 .u-meter{display:block;height:4px;border-radius:2px;background:rgba(43,101,217,.14);overflow:hidden}
 .u-meter i{display:block;height:100%;border-radius:2px;background:var(--blue)}
@@ -176,6 +177,7 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 [data-testid="stColumn"]:has([class*="st-key-tap_card_"]) :is(.stVerticalBlock,[data-testid="stLayoutWrapper"]){height:100%}
 .pg-card{display:flex;flex-direction:column;min-height:158px}
 .pg-card .pg-foot{margin-top:auto;padding-top:20px}
+.pg-card.one{min-height:0}
 .pg-card .u-meter{margin-bottom:10px}
 .u-row{display:flex;align-items:center;gap:14px;min-height:56px;padding:10px 0;box-sizing:border-box}
 .u-row>.grow{flex:1;min-width:0}
@@ -211,9 +213,10 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 @media (hover:hover){[class*="st-key-picks_"] [class*="st-key-tap_"]:hover .u-row:not(.on){background:rgba(118,118,128,.07)}}
 .u-ava{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:#E8E8ED
   center/cover no-repeat;color:var(--ink-2);font-size:15px;font-weight:600}
-.u-ava.logo{width:44px;border-radius:10px;background:#fff center/84% auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
+.u-ava.co{width:44px;border-radius:10px}
+.u-ava.logo{padding:5px;box-sizing:border-box;background-color:#fff;background-size:contain;background-origin:content-box;box-shadow:inset 0 0 0 1px var(--line)}
 .u-ava.big{width:72px;height:72px;font-size:26px;letter-spacing:-.02em}
-.u-ava.logo.big{width:104px;border-radius:16px}
+.u-ava.co.big{border-radius:16px} .u-ava.logo.big{width:104px;padding:10px}
 .u-chips{display:flex;flex-wrap:wrap;gap:6px}
 .u-chips span{font-size:12px;font-weight:500;color:var(--ink-2);background:var(--field);border-radius:7px;padding:3px 9px}
 .pf-top{display:flex;gap:18px;align-items:center}
@@ -229,6 +232,8 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 .pf-facts b{display:block;font-size:15px;font-weight:600;color:var(--ink);line-height:1.35;word-break:keep-all}
 .pf-kvs{display:flex;flex-wrap:wrap;gap:14px 44px}
 .pf-kv div{font-size:15px;color:var(--ink);line-height:1.5;overflow-wrap:anywhere}
+.pf-read{display:grid;grid-template-columns:1fr 1fr;gap:20px 32px;padding:4px 0 6px} .pf-read>.w{grid-column:1/-1}
+.pf-read .pf-kv div{white-space:pre-line;word-break:keep-all}
 .pf-links{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:15px}
 .st-key-pf_head{flex-wrap:nowrap !important} .st-key-pf_head>:first-child{flex:1 1 auto;min-width:0}
 [class*="st-key-dots_"] button{width:36px;padding:0 !important}
@@ -259,6 +264,7 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 [class*="st-key-card_"] .u-stats{background:none;padding:0;border-radius:0;margin:0 -24px}
 .u-empty{text-align:center;padding:36px 16px;color:var(--ink-2);font-size:15px;line-height:1.6}
 .u-empty b{display:block;font-size:17px;font-weight:600;color:var(--ink);margin-bottom:4px}
+[data-testid="stElementContainer"]:has(.u-empty)+[data-testid="stElementContainer"]:has([data-testid="stButton"]){margin:-32px 0 44px}   /* the one button of an empty screen */
 
 /* ---------------------------------------------------------- tables, folds, messages, popovers, toasts */
 [data-testid="stDataFrame"]{border-radius:12px}
@@ -316,7 +322,8 @@ body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";pos
   [data-testid="stLayoutWrapper"]:has(>.st-key-ev_bar){width:100% !important;flex:1 0 100% !important;max-width:none}
   .st-key-ev_bar{width:100% !important;flex-wrap:nowrap !important;gap:10px !important}
   .st-key-ev_bar>.st-key-ev_pick{flex:1 1 0 !important;width:0 !important;min-width:0}
-  .pf-top{gap:14px} .u-ava.big{width:56px;height:56px;font-size:20px} .u-ava.logo.big{width:72px} .pf-top h2{font-size:21px}
+  .pf-top{gap:14px} .u-ava.big{width:56px;height:56px;font-size:20px} .u-ava.logo.big{width:72px;padding:7px} .pf-top h2{font-size:21px}
+  .pf-read{grid-template-columns:1fr;gap:16px}
   .pf-facts{grid-template-columns:repeat(2,1fr);row-gap:14px} .pf-facts>div:nth-child(odd){padding-left:1px}
   .u-row.wide .grow{display:block}
   .u-row.wide .d{max-width:none}

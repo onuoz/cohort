@@ -143,9 +143,9 @@ def initials(name: str, two: bool = False) -> str:
     return (words[0][:1] if words else "?").upper()
 
 
-def avatar(name: str, photo: str = "", logo: str = "", big: bool = False) -> str:
-    """A round photo, a logo on white, or the initials on grey."""
-    size = " big" if big else ""
+def avatar(name: str, photo: str = "", logo: str = "", big: bool = False, company: bool = False) -> str:
+    """A photo, a logo on white, or the initials on grey: round for a person, one same box for every company."""
+    size = (" co" if company else "") + (" big" if big else "")
     if photo or logo:
         kind = "" if photo else " logo"
         return (f'<div class="u-ava{kind}{size}" role="img" aria-label="{esc(name)}" '

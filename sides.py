@@ -692,7 +692,7 @@ def _paste_box(pid: str, eid: str | None) -> None:
     st.caption(T("paste_cap"))
     st.text_area(T("paste"), key=f"sd_txt_{pid}_{eid or 'new'}", height=150, placeholder=T("paste_ph"),
                  label_visibility="collapsed")
-    with st.container(horizontal=True):
+    with st.container(horizontal=True, vertical_alignment="center"):
         st.button(T("read_fill") if eid else T("read_new"), key=f"sd_read_{pid}_{eid or 'new'}", type="primary",
                   on_click=cb_read, args=(pid, eid))
         if not eid:
