@@ -453,7 +453,7 @@ def _overview(x: Data) -> str:
     work = [str(s.get("name")) for s in p.get("stages") or [] if s.get("name") and not re.search(
         r"제안|계약|견적|보고|정산|proposal|contract|quote|report|settle", str(s.get("name")), re.I)]
     if org or work:
-        boss = org or f"{MARK}"
+        boss = org or x.t(f"({MARK} 기관 이름)", f"({MARK} name of the organisation)")
         line = (f"- {esc(boss)}{particle(boss, '은') if org else '은'} 운영기관으로서 {esc(', '.join(work[:7]))} 업무를 수행함" if x.ko else
                 f"- {esc(boss)} ran the program: {esc(', '.join(work[:7]))}")
         out += ["", f"{x.t('□ 운영기관 및 주요 수행 업무', '□ Who ran it and what they did')}", "", line]

@@ -158,6 +158,11 @@ def P():
     return programs
 
 
+def plain_no(text: str) -> str:
+    """Ⅲ-7 as III-7: on screen the one-character numerals come wide in some fonts. The file keeps them."""
+    return text.translate({ord(c): x for c, x in zip(rc.ROMAN, rc.LATIN)})
+
+
 # ---------------------------------------------------------------- the document
 def layout(r: dict) -> str:
     """full or simple. A report saved before there was a choice keeps the short layout it was written in."""
@@ -528,14 +533,14 @@ def write(pid: str, d: dict, w, x: fr.Data) -> None:
         for ch, s in flat:
             if ch["no"] != last:
                 last = ch["no"]
-                st.html(f'<div class="u-cap">{fr.ROMAN[ch["no"] - 1]}. {ui.esc(ch["title"])}</div>')
+                st.html(f'<div class="u-cap">{rc.LATIN[ch["no"] - 1]}. {ui.esc(ch["title"])}</div>')
             n = waiting[s["key"]]
             body = ui.pick_row(s["title"], num=s["no"], on=s["key"] == cur, slim=True,
                                right=f'<span class="u-orange">{fr.MARK} {n}</span>' if n else '<i class="tick"></i>')
             ui.tap(f"fr_{s['key']}", body, s["title"], cb_section, (s["key"],))
     ch, s = next((ch, s) for ch, s in flat if s["key"] == cur)
     with ui.card("fr_open", right):
-        ui.head(f"{fr.ROMAN[ch['no'] - 1]}-{s['no']}. {s['title']}", fr.guide(cur, lang()))
+        ui.head(f"{rc.LATIN[ch['no'] - 1]}-{s['no']}. {s['title']}", fr.guide(cur, lang()))
         if cur in fr.COUNTS_IN:
             _counts_box(r, x, fr.COUNTS_IN[cur])
         if cur == "f_budget":
@@ -734,7 +739,7 @@ def _languages(rows: list[dict], a_ko: bool) -> None:
     with ui.card("folds_fr_side", gap=None):
         for i, x in enumerate(bad):
             n = len(x["only_a"]) + len(x["only_b"]) + len(x["names"])
-            with st.expander(f"{x['name']}. {x['a'] or x['b']}" + (f" · {n}" if n else ""), key=f"fr_x_{i}"):
+            with st.expander(f"{plain_no(x['name'])}. {x['a'] or x['b']}" + (f" · {n}" if n else ""), key=f"fr_x_{i}"):
                 if x["a"] is None or x["b"] is None:
                     st.html(f'<p class="u-note">{ui.esc(T("x_miss", f=na if x["b"] is None else nb))}</p>')
                     continue
