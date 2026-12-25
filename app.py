@@ -2246,10 +2246,10 @@ def cb_edit_lock():
 VIEW_SAFE = {"cb_more", "cb_dir_pick", "cb_pf_more", "cb_or_pick", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
              "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched"}
 VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths",
-                  "ppl_q", "ppl_sender")
+                  "ppl_q", "ppl_sender", "sd_find_")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
              "file_uploader", "checkbox", "toggle", "color_picker", "slider", "select_slider")
-RO_REV = 3
+RO_REV = 4
 
 
 def install_view_only() -> None:
@@ -2282,6 +2282,8 @@ def install_view_only() -> None:
                         k["disabled"] = True
                 elif not key.startswith(safe_keys):
                     k["disabled"] = True
+                    if name == "data_editor":   # and no empty last row to type in
+                        k["num_rows"] = "fixed"
             return orig(self, *a, **k)
         wrapped.__wrapped__ = orig
         wrapped.__name__ = name
@@ -5056,6 +5058,8 @@ def main():
     place_restore(nav)
     install_view_only()
     ss()["_viewer"] = not can_edit()
+    if viewer():
+        ui.view_style()
     init_dir()
     local_backup_restore()
     here = getattr(nav, "url_path", "") or "home"

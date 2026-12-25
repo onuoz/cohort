@@ -83,7 +83,7 @@ table.g{border-collapse:separate;border-spacing:0;min-width:100%}
 
 /* a meeting: a light tint of its partner's colour with a line of that colour at the side */
 .chip{flex:1;min-width:0;border-radius:8px;padding:3px 8px 3px 13px;text-align:left;cursor:grab;line-height:1.28;position:relative;
- background:var(--t,#F2F2F5);color:var(--ink);touch-action:none;display:flex;flex-direction:column;justify-content:center;
+ background:var(--t,#F2F2F5);color:var(--ink);touch-action:manipulation;-webkit-touch-callout:none;display:flex;flex-direction:column;justify-content:center;
  transition:transform .16s cubic-bezier(.2,.8,.2,1),box-shadow .16s,opacity .16s}
 .chip::before{content:"";position:absolute;left:4px;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--c,#C7C7CC)}
 .chip:hover{box-shadow:0 2px 10px rgba(0,0,0,.12)}
@@ -124,7 +124,7 @@ table.g{border-collapse:separate;border-spacing:0;min-width:100%}
 .tags,.stags{display:flex;flex-direction:column;align-items:flex-start}
 .tag,.stag{display:inline-flex;align-items:center;gap:6px;max-width:100%;border-radius:6px;padding:1px 6px;font-size:12px;line-height:1.45;color:var(--ink);
  white-space:nowrap;transition:background .12s}
-.tag{cursor:grab;touch-action:none}
+.tag{cursor:grab;touch-action:manipulation;-webkit-touch-callout:none}
 .stag{cursor:pointer}
 .tag:hover,.stag:hover{background:var(--zone)}
 .tag i{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
@@ -742,29 +742,39 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     return null;
   }
   function clearHot() { document.querySelectorAll(".fit,.push,.clash,.hot").forEach((e) => { if (e.classList.contains("cell") || e.classList.contains("tray") || e.classList.contains("stag")) e.classList.remove("fit", "push", "clash", "hot"); }); }
+  // A mouse picks a meeting up by moving it. A finger: a tap opens the menu, a swipe scrolls the page, and holding
+  // still for a moment picks the meeting up.
+  const HOLD = 350;
   function onDown(e) {
     const c = e.target.closest("[data-drag]");
-    if (!c || e.button > 0) return;
+    if (!c || e.button > 0 || !e.isPrimary) return;
+    if (drag) endDrag(true);
     closeMenu();
-    drag = { el: c, id: c.dataset.id, type: c.dataset.drag, x0: e.clientX, y0: e.clientY, started: false, tgt: null, plan: null };
-    try { c.setPointerCapture(e.pointerId); } catch (_) {}
+    const d = drag = { pid: e.pointerId, el: c, id: c.dataset.id, type: c.dataset.drag, x0: e.clientX, y0: e.clientY, started: false, tgt: null, plan: null, hold: 0, touch: e.pointerType === "touch" };
+    if (d.touch) d.hold = setTimeout(() => { if (drag === d) { d.hold = 0; lift(); } }, HOLD);
+    else try { c.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+  function lift() {
+    const it = drag.type === "m" ? S.meetings.find((m) => m.id === drag.id) : null;
+    if (it && it.lock) { drag.blocked = true; toast(tr("Pinned. Unpin it first to move it"), true); return; }
+    drag.started = true;
+    if (drag.type === "m") document.body.classList.add("dragging");   // shows where to drop it to unschedule it
+    const r = drag.el.getBoundingClientRect();
+    const g = drag.el.cloneNode(true); g.classList.add("ghost"); g.classList.remove("bad", "snap", "bump");
+    g.style.width = r.width + "px"; g.style.height = r.height + "px"; g.style.left = r.left + "px"; g.style.top = r.top + "px";
+    document.body.appendChild(g); drag.g = g; drag.w = r.width; drag.h = r.height;
+    drag.dx = drag.x0 - r.left; drag.dy = drag.y0 - r.top;
+    drag.el.classList.add("lift");
+    drag.el.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });   // also when new data redraws the board meanwhile
+    const hint = document.createElement("div"); hint.className = "hint"; hint.style.display = "none"; document.body.appendChild(hint); drag.hint = hint;
   }
   function onMove(e) {
-    if (!drag) return;
-    if (drag.blocked) return;
+    if (!drag || drag.blocked || e.pointerId !== drag.pid) return;
     if (!drag.started) {
-      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
-      const it = drag.type === "m" ? S.meetings.find((m) => m.id === drag.id) : null;
-      if (it && it.lock) { drag.blocked = true; toast(tr("Pinned. Unpin it first to move it"), true); return; }
-      drag.started = true;
-      if (drag.type === "m") document.body.classList.add("dragging");   // shows where to drop it to unschedule it
-      const r = drag.el.getBoundingClientRect();
-      const g = drag.el.cloneNode(true); g.classList.add("ghost"); g.classList.remove("bad", "snap", "bump");
-      g.style.width = r.width + "px"; g.style.height = r.height + "px";
-      document.body.appendChild(g); drag.g = g; drag.w = r.width; drag.h = r.height;
-      drag.dx = drag.x0 - r.left; drag.dy = drag.y0 - r.top;
-      drag.el.classList.add("lift");
-      const hint = document.createElement("div"); hint.className = "hint"; hint.style.display = "none"; document.body.appendChild(hint); drag.hint = hint;
+      const far = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0);
+      if (drag.hold) { if (far > 9) { clearTimeout(drag.hold); drag = null; } return; }   // a swipe
+      if (far < 5) return;
+      lift(); if (drag.blocked) return;
     }
     const t = targetAt(e.clientX, e.clientY);
     const key = t ? t.type + (t.k != null ? t.k : "") + "|" + (t.t || "") : "";
@@ -790,7 +800,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
       drag.g.style.left = (e.clientX - drag.dx) + "px"; drag.g.style.top = (e.clientY - drag.dy) + "px";
     }
     if (drag.hint && drag.hint.style.display !== "none") {
-      const hx = Math.min(e.clientX + 16, window.innerWidth - 310), hy = Math.min(e.clientY + 18, window.innerHeight - 90);
+      const hx = Math.min(e.clientX + 16, window.innerWidth - 310), hy = drag.touch ? Math.max(4, e.clientY - drag.hint.offsetHeight - 52) : Math.min(e.clientY + 18, window.innerHeight - 90);   // above the finger
       drag.hint.style.left = hx + "px"; drag.hint.style.top = hy + "px";
     }
     autoScroll(e);
@@ -828,11 +838,13 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
   }
   function endDrag(cancel) {
     if (!drag) return;
-    const d = drag; drag = null; clearHot();
+    const d = drag; drag = null; clearHot(); clearTimeout(d.hold);
     document.body.classList.remove("dragging");
     if (d.g) d.g.remove(); if (d.hint) d.hint.remove();
     if (d.el) d.el.classList.remove("lift");
     if (d.blocked) return;
+    if (!d.started && cancel) return;
+    tapped = !d.started;
     if (!d.started) { if (d.type === "h") { setFocus(d.id); const t = document.querySelector('.tag[data-id="' + CSS.escape(d.id) + '"][data-k="' + d.el.dataset.k + '"]') || document.getElementById("q"); openPartner(d.id, t); } else openMenu(d.el); return; }
     if (cancel || !d.plan) return;
     const p = d.plan;
@@ -1201,16 +1213,20 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
 
   // ---------------- misc ----------------
   function toast(t, bad) { const e = document.getElementById("toast"); e.textContent = t; e.className = "toast on" + (bad ? " bad" : ""); clearTimeout(tt); tt = setTimeout(() => (e.className = "toast"), 3600); }
-  document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#menu")) { if (menuFor && !e.target.closest("[data-drag]")) closeMenu(); onDown(e); } });
+  let tapped = false, inMenu = false;   // the menu may open right under the finger: the rest of that tap must not press it
+  document.addEventListener("touchend", (e) => { if (tapped && e.cancelable) e.preventDefault(); tapped = false; }, { passive: false });
+  document.addEventListener("touchmove", (e) => { if (drag && drag.started && e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener("contextmenu", (e) => { if (drag && drag.started) e.preventDefault(); });
+  document.addEventListener("pointerdown", (e) => { inMenu = !!e.target.closest("#menu"); if (!inMenu) { if (menuFor && !e.target.closest("[data-drag]")) closeMenu(); onDown(e); } });
   document.addEventListener("pointermove", onMove);
-  document.addEventListener("pointerup", () => endDrag(false));
-  document.addEventListener("pointercancel", () => endDrag(true));
+  document.addEventListener("pointerup", (e) => { if (drag && e.pointerId === drag.pid) endDrag(false); });
+  document.addEventListener("pointercancel", (e) => { if (drag && e.pointerId === drag.pid) endDrag(true); });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { if (drag) endDrag(true); else if (!document.getElementById("menu") && full) setFull(false); closeMenu(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
   });
   document.addEventListener("click", (e) => {
-    const mb = e.target.closest("#menu button"); if (mb) { menuClick(mb); return; }
+    const mb = e.target.closest("#menu button"); if (mb) { if (inMenu || !e.detail) menuClick(mb); return; }   // detail 0: the keyboard
     const fm = e.target.closest("[data-fmore]"); if (fm) { const k = +fm.dataset.fmore; if (openFree.has(k)) openFree.delete(k); else openFree.add(k); render(); return; }
     const wm = e.target.closest("[data-wmore]"); if (wm) { const k = +wm.dataset.wmore; if (openWait.has(k)) openWait.delete(k); else openWait.add(k); render(); return; }
     const sg = e.target.closest("[data-stag]"); if (sg && !drag) { setFocus(focusQ === sg.dataset.stag ? "" : sg.dataset.stag); return; }

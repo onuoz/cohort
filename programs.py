@@ -1350,7 +1350,7 @@ def hub():
     progs = docs.list("program", with_data=True)
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         ui.title(T("programs"))
-        with st.popover(T("new_program"), type="primary"):
+        with st.popover(T("new_program"), type="primary", key="ed_new"):
             new_program_form()
     if not progs:
         with ui.card("hub_empty", horizontal_alignment="center"):
@@ -1486,7 +1486,7 @@ def tab_overview(pid: str, d: dict):
                                          placeholder=T("pick"))
         else:
             c8.caption(T("no_events"))
-    with st.popover(T("delete_prog"), type="tertiary", key="quiet_pg_del"):
+    with st.popover(T("delete_prog"), type="tertiary", key="quiet_ed_pg_del"):
         st.checkbox(T("delete_confirm"), key="pg_del_ok")
         st.button(T("delete_prog"), on_click=cb_delete, args=(pid,), disabled=not ss().get("pg_del_ok"))
 
@@ -1523,7 +1523,7 @@ def tab_stages(d: dict, g: int):
         top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
         ui.head(T("timeline"), where=top)
         chart = st.container()   # drawn after the table below has been read, so an edit shows at once
-    with top.popover(T("sched_add")):
+    with top.popover(T("sched_add"), key="ed_sched"):
         st.text_input(T("sched_name"), key="sc_name", placeholder=T("sched_ph"))
         a, b = st.columns(2)
         a.date_input(T("sched_from"), value=today() + timedelta(days=1), key="sc_from")
@@ -1533,7 +1533,7 @@ def tab_stages(d: dict, g: int):
         st.button(T("sched_go"), type="primary", on_click=cb_sched_add, key="sc_go")
     labels = [L2(v) for v in STATUS.values()]
     with ui.card("pg_stages"):
-        ui.head(T("stages_t"), T("stages_help"))
+        ui.head(T("stages_t"), how(T("stages_help")))
         table_box("pg_w", st, "stages", stage_rows, STAGE_COLS, stages_to_doc(g),
                   num_rows="dynamic", hide_index=True, width="stretch", height="content",
                   column_config={"id": None,
@@ -1558,8 +1558,8 @@ def tab_stages(d: dict, g: int):
                            key=k, label_visibility="collapsed")
         table_box("pg_w", st, f"ck_{pick}", checklist_rows(pick), ["done", "text"], checklist_to_doc(pick),
                   num_rows="dynamic", hide_index=True, width="stretch",
-                  column_config={"done": st.column_config.CheckboxColumn(T("ck_done"), width="small"),
-                                 "text": st.column_config.TextColumn(T("ck_item"), width="large")})
+                  column_config={"done": st.column_config.CheckboxColumn(T("ck_done"), width=72),
+                                 "text": st.column_config.TextColumn(T("ck_item"), width=900)})
         items = next((s_.get("checklist", []) for s_ in d.get("stages") or [] if s_["id"] == pick), [])
         ui.head(T("checklist"), T("ck_count", d=sum(1 for x in items if x["done"]), n=len(items)), where=a)
 
@@ -1621,7 +1621,7 @@ def tab_startups(pid: str, d: dict):
     top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
     head = top.container()
     bar = top.container(horizontal=True, vertical_alignment="center", width="content")
-    with bar.popover(T("choose"), width="content"):
+    with bar.popover(T("choose"), width="content", key="ed_choose"):
         k = f"{wkey('pg_w', 'startups')}_{w.epochs.get('startups_ms', 0)}"
         drop_if_invalid(k, lambda v: all(n in opts for n in v or []))
         d["startups"] = st.multiselect(T("pick_startups"), opts, default=[n for n in d.get("startups") or [] if n in opts],
@@ -1716,7 +1716,7 @@ def tab_intake(pid: str, d: dict, g: int):
               f'{ui.meter(done / len(srows))}</div>')
     with top.container(horizontal=True, vertical_alignment="center", width="content"):
         todo = [n for n in names if intakes.get(norm(n), {}).get("status") != "done"]
-        with st.popover(T("ik_bulk")):
+        with st.popover(T("ik_bulk"), key="ed_ik_bulk"):
             if not todo:
                 st.caption(T("ik_bulk_none"))
             else:
@@ -1728,7 +1728,7 @@ def tab_intake(pid: str, d: dict, g: int):
                 st.date_input(T("ik_bulk_date"), value=None, key=f"ik_bulk_date_{pid}")
                 st.button(T("ik_bulk_go", n=len(chosen)), key=f"ik_bulk_go_{pid}", type="primary", width="stretch",
                           disabled=not chosen, on_click=cb_intake_bulk, args=(pid, d, chosen))
-        with st.popover(T("ik_questions")):
+        with st.popover(T("ik_questions"), key="ed_ik_q"):
             st.caption(T("ik_q_help"))
             table_box("pg_w", st, "questions", lambda data: data.get("questions") or [], ["id", "section", "text"],
                       questions_to_doc(g), num_rows="dynamic", hide_index=True, width="stretch",
@@ -1759,7 +1759,7 @@ def tab_intake(pid: str, d: dict, g: int):
     bar = st.container(horizontal=True, vertical_alignment="center")
     c1 = c2 = c3 = bar
     if ai.available():
-        if c1.button(T("ik_ai"), key=f"ik_{rg}_ai", type="primary"):
+        if c1.button(T("ik_ai"), key=f"ed_ik_{rg}_ai", type="primary"):
             qa = [(q.get("section", ""), q["text"], (r.get("answers") or {}).get(q["id"], "")) for q in d.get("questions") or []]
             profile = {k_: srow.get(k_) for k_ in ("name", "kr", "tags", "stage", "one_liner")}
             try:
@@ -1785,7 +1785,7 @@ def tab_intake(pid: str, d: dict, g: int):
             text_box("ik_w", st, T("ik_summary"), "summary", area=True, height=200, label_visibility="collapsed")
     sug = r.get("suggest") or {}
     if sug:
-        with st.expander(T("ik_suggest")):
+        with st.expander(T("ik_suggest"), key=f"ed_ik_{rg}_sug"):
             fields = {"tags": "Tags", "stage": "Stage", "one_liner": "One-liner"}
             if sug.get("stage"):
                 sug = {**sug, "stage": company.normalize_stage(sug["stage"])}
@@ -1909,12 +1909,18 @@ def kpi_rows(vals: list[dict]) -> str:
     """Each indicator on one line: its name, how far along it is, and the numbers."""
     out = []
     for v in vals:
-        rate = v["rate"]
+        rate, now_ = v["rate"], "-" if v["actual"] in (None, "") else fmt_num(v["actual"])
+        nums = f"<b>{ui.esc(v['actual_s'])}</b>" if v["target_s"] == "-" else f"<b>{ui.esc(now_)}</b> / {ui.esc(v['target_s'])}"
         out.append(f'<div class="u-row kpi"><div class="t">{ui.esc(v["name"])}</div>'
                    f'<div class="m">{ui.meter(rate or 0.0)}</div>'
-                   f'<div class="n"><b>{ui.esc(v["actual_s"])}</b> / {ui.esc(v["target_s"])}</div>'
+                   f'<div class="n">{nums}</div>'
                    f'<div class="p">{"-" if rate is None else f"{rate * 100:.0f}%"}</div></div>')
     return f'<div class="u-lines">{"".join(out)}</div>'
+
+
+def how(text: str) -> str:
+    """A line on how to edit something: left out for a person who only looks."""
+    return "" if API.get("viewer") and API["viewer"]() else text
 
 
 def tab_kpi(pid: str, d: dict, g: int):
@@ -1932,10 +1938,10 @@ def tab_kpi(pid: str, d: dict, g: int):
     with ui.card("pg_kpi"):
         if vals:
             st.html(kpi_rows(vals))
-        with st.expander(T("kpi_edit"), expanded=not vals, key=f"kp_open_{pid}"):
+        with st.expander(T("kpi_edit"), expanded=not vals, key=f"ed_kpi_{pid}"):
             kpi_editor(d, g, {v["id"]: v for v in vals})
 
-    ui.section(T("out_title"), T("out_help"))
+    ui.section(T("out_title"), how(T("out_help")))
     olab = {k: L2(v) for k, v in OUTCOMES.items()}
     oinv = {v: k for k, v in olab.items()}
     table_box("pg_w", st, "outcomes", outcome_rows(olab), ["id", "date", "startup", "partner", "type", "amount", "note"],
@@ -2062,7 +2068,7 @@ def cb_org_save():
 
 def org_popover(where) -> None:
     o = org_info()
-    with where.popover(T("org_btn")):
+    with where.popover(T("org_btn"), key="ed_org"):
         st.caption(T("org_cap"))
         for a, b in (("name", "ceo"), ("biz_no", "tel"), ("biz_type", "biz_item"), ("email", "contact")):
             c1, c2 = st.columns(2)
@@ -2436,15 +2442,15 @@ def tab_report(pid: str, d: dict, g: int):
                                 r["sections"].get(k, ""), lang())
 
     top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom")
-    ui.section(T("rp_sections"), T("rp_help") + (" " + T("rp_quote_hint") if kind == "proposal" else ""), where=top.container())
+    ui.section(T("rp_sections"), how(T("rp_help") + (" " + T("rp_quote_hint") if kind == "proposal" else "")), where=top.container())
     bar = top.container(horizontal=True, vertical_alignment="center", width="content")
-    if bar.button(T("rp_fill_all"), key=f"rp_{rg}_fillall"):
+    if bar.button(T("rp_fill_all"), key=f"ed_rp_{rg}_fillall"):
         r["sections"] = {k: docgen.build_section(k, c) for k, _ in titles}
         r["auto"] = dict(r["sections"])
         w.rebase()
         st.rerun()
     if ai.available():
-        if bar.button(T("rp_ai_all"), key=f"rp_{rg}_aiall", type="primary"):
+        if bar.button(T("rp_ai_all"), key=f"ed_rp_{rg}_aiall", type="primary"):
             try:
                 with st.spinner(T("rp_ai_wait")):
                     for k, name in titles:
@@ -2461,12 +2467,12 @@ def tab_report(pid: str, d: dict, g: int):
             if k == "g_budget":
                 spend_box(d)
             row = st.container(horizontal=True)
-            if row.button(T("rp_fill"), key=f"rp_{rg}_fill_{k}", type="tertiary"):
+            if row.button(T("rp_fill"), key=f"ed_rp_{rg}_fill_{k}", type="tertiary"):
                 r["sections"][k] = docgen.build_section(k, c)
                 r.setdefault("auto", {})[k] = r["sections"][k]
                 w.rebase()
                 st.rerun()
-            if ai.available() and row.button(T("rp_ai"), key=f"rp_{rg}_ai_{k}", type="tertiary"):
+            if ai.available() and row.button(T("rp_ai"), key=f"ed_rp_{rg}_ai_{k}", type="tertiary"):
                 try:
                     with st.spinner(T("rp_ai_wait")):
                         r["sections"][k] = draft(k, name)

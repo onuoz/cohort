@@ -26,6 +26,21 @@ KO_CSS = """
 """
 
 
+# While someone only looks: what needs the edit mode is not there (its key starts with ed_, or it is a button that is
+# switched off), and the fields read as text
+VIEW_CSS = """
+[data-testid="stLayoutWrapper"]:has(>[class*="st-key-ed_"]),[class*="st-key-ed_"],[class*="st-key-quiet_ed_"],
+[data-testid="stLayoutWrapper"]:has(>.st-key-card_gm),
+[data-testid="stElementContainer"]:has([data-testid="stButton"] button:disabled),
+[data-testid="stColumn"]:has(+[data-testid="stColumn"] [class*="st-key-paper_"]){display:none !important}
+:is([data-testid="stTextInputRootElement"],[data-testid="stNumberInputContainer"]) input:disabled,
+[data-testid="stTextAreaRootElement"] textarea:disabled,[data-testid="stDateInputField"][data-disabled] *,
+[data-testid="stCheckbox"][data-disabled] p,[data-testid="stSelectbox"] [data-disabled] :is(input,span,div){color:var(--ink);-webkit-text-fill-color:var(--ink);opacity:1;cursor:default}
+:is(input,textarea):disabled::placeholder{color:transparent;-webkit-text-fill-color:transparent}
+:is([data-testid="stNumberInputContainer"],[data-testid="stDateInput"],[data-testid="stSelectbox"]) button:disabled{display:none}
+"""
+
+
 def esc(v) -> str:
     return html.escape("" if v is None else str(v))
 
@@ -33,6 +48,11 @@ def esc(v) -> str:
 def style() -> None:
     """The shared look; call once per run, before anything is drawn."""
     st.html(f"<style>{CSS.read_text(encoding='utf-8')}{KO_CSS if lang() == 'ko' else ''}</style>")
+
+
+def view_style() -> None:
+    """On top of style(), for the runs of someone who only looks."""
+    st.html(f"<style>{VIEW_CSS}</style>")
 
 
 def title(text: str, note: str = "", where=None) -> None:

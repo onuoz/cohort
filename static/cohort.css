@@ -265,6 +265,7 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 [data-testid="stDataFrameResizable"]{border-radius:12px;overflow:hidden}
 [data-testid="stExpander"]>details{border:0;border-radius:14px;background:var(--card)}
 [data-testid="stExpander"]>details>summary{padding:12px 18px;min-height:0;border-radius:14px;background:none}
+[data-testid="stExpander"]>details>summary:hover{background:none;color:var(--ink)}
 [data-testid="stExpander"]>details>summary p{font-size:14px;font-weight:500}
 [data-testid="stExpander"] [data-testid="stExpanderDetails"]{padding:4px 18px 18px}
 [class*="st-key-card_"] [data-testid="stExpander"]>details{background:none;border-radius:0}

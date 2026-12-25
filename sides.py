@@ -718,7 +718,7 @@ def tab(pid: str, d: dict) -> None:
         ss()[mem] = eid
     else:
         ui.section(names[eid], where=bar.container())
-    with bar.popover(T("add")):
+    with bar.popover(T("add"), key="ed_side"):
         _paste_box(pid, None)
     ev = d["sides"][eid]
     event_view(pid, d, eid, ev)
@@ -760,7 +760,7 @@ def manage_row(pid: str, eid: str, ev: dict) -> None:
         st.download_button(T("x_dl"), lambda: workbook(snap, lg), p.fname(ev.get("name") or T("new_name"), "xlsx"),
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=f"sd_x_{eid}",
                            on_click="ignore")
-        with st.popover(T("del"), type="tertiary", key="quiet_sd_del"):
+        with st.popover(T("del"), type="tertiary", key="quiet_ed_sd_del"):
             st.checkbox(T("del_ok"), key=f"sd_del_{eid}")
             st.button(T("del"), key=f"sd_delgo_{eid}", on_click=cb_delete_side, args=(pid, eid),
                       disabled=not ss().get(f"sd_del_{eid}"))
@@ -771,7 +771,7 @@ def info_view(pid: str, d: dict, eid: str, ev: dict) -> None:
 
     def box(where, f: str, **kw) -> str:
         return p.text_box("pg_w", where, T("f_" + f), f"side/{eid}/{f}", **kw)
-    with st.expander(T("paste")):
+    with st.expander(T("paste"), key=f"ed_side_paste_{eid}"):
         _paste_box(pid, eid)
     c = st.columns([3, 1.5, 1, 1])
     box(c[0], "name")
@@ -799,7 +799,7 @@ def info_view(pid: str, d: dict, eid: str, ev: dict) -> None:
 
 
 def _starter(eid: str, f: str, cap: str) -> None:
-    with st.container(horizontal=True, vertical_alignment="center"):
+    with st.container(key=f"ed_fill_{f}", horizontal=True, vertical_alignment="center"):
         st.button(T("b_fill"), key=f"sd_fill_{eid}_{f}", on_click=cb_fill, args=(eid, f))
         st.caption(T(cap))
 
@@ -857,7 +857,7 @@ def guests_view(pid: str, d: dict, eid: str, ev: dict) -> None:
         door_view(eid, ev)
         return
     left = partners_left(ev)
-    with st.container(horizontal=True, vertical_alignment="center"):
+    with st.container(key="ed_guests", horizontal=True, vertical_alignment="center"):
         with st.popover(T("g_paste")):
             st.caption(T("g_help"))
             st.text_area(T("g_paste"), key=f"sd_ppl_{eid}", height=160, placeholder=T("g_ph"), label_visibility="collapsed")
@@ -909,9 +909,9 @@ def todo_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     _rows_table(eid, "todo", ["done", "text", "due", "owner"],
                 lambda r: {"done": bool(r.get("done")), "text": r.get("text"), "due": p.pdate(r.get("due")), "owner": r.get("owner")},
                 lambda r: {"done": p.flag(r.get("done")), "text": p.txt(r.get("text")), "due": p.iso(r.get("due")), "owner": p.txt(r.get("owner"))},
-                {"done": st.column_config.CheckboxColumn(T("t_done"), width="small"),
-                 "text": st.column_config.TextColumn(T("t_text"), width="large"),
-                 "due": st.column_config.DateColumn(T("t_due"), format="YYYY-MM-DD"), "owner": st.column_config.TextColumn(T("t_owner"))},
+                {"done": st.column_config.CheckboxColumn(T("t_done"), width=72), "text": st.column_config.TextColumn(T("t_text"), width=560),
+                 "due": st.column_config.DateColumn(T("t_due"), format="YYYY-MM-DD", width=130),
+                 "owner": st.column_config.TextColumn(T("t_owner"), width=150)},
                 "text")
 
 
