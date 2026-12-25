@@ -1389,10 +1389,11 @@ def hub():
 
     def due_row(box, dd, p, s_, late: bool):
         key, name = f"{p['id']}_{s_.get('id')}", say(s_.get("name"))
-        body = ui.row(name, " · ".join(x for x in (p["data"].get("name"), s_.get("owner")) if x), wide=True, chevron=not late,
-                      left=when_tag(dd), act=late)
+        act = late and not (API.get("viewer") and API["viewer"]())   # its own button, instead of the arrow
+        body = ui.row(name, " · ".join(x for x in (p["data"].get("name"), s_.get("owner")) if x), wide=True, chevron=not act,
+                      left=when_tag(dd), act=act)
         r = ui.tap(f"due_{key}", body, T("open_x", n=name), cb_open, (p["id"],), where=box)
-        if late:
+        if act:
             r.button(T("mark_done"), key=f"act_done_{key}", on_click=cb_stage_done, args=(p["id"], s_.get("id")), type="tertiary")
 
     if past:

@@ -63,7 +63,7 @@ header.stAppHeader nav[data-testid="stTopNav"]{padding:0 0 0 20px;height:52px;al
 .stApp [data-testid="stTopNavLink"] :is(div,p){line-height:28px;height:28px;margin:0;display:block}
 [data-testid="stTopNavLink"]:hover,[data-testid="stTopNavLink"][aria-current="page"]{color:var(--ink) !important}
 [data-testid="stTopNavLink"][aria-current="page"] :is(p,span){font-weight:600}
-[data-testid="stSidebar"]{background:rgba(250,250,252,.96)}
+[data-testid="stSidebar"]{background:#FBFBFD}
 [data-testid="stSidebarNavLink"]{padding:12px 14px;border-radius:12px}
 [data-testid="stSidebarNavLink"] :is(p,span){font-size:17px;font-weight:500}
 .st-key-topbar{position:fixed;top:0;right:max(32px,calc(50vw - 600px));height:52px;z-index:999991;width:auto !important;gap:20px !important}
