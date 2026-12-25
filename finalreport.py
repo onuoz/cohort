@@ -158,9 +158,10 @@ COUNTS = {
     "mentoring": [("goal", "목표", "Goal"), ("one", "1:1", "One-to-one"), ("pitch", "피칭", "Pitch"), ("expert", "전문가", "Expert"),
                   ("note", "비고", "Notes")],
     "attendance": [("all", "대상", "Sessions"), ("here", "현장", "In person"), ("online", "온라인", "Online"), ("note", "비고", "Notes")],
-    "booth": [("visitors", "방문객(명)", "Visitors"), ("talks", "상담(건)", "Talks"), ("value", "상담액(USD)", "Talks value (USD)"),
+    "booth": [("item", "전시 품목", "On show"), ("visitors", "방문객(명)", "Visitors"), ("talks", "상담(건)", "Talks"), ("value", "상담액(USD)", "Talks value (USD)"),
               ("deals", "계약 추진액(USD)", "Deals under way (USD)"), ("note", "비고", "Notes")],
 }
+TYPED = ("item", "note")                      # the columns that hold words, not numbers
 COUNTS_IN = {"f_mentoring": "mentoring", "f_attendance": "attendance", "f_booth": "booth"}
 
 WORKSHOP = re.compile(r"워크숍|워크샵|교육|세미나|특강|클리닉|강연|패널|workshop|seminar|clinic|lecture|panel|bootcamp", re.I)
@@ -246,6 +247,24 @@ def left(text: str) -> int:
 _WEEK = "월화수목금토일"
 
 
+def brief(text) -> str:
+    """A company's one-line introduction the way a report table puts it: '…를 개발합니다.' as '…를 개발함', '…기술입니다.' as '…기술'."""
+    out = []
+    for t in re.split(r"(?<=[.!?])\s+", str(text or "").strip()):
+        t = t.rstrip(".! ")
+        m = re.search(r"([가-힣]?)([가-힣])니다$", t)
+        if m:
+            head = t[:-3]
+            if m[2] == "습":                    # 있습니다, 했습니다
+                t = head[:-1] + "도움" if m[1] == "돕" else head + "음"
+            elif m[2] == "입" and m[1] not in tuple("높줄보붙쓰직울들모먹섞녹끓속"):   # '이다' after a noun; 높입니다 is a verb
+                t = head
+            elif (ord(m[2]) - 0xAC00) % 28 == 17:   # a last ㅂ becomes ㅁ: 합니다, 바꿉니다
+                t = head + {"듭": "듦", "엽": "엶", "끕": "끎"}.get(m[2], chr(ord(m[2]) - 1))
+        out.append(t)
+    return ". ".join(out)
+
+
 def _venue(note) -> str:
     """A stage's note when it is where the stage took place ('Las Vegas'), '' when it is a reminder ('장소 확인 필요')."""
     t = str(note or "").strip()
@@ -274,7 +293,7 @@ class Data:
         self.plan = plan(self.setup, self.p, self.lang)
         self.words = words(self.setup, self.lang)
         self.annexes = annexes(self.setup, self.tpl, self.lang)
-        self.startups = [{**s, "name": self.name(s["name"])} for s in c["startups"]]
+        self.startups = [{**s, "name": self.name(s["name"]), "one_liner": brief(s.get("one_liner"))} for s in c["startups"]]
         self.n = len(self.startups)
         self.asof, self.start, self.end = _date(c.get("asof")), _date(self.p.get("start")), _date(self.p.get("end"))
 
@@ -601,17 +620,21 @@ def _booth(x: Data) -> str:
              [x.t("장소", "Place"), (show or {}).get("place") or MARK], [x.t("부스 위치 및 규모", "Booth and size"), MARK],
              [x.t("참가기업", "Startups"), x.of(x.n)]]
     cols = COUNTS["booth"]
-    rows, some = [], False
+    figures = [c[0] for c in cols if c[0] not in TYPED]
+    rows, some, unnamed = [], False, False
     for i, s in enumerate(x.startups, 1):
         v = x.count("booth", s["key"])
-        some = some or any(v.get(c[0]) not in (None, "") for c in cols)
-        rows.append([i, s["name"], s.get("one_liner") or ""] + [_i(v.get(c[0])) if c[0] != "note" else v.get("note") or "" for c in cols])
+        some = some or any(v.get(k) not in (None, "") for k in figures)
+        item = v.get("item") or (s.get("one_liner") if len(s.get("one_liner") or "") <= 30 else "")   # a sentence is no product name
+        unnamed = unnamed or not item
+        rows.append([i, s["name"], item or "", *(_i(v.get(k)) for k in figures), v.get("note") or ""])
     if some:
-        rows.append(["", x.t("합계", "Total"), ""] + [_i(sum(_n(x.count("booth", s["key"]).get(c[0])) for s in x.startups)) if c[0] != "note"
-                                                    else "" for c in cols])
+        rows.append(["", x.t("합계", "Total"), "", *(_i(sum(_n(x.count("booth", s["key"]).get(k)) for s in x.startups)) for k in figures), ""])
     out = [f"{x.t('□ 전시 개요', '□ The show')}", "", x.table([("구분", "Item"), ("내용", "Details")], facts), "",
            f"{x.t('□ 기업별 부스 운영 실적', '□ Results by startup')}", "",
-           x.table([("No", "No"), ("기업명", "Startup"), ("전시 품목", "Product")] + [(c[1], c[2]) for c in cols], rows, 1)]
+           x.table([("No", "No"), ("기업명", "Startup")] + [(c[1], c[2]) for c in cols], rows, 1)]
+    if unnamed:
+        out += ["", x.ask("위의 '기업별 숫자' 표에 전시 품목을 제품 이름으로 짧게 적기", "Name what each startup showed in the table of numbers by startup")]
     if not some:
         out += ["", x.ask("위의 '기업별 숫자' 표에 방문객과 상담 실적 채우기", "Fill in visitors and talks in the table of numbers by startup")]
     return "\n".join(out + _see(x, "press"))
@@ -747,9 +770,10 @@ def _sessions(x: Data) -> str:
     if not ev:
         return x.ask("단계·일정 탭이나 부대행사 탭에 행사를 넣으면 행사마다 틀이 만들어짐", "Events from the schedule or Side events each get a block here")
     out, first = [], ev[0]["date"]
+    span = (max(e["end"] for e in ev) - first).days + 1
+    daily = span <= 45 and sum((e["end"] - e["date"]).days + 1 for e in ev) >= span * .4   # a stay with something most days
     for e in ev:
-        n = (e["date"] - first).days + 1
-        tag = f"[Day {n}] " if (ev[-1]["end"] - first).days <= 45 else ""
+        tag = f"[Day {(e['date'] - first).days + 1}] " if daily else ""
         out += [f"□ {tag}{x.span(e['date'], e['end'], True)} {esc(e['name'])}", "",
                 x.table([("구분", "Item"), ("내용", "Details")],
                         [[x.t("대상", "For"), x.t(f"참여기업 {x.n}개사", x.of(x.n)) if e["kind"] != "side" else e.get("for") or MARK],

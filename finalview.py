@@ -407,7 +407,7 @@ def _counts_box(r: dict, x: fr.Data, what: str) -> None:
         old = (data.get("counts") or {}).get(what) or {}
         new = {}
         for y in recs:
-            v = {c[0]: p.txt(y.get(c[0])) if c[0] == "note" else p.num(y.get(c[0])) for c in cols}
+            v = {c[0]: p.txt(y.get(c[0])) if c[0] in fr.TYPED else p.num(y.get(c[0])) for c in cols}
             v = {a: b for a, b in v.items() if b not in (None, "")}
             if y.get("id") and v:
                 new[y["id"]] = v
@@ -417,11 +417,21 @@ def _counts_box(r: dict, x: fr.Data, what: str) -> None:
     fresh = ss().setdefault("fr_counts_open", {}).setdefault((ss()["rp_w"].id, what), not (r.get("counts") or {}).get(what))
     with st.expander(T("counts"), expanded=fresh, key=f"ed_fr_counts_{what}"):   # settled once: it must not fold while someone types
         st.caption(T("counts_cap"))
+        def column(c: tuple):
+            label, unit = re.fullmatch(r"([^()]+?)\s*(?:\((.+)\))?", L(c[1:][::-1])).groups()   # 상담액(USD): the unit waits in the tooltip
+            if c[0] in fr.TYPED:
+                return st.column_config.TextColumn(label, width=150 if c[0] == "item" else "medium")
+            return st.column_config.NumberColumn(label, min_value=0, width=94, help=unit)
         p.table_box("rp_w", st, f"counts_{what}", rows_of, ["id", "name"] + [c[0] for c in cols], to_doc, num_rows="fixed", hide_index=True,
                     width="stretch", height=min(420, 40 + 35 * max(1, len(startups))), placeholder="", column_config={
-                        "id": None, "name": st.column_config.TextColumn(T("c_startup"), disabled=True, width="medium"),
-                        **{c[0]: st.column_config.TextColumn(L(c[1:][::-1]), width="medium") if c[0] == "note" else
-                           st.column_config.NumberColumn(L(c[1:][::-1]), min_value=0, width="small") for c in cols}})
+                        "id": None, "name": st.column_config.TextColumn(T("c_startup"), disabled=True, width=150),
+                        **{c[0]: column(c) for c in cols}})
+
+
+def _shown(text: str) -> str:
+    """A section for the screen: small headings bold, no date taken for a numbered list and no dollar sign for a formula."""
+    t = re.sub(r"(?m)^(□.+)$", r"\n**\1**\n", text).replace("<br>", " · ").replace("$", "\\$")
+    return re.sub(r"(?m)^(\s*(?:[-*]\s+)?\d{1,4})\.(?=\s?\d)", r"\1\\.", t) or " "
 
 
 def _smaller(data: bytes) -> bytes | None:
@@ -556,7 +566,7 @@ def write(pid: str, d: dict, w, x: fr.Data) -> None:
             p.text_box("rp_w", st, s["title"], cur, area=True, height=300, label_visibility="collapsed")
         text = fr.rewrite(secs.get(cur) or "", x.words)
         with st.container(key="fr_paper"):     # how it reads, right under what is being typed
-            st.markdown(re.sub(r"(?m)^(□.+)$", r"\n**\1**\n", text).replace("<br>", " · ") or " ")
+            st.markdown(_shown(text))
         _photos_box(pid, cur, text, s["title"])
     now = {"sections": dict(secs), "setup": dict(r.get("setup") or {}), "front": front_of(r, d), "lang": lang(), "program": d}
     pics = {k: [(b, c) for b, c, _ in v] for k, v in (ss().get("fr_pics") or {}).get(pid, {}).items()}

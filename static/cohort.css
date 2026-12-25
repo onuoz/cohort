@@ -259,6 +259,7 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 .st-key-fr_paper{background:var(--field);border-radius:10px;padding:16px 18px;max-height:620px;overflow:auto}
 .st-key-fr_paper [data-testid="stMarkdownContainer"] :is(p,li){font-size:14px} .st-key-fr_paper p:has(>strong:only-child){margin:10px 0 6px}
 .st-key-fr_paper table{width:100%;background:var(--card)} .stApp .st-key-fr_paper :is(td,th){font-size:13px;padding:6px 10px;line-height:1.45}
+.st-key-fr_paper table:has(th:nth-child(7):last-child){table-layout:fixed} .stApp .st-key-fr_paper table:has(th:nth-child(7):last-child) :is(td,th){padding:6px 5px;white-space:normal}
 .stApp .st-key-fr_paper th{color:var(--ink-2);font-weight:600;white-space:nowrap} .stApp .st-key-fr_paper td:first-child{white-space:nowrap}
 
 .u-row.kpi .t{flex:1.2;min-width:0} .u-row.kpi .m{flex:1} .u-row.kpi .n{flex:none;width:150px;text-align:right;font-size:13px;color:var(--ink-2)}
