@@ -1,47 +1,48 @@
-# One calm trust blue for actions, white space, a grey scale for text, colour only where it carries meaning.
+# Quiet surfaces, one blue for actions, grey for everything secondary, colour only where it carries meaning.
+# The page grey, spacing and shared parts are in static/cohort.css; this file sets what widgets and tables draw themselves.
 [theme]
 base = "light"
 primaryColor = "#2B65D9"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F3F5F8"
-textColor = "#191F28"
+secondaryBackgroundColor = "#F5F5F7"
+textColor = "#1D1D1F"
 linkColor = "#2B65D9"
 linkUnderline = false
-borderColor = "#E5E8EB"
-showWidgetBorder = true
-dataframeBorderColor = "#E8EBF0"
-dataframeHeaderBackgroundColor = "#F7F8FA"
-dataframeHeaderTextColor = "#4E5968"
+borderColor = "#E5E5EA"
+showWidgetBorder = false
+dataframeBorderColor = "#ECECF0"
+dataframeHeaderBackgroundColor = "#FFFFFF"
+dataframeHeaderTextColor = "#6E6E73"
 baseRadius = "0.625rem"
-buttonRadius = "0.625rem"
+buttonRadius = "full"
 font = "Pretendard, sans-serif"
 headingFont = "Pretendard, sans-serif"
 headingFontWeights = [700, 700, 600, 600, 600, 600]
-headingFontSizes = ["2.25rem", "1.75rem", "1.5rem", "1.125rem", "1rem", "0.875rem"]
+headingFontSizes = ["2rem", "1.5rem", "1.25rem", "1.0625rem", "0.9375rem", "0.8125rem"]
 metricValueFontSize = "1.75rem"
-metricValueFontWeight = 700
+metricValueFontWeight = 600
 blueColor = "#2B65D9"
 blueTextColor = "#2B65D9"
-blueBackgroundColor = "#EBF1FD"
-greenColor = "#1FAE63"
-greenTextColor = "#0E7C45"
-greenBackgroundColor = "#E6F6EE"
+blueBackgroundColor = "#EAF0FC"
+greenColor = "#34A562"
+greenTextColor = "#1E7F45"
+greenBackgroundColor = "#E9F6EE"
 redColor = "#E5484D"
 redTextColor = "#C9343A"
-redBackgroundColor = "#FDECEC"
-orangeColor = "#F59E0B"
+redBackgroundColor = "#FDEDED"
+orangeColor = "#F0932B"
 orangeTextColor = "#A35200"
-orangeBackgroundColor = "#FFF3E0"
-yellowColor = "#F5B800"
+orangeBackgroundColor = "#FDF2E3"
+yellowColor = "#E8B100"
 yellowTextColor = "#8A6100"
-yellowBackgroundColor = "#FFF8DB"
+yellowBackgroundColor = "#FCF6DF"
 violetColor = "#7C5CFA"
 violetTextColor = "#5B3FD6"
 violetBackgroundColor = "#F1EDFF"
-grayColor = "#8B95A1"
-grayTextColor = "#4E5968"
-grayBackgroundColor = "#F2F4F6"
-chartCategoricalColors = ["#2B65D9", "#1FAE63", "#F59E0B", "#7C5CFA", "#E5484D", "#14A3B8", "#8B95A1", "#F5B800"]
+grayColor = "#8E8E93"
+grayTextColor = "#6E6E73"
+grayBackgroundColor = "#F2F2F4"
+chartCategoricalColors = ["#2B65D9", "#34A562", "#F0932B", "#7C5CFA", "#E5484D", "#14A3B8", "#8E8E93", "#E8B100"]
 
 # Pretendard (SIL Open Font License, see static/fonts/Pretendard-LICENSE.txt), served with the app so Korean text
 # looks the same on every computer.
@@ -66,7 +67,7 @@ url = "app/static/fonts/Pretendard-Bold.subset.woff2"
 weight = 700
 
 [client]
-toolbarMode = "viewer"
+toolbarMode = "minimal"
 
 [server]
 maxUploadSize = 20

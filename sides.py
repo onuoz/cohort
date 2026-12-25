@@ -18,6 +18,7 @@ from datetime import date, timedelta
 import streamlit as st
 
 import docgen
+import ui
 from i18n import lang
 
 STR = {
@@ -691,32 +692,33 @@ def _paste_box(pid: str, eid: str | None) -> None:
     st.caption(T("paste_cap"))
     st.text_area(T("paste"), key=f"sd_txt_{pid}_{eid or 'new'}", height=150, placeholder=T("paste_ph"),
                  label_visibility="collapsed")
-    with st.container(horizontal=True):
+    with st.container(horizontal=True, vertical_alignment="center"):
         st.button(T("read_fill") if eid else T("read_new"), key=f"sd_read_{pid}_{eid or 'new'}", type="primary",
-                  icon=":material/auto_fix_high:", on_click=cb_read, args=(pid, eid))
+                  on_click=cb_read, args=(pid, eid))
         if not eid:
             st.button(T("blank"), key=f"sd_blank_{pid}", type="tertiary", on_click=cb_blank, args=(pid,))
 
 
 def tab(pid: str, d: dict) -> None:
     evs = ordered(d.get("sides"))
-    st.caption(T("cap"))
     if not evs:
-        with st.container(border=True):
-            st.markdown(f"**{T('paste')}**")
+        with ui.card("sd_new"):
+            ui.head(T("paste"), T("cap"))
             _paste_box(pid, None)
         return
     ids = [k for k, _ in evs]
     names = {k: e.get("name") or T("new_name") for k, e in evs}
     mem = f"sd_open_{pid}"
     eid = ss().get(mem) if ss().get(mem) in ids else ids[0]
-    bar = st.container(horizontal=True, vertical_alignment="center")
+    bar = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
     if len(ids) > 1:
         key = f"sd_pick_{pid}_{ss()['pg_w'].gen}"
         eid = bar.segmented_control("event", ids, default=eid, format_func=lambda x: names.get(x, x), key=key,
                                     required=True, label_visibility="collapsed") or eid
         ss()[mem] = eid
-    with bar.popover(T("add"), icon=":material/add:"):
+    else:
+        ui.section(names[eid], where=bar.container())
+    with bar.popover(T("add"), key="ed_side"):
         _paste_box(pid, None)
     ev = d["sides"][eid]
     event_view(pid, d, eid, ev)
@@ -729,22 +731,39 @@ def event_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     sec = st.segmented_control("section", SECTIONS, default=mem.get(eid, SECTIONS[0]), format_func=T,
                                key=f"sd_sec_{eid}_{lang()}", required=True, label_visibility="collapsed") or SECTIONS[0]
     mem[eid] = sec
-    {"s_info": info_view, "s_budget": budget_view, "s_run": run_view, "s_guests": guests_view, "s_todo": todo_view,
-     "s_invite": invite_view}[sec](pid, d, eid, ev)
+    with ui.card("sd"):
+        {"s_info": info_view, "s_budget": budget_view, "s_run": run_view, "s_guests": guests_view, "s_todo": todo_view,
+         "s_invite": invite_view}[sec](pid, d, eid, ev)
+    if sec == "s_info":
+        manage_row(pid, eid, ev)
 
     people, todo = list((ev.get("people") or {}).values()), list((ev.get("todo") or {}).values())
     b, cur = budget_of(ev), ev.get("cur") or "USD"
     day = p.pdate(ev.get("date"))
-    with top.container(horizontal=True):
-        n = (day - p.today()).days if day else None
-        st.metric(T("m_when"), "-" if n is None else T("today") if n == 0 else T("past") if n < 0 else T("days", n=n), border=True)
-        want = amount(ev.get("guests"))
-        came = sum(1 for r in people if r.get("came"))
-        yes = sum(1 for r in people if r.get("rsvp") == "yes")
-        st.metric(T("m_came") if came else T("m_rsvp"), f"{came if came else yes}" + (f" / {want:,.0f}" if want else ""), border=True)
-        if b["left"] is not None:
-            st.metric(T("m_left") if b["left"] >= 0 else T("m_over"), cash(abs(b["left"]), cur), border=True)
-        st.metric(T("m_todo"), f"{sum(1 for r in todo if r.get('done'))} / {len(todo)}", border=True)
+    n = (day - p.today()).days if day else None
+    want = amount(ev.get("guests"))
+    came = sum(1 for r in people if r.get("came"))
+    yes = sum(1 for r in people if r.get("rsvp") == "yes")
+    nums = [(T("m_when"), "-" if n is None else T("today") if n == 0 else T("past") if n < 0 else T("days", n=n)),
+            (T("m_came") if came else T("m_rsvp"), f"{came if came else yes}" + (f" / {want:,.0f}" if want else ""))]
+    if b["left"] is not None:
+        nums.append((T("m_left") if b["left"] >= 0 else T("m_over"), cash(abs(b["left"]), cur)))
+    nums.append((T("m_todo"), f"{sum(1 for r in todo if r.get('done'))} / {len(todo)}"))
+    ui.stats(nums, where=top)
+
+
+def manage_row(pid: str, eid: str, ev: dict) -> None:
+    """Under the details: the Excel file, and removing the event."""
+    p = P()
+    with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
+        snap, lg = copy.deepcopy(ev), lang()
+        st.download_button(T("x_dl"), lambda: workbook(snap, lg), p.fname(ev.get("name") or T("new_name"), "xlsx"),
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=f"sd_x_{eid}",
+                           on_click="ignore")
+        with st.popover(T("del"), type="tertiary", key="quiet_ed_sd_del"):
+            st.checkbox(T("del_ok"), key=f"sd_del_{eid}")
+            st.button(T("del"), key=f"sd_delgo_{eid}", on_click=cb_delete_side, args=(pid, eid),
+                      disabled=not ss().get(f"sd_del_{eid}"))
 
 
 def info_view(pid: str, d: dict, eid: str, ev: dict) -> None:
@@ -752,7 +771,7 @@ def info_view(pid: str, d: dict, eid: str, ev: dict) -> None:
 
     def box(where, f: str, **kw) -> str:
         return p.text_box("pg_w", where, T("f_" + f), f"side/{eid}/{f}", **kw)
-    with st.expander(T("paste"), icon=":material/content_paste:"):
+    with st.expander(T("paste"), key=f"ed_side_paste_{eid}"):
         _paste_box(pid, eid)
     c = st.columns([3, 1.5, 1, 1])
     box(c[0], "name")
@@ -777,20 +796,11 @@ def info_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     ev["rsvp"] = v.isoformat() if isinstance(v, date) else ""
     box(st, "audience")
     box(st, "note", area=True, height=90)
-    with st.container(horizontal=True):
-        snap, lg = copy.deepcopy(ev), lang()
-        st.download_button(T("x_dl"), lambda: workbook(snap, lg), p.fname(ev.get("name") or T("new_name"), "xlsx"),
-                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=f"sd_x_{eid}",
-                           icon=":material/download:", on_click="ignore")
-        with st.popover(T("manage")):
-            st.checkbox(T("del_ok"), key=f"sd_del_{eid}")
-            st.button(T("del"), key=f"sd_delgo_{eid}", on_click=cb_delete_side, args=(pid, eid),
-                      disabled=not ss().get(f"sd_del_{eid}"))
 
 
 def _starter(eid: str, f: str, cap: str) -> None:
-    with st.container(horizontal=True, vertical_alignment="center"):
-        st.button(T("b_fill"), key=f"sd_fill_{eid}_{f}", icon=":material/playlist_add:", on_click=cb_fill, args=(eid, f))
+    with st.container(key=f"ed_fill_{f}", horizontal=True, vertical_alignment="center"):
+        st.button(T("b_fill"), key=f"sd_fill_{eid}_{f}", on_click=cb_fill, args=(eid, f))
         st.caption(T(cap))
 
 
@@ -805,20 +815,20 @@ def budget_view(pid: str, d: dict, eid: str, ev: dict) -> None:
                            "status": lab.get(r.get("status") or "", ""), "vendor": r.get("vendor"), "note": r.get("note")},
                 lambda r: {"item": p.txt(r.get("item")), "est": p.num(r.get("est")), "act": p.num(r.get("act")),
                            "status": inv.get(p.txt(r.get("status")), ""), "vendor": p.txt(r.get("vendor")), "note": p.txt(r.get("note"))},
-                {"item": st.column_config.TextColumn(T("c_item"), width="large"),
+                {"item": st.column_config.TextColumn(T("c_item"), width="medium"),
                  "est": st.column_config.NumberColumn(f"{T('c_est')} ({cur})", format="localized", min_value=0),
                  "act": st.column_config.NumberColumn(f"{T('c_act')} ({cur})", format="localized", min_value=0),
                  "status": st.column_config.SelectboxColumn(T("c_status"), options=[v for v in lab.values() if v], width="small"),
-                 "vendor": st.column_config.TextColumn(T("c_vendor")), "note": st.column_config.TextColumn(T("c_note"), width="medium")},
+                 "vendor": st.column_config.TextColumn(T("c_vendor"), width="medium"), "note": st.column_config.TextColumn(T("c_note"), width="medium")},
                 "item|est|act")
     st.caption(T("b_help"))
     b = budget_of(ev)
-    c = st.columns([1.2, 1, 1, 1], vertical_alignment="bottom")
+    c = st.columns([1, 2.6], vertical_alignment="center")
     sp = p.text_box("pg_w", c[0], f"{T('b_spons')} ({cur})", f"side/{eid}/sponsor_pays", help=T("h_money"))
-    c[1].metric(T("b_plan"), cash(b["est"], cur))
-    c[2].metric(T("b_act"), cash(b["act"], cur))
+    nums = [(T("b_plan"), cash(b["est"], cur)), (T("b_act"), cash(b["act"], cur))]
     if amount(sp) is not None:
-        c[3].metric(T("b_ours"), cash(max(0, b["expected"] - amount(sp)), cur))
+        nums.append((T("b_ours"), cash(max(0, b["expected"] - amount(sp)), cur)))
+    ui.stats(nums, where=c[1])
 
 
 def run_view(pid: str, d: dict, eid: str, ev: dict) -> None:
@@ -835,26 +845,25 @@ def run_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     _rows_table(eid, "run", ["time", "what", "who", "note"], lambda r: {k: r.get(k) for k in ("time", "what", "who", "note")}, keep,
                 {"time": st.column_config.TextColumn(T("c_time"), width="small"),
                  "what": st.column_config.TextColumn(T("c_what"), width="large"),
-                 "who": st.column_config.TextColumn(T("c_who")), "note": st.column_config.TextColumn(T("c_note"), width="medium")},
+                 "who": st.column_config.TextColumn(T("c_who"), width=240), "note": st.column_config.TextColumn(T("c_note"), width="medium")},
                 "what|time")
 
 
 def guests_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     p = P()
-    mode = st.pills("mode", ("g_list", "g_door"), default="g_list", format_func=T, key=f"sd_mode_{eid}",
-                    label_visibility="collapsed") or "g_list"
+    mode = st.segmented_control("mode", ("g_list", "g_door"), default="g_list", format_func=T, key=f"sd_mode_{eid}",
+                                required=True, label_visibility="collapsed") or "g_list"
     if mode == "g_door":
         door_view(eid, ev)
         return
     left = partners_left(ev)
-    with st.container(horizontal=True, vertical_alignment="center"):
-        with st.popover(T("g_paste"), icon=":material/content_paste:"):
+    with st.container(key="ed_guests", horizontal=True, vertical_alignment="center"):
+        with st.popover(T("g_paste")):
             st.caption(T("g_help"))
             st.text_area(T("g_paste"), key=f"sd_ppl_{eid}", height=160, placeholder=T("g_ph"), label_visibility="collapsed")
             st.button(T("g_go"), key=f"sd_pplgo_{eid}", type="primary", on_click=cb_people, args=(eid,))
         if left:
-            st.button(T("g_dir", n=len(left)), key=f"sd_dir_{eid}", type="tertiary", icon=":material/apartment:",
-                      on_click=cb_partners, args=(eid,))
+            st.button(T("g_dir", n=len(left)), key=f"sd_dir_{eid}", type="tertiary", on_click=cb_partners, args=(eid,))
     lab = {k: p.L2(v) for k, v in RSVP.items()}
     inv = {v: k for k, v in lab.items()}
     _rows_table(eid, "people", ["name", "org", "type", "email", "rsvp", "came"],
@@ -871,26 +880,26 @@ def guests_view(pid: str, d: dict, eid: str, ev: dict) -> None:
 def door_view(eid: str, ev: dict) -> None:
     """Checking guests in at the door, on a phone: search, one big button per guest, walk-ins too."""
     rows = [(k, r) for k, r in ordered(ev.get("people")) if r.get("rsvp") != "no" or r.get("came")]
-    q = st.text_input(T("d_find"), key=f"sd_find_{eid}", placeholder=T("d_find_ph"), icon=":material/search:",
+    q = st.text_input(T("d_find"), key=f"sd_find_{eid}", placeholder=T("d_find_ph"), type="search",
                       label_visibility="collapsed").strip()
     if q:
         rows = [(k, r) for k, r in rows if q.lower() in f"{r.get('name')} {r.get('org')}".lower()]
     elif not rows:
         st.caption(T("d_empty"))
     rows.sort(key=lambda x: bool(x[1].get("came")))   # who is still missing first
-    for rid, r in rows[:30]:
-        with st.container(border=True, horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
-            esc = P().API.get("md_safe") or (lambda v: re.sub(r"([\\`*_\[\]<>$:#])", r"\\\1", str(v or "")))
-            name, org = r.get("name") or r.get("org") or "", r.get("org") if r.get("name") else ""
-            st.markdown(("✓ " if r.get("came") else "") + f"**{esc(name)}**" + (f"  \n{esc(org)}" if org else ""), width="content")
-            st.button(T("d_undo") if r.get("came") else T("d_in"), key=f"sd_in_{eid}_{rid}", on_click=cb_came,
-                      args=(eid, rid, not r.get("came")), type="tertiary" if r.get("came") else "primary")
+    with st.container(key="lines_door", gap=None):
+        for rid, r in rows[:30]:
+            with st.container(key=f"line_{rid}", horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+                name, org = r.get("name") or r.get("org") or "", r.get("org") if r.get("name") else ""
+                st.html(ui.row(name, org, chevron=False, left=ui.dot("", "green") if r.get("came") else ""))
+                st.button(T("d_undo") if r.get("came") else T("d_in"), key=f"sd_in_{eid}_{rid}", on_click=cb_came,
+                          args=(eid, rid, not r.get("came")), type="tertiary" if r.get("came") else "secondary")
     if len(rows) > 30:
         st.caption(T("d_more", n=len(rows) - 30))
     if q:
         if not rows:
             st.caption(T("d_none"))
-        st.button(T("d_walk", x=q), key=f"sd_walk_{eid}", icon=":material/person_add:", on_click=cb_walk_in, args=(eid, q))
+        st.button(T("d_walk", x=q), key=f"sd_walk_{eid}", on_click=cb_walk_in, args=(eid, q))
 
 
 def todo_view(pid: str, d: dict, eid: str, ev: dict) -> None:
@@ -900,9 +909,9 @@ def todo_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     _rows_table(eid, "todo", ["done", "text", "due", "owner"],
                 lambda r: {"done": bool(r.get("done")), "text": r.get("text"), "due": p.pdate(r.get("due")), "owner": r.get("owner")},
                 lambda r: {"done": p.flag(r.get("done")), "text": p.txt(r.get("text")), "due": p.iso(r.get("due")), "owner": p.txt(r.get("owner"))},
-                {"done": st.column_config.CheckboxColumn(T("t_done"), width="small"),
-                 "text": st.column_config.TextColumn(T("t_text"), width="large"),
-                 "due": st.column_config.DateColumn(T("t_due"), format="YYYY-MM-DD"), "owner": st.column_config.TextColumn(T("t_owner"))},
+                {"done": st.column_config.CheckboxColumn(T("t_done"), width=72), "text": st.column_config.TextColumn(T("t_text"), width=560),
+                 "due": st.column_config.DateColumn(T("t_due"), format="YYYY-MM-DD", width=130),
+                 "owner": st.column_config.TextColumn(T("t_owner"), width=150)},
                 "text")
 
 
@@ -911,7 +920,7 @@ def invite_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     p, a, b = P(), *st.columns(2)
     p.text_box("pg_w", a, T("i_name_en"), f"side/{eid}/name_en", placeholder=str(ev.get("name") or ""))
     p.text_box("pg_w", b, T("i_aud_en"), f"side/{eid}/audience_en", placeholder=T("i_aud_ph"))
-    a.markdown("**English**")
+    ui.head("English", where=a)
     a.code(invitation(d, ev, "en"), language=None, wrap_lines=True)
-    b.markdown("**한국어**")
+    ui.head("한국어", where=b)
     b.code(invitation(d, ev, "ko"), language=None, wrap_lines=True)

@@ -9,6 +9,7 @@ Run locally:   streamlit run app.py
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import json
@@ -45,7 +46,7 @@ def _fresh(names: tuple) -> None:
         mod._src_mtime = mt
 
 
-_fresh(("i18n", "company", "store", "docgen", "ai", "sides", "programs"))   # dependencies first
+_fresh(("i18n", "ui", "company", "store", "docgen", "ai", "sides", "programs", "people", "eventmerge"))   # dependencies first
 
 from i18n import COL_LABELS, DIR_LABELS, LANGS, SUMMARY_KO, T, lang   # noqa: E402
 from store import Store   # noqa: E402
@@ -54,6 +55,8 @@ import ai   # noqa: E402
 import docgen   # noqa: E402
 import people   # noqa: E402
 import programs   # noqa: E402
+import eventmerge   # noqa: E402
+import ui   # noqa: E402
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -71,6 +74,7 @@ APP_TITLE = "Cohort"
 BRAND = Path(__file__).parent / "static" / "brand"
 LOCAL = components.declare_component("bizmatch_local", path=str(Path(__file__).parent / "local"))
 SUMMARY = components.declare_component("bizmatch_summary", path=str(Path(__file__).parent / "summary"))
+ONSITE = components.declare_component("bizmatch_onsite", path=str(Path(__file__).parent / "onsite"))
 BOARD = components.declare_component("bizmatch_board", path=str(Path(__file__).parent / "board"))
 STATUSES = ["Scheduled", "Ongoing", "Done", "No-Show"]
 STATUS_CHOICES = ["Auto"] + STATUSES
@@ -115,6 +119,11 @@ W_GAP = 4_000             # soft packing: penalty per extra block
 W_EARLY = 1               # tiny push toward earlier slots
 W_POLISH = 60_000         # a pitch polishing session outranks any single meeting
 W_PREFER = 3_000          # a host meeting a startup in its preferred domains (steers who, never costs a meeting)
+
+
+def outreach_dot(v: str) -> str:
+    """Where a contact stands, as a coloured dot and the word."""
+    return ui.dot(outreach_label(v), {"Contacted": "blue", "Replied": "orange", "Meeting set": "green"}.get(v, ""))
 
 
 # --------------------------------------------------------------------------------------
@@ -1768,7 +1777,7 @@ def sheet_picker(tag: str, paste_key: str):
         return
     st.multiselect(T("sheets_pick", n=len(book)), list(book), key=f"sheets_{tag}", on_change=cb_sheets,
                    args=(tag, paste_key), format_func=lambda n: T("sheet_rows", s=n, n=len(book[n])),
-                   help=T("sheets_help"))
+                   help=T("sheets_help"), placeholder=T("pick"))
 
 
 SPLIT_HOST = "Contact - Organisation (split)"
@@ -1837,14 +1846,6 @@ def labelled(role: str, config: dict) -> dict:
     for col, cc in config.items():
         cc["label"] = col_label(role, col)
     return config
-
-
-def rename_popover(role: str, where):
-    cols = STARTUP_COLS if role == "startup" else HOST_COLS
-    with where.popover(T("rename")):
-        st.caption(T("rename_cap"))
-        for c in cols:
-            st.text_input(default_label(role, c), key=f"lbl_{role}_{c}", placeholder=default_label(role, c))
 
 
 def map_key(role: str, i: int, header: str) -> str:
@@ -2042,6 +2043,7 @@ def paste_box(role: str):
     raw = s.get(f"paste_{role}", "")
     what = T("what_s" if role == "startup" else "what_h")
     with st.expander(T("paste_title", what=what), expanded=bool(raw)):
+        st.file_uploader(T("import_file"), type=["csv", "xlsx", "xls"], key=f"up_{role}", on_change=cb_upload, args=(role,))
         sheet_picker(role, f"paste_{role}")
         st.text_area(T("paste_label"),
                      key=f"paste_{role}", height=140,
@@ -2244,13 +2246,13 @@ def cb_edit_lock():
 
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
-VIEW_SAFE = {"cb_more", "cb_dir_pick", "cb_pf_more", "cb_or_more", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
+VIEW_SAFE = {"cb_more", "cb_dir_pick", "cb_pf_more", "cb_or_pick", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
              "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched"}
 VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths",
-                  "ppl_q", "ppl_sender")
+                  "ppl_q", "ppl_sender", "sd_find_")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
              "file_uploader", "checkbox", "toggle", "color_picker", "slider", "select_slider")
-RO_REV = 3
+RO_REV = 4
 
 
 def install_view_only() -> None:
@@ -2283,6 +2285,8 @@ def install_view_only() -> None:
                         k["disabled"] = True
                 elif not key.startswith(safe_keys):
                     k["disabled"] = True
+                    if name == "data_editor":   # and no empty last row to type in
+                        k["num_rows"] = "fixed"
             return orig(self, *a, **k)
         wrapped.__wrapped__ = orig
         wrapped.__name__ = name
@@ -2294,43 +2298,23 @@ def install_view_only() -> None:
     DG._cohort_ro = RO_REV
 
 
-TOP_CSS = """<style>
-.st-key-topbar{position:fixed;top:12px;right:64px;z-index:999991;width:auto !important}
-.st-key-topbar .stCaption p{margin:0}
-@media (max-width:640px){   /* phones: icons only, so the bar stays on one line beside the menu */
-  .st-key-topbar{right:50px;gap:4px !important}
-  .st-key-topbar [data-testid="stCaptionContainer"]{display:none}
-  .st-key-topbar button [data-testid="stMarkdownContainer"],.st-key-topbar button p{display:none}
-  .st-key-topbar button{padding-left:10px;padding-right:10px;min-width:0}
-}
-[data-testid="stToolbarActions"]{display:none}
-</style>"""
-
-
 def top_bar(ready: bool) -> None:
-    """Top right, beside the menu: whether this person is looking or editing (and the way to switch), and the
-    language."""
-    st.html(TOP_CSS)
-    with st.container(key="topbar", horizontal=True, vertical_alignment="center", gap="small", width="content"):
+    """Top right: Edit or Done, the way a phone app switches between looking and changing, and the language."""
+    with st.container(key="topbar", horizontal=True, vertical_alignment="center", width="content"):
         if ready and store():
             if can_edit():
-                st.caption(f":material/edit: {T('mode_edit')}")
-                st.button(T("mode_to_view"), key="edit_lock", icon=":material/visibility:", type="tertiary",
-                          on_click=cb_edit_lock)
+                st.button(T("mode_to_view"), key="edit_lock", type="tertiary", help=T("mode_edit"), on_click=cb_edit_lock)
+            elif edit_passcode():
+                with st.popover(T("mode_to_edit"), type="tertiary", help=T("mode_view")):
+                    st.caption(T("edit_need"))
+                    st.text_input(T("edit_pass"), type="password", key="edit_pass", label_visibility="collapsed",
+                                  placeholder=T("edit_pass"))
+                    st.button(T("edit_go"), key="edit_go", type="primary", on_click=cb_edit_unlock, width="stretch")
+                    if ss().pop("edit_wrong", False):
+                        st.error(T("pass_wrong"))
             else:
-                st.caption(f":material/visibility: {T('mode_view')}")
-                if edit_passcode():
-                    with st.popover(T("mode_to_edit"), icon=":material/edit:"):
-                        st.caption(T("edit_need"))
-                        st.text_input(T("edit_pass"), type="password", key="edit_pass", label_visibility="collapsed",
-                                      placeholder=T("edit_pass"))
-                        st.button(T("edit_go"), key="edit_go", type="primary", on_click=cb_edit_unlock,
-                                  width="stretch")
-                        if ss().pop("edit_wrong", False):
-                            st.error(T("pass_wrong"))
-                else:
-                    st.button(T("mode_to_edit"), key="edit_start", icon=":material/edit:", on_click=cb_edit_start)
-        st.menu_button("Language", list(LANGS), key="lang_menu", on_click=cb_lang, icon=":material/language:",
+                st.button(T("mode_to_edit"), key="edit_start", type="tertiary", help=T("mode_view"), on_click=cb_edit_start)
+        st.menu_button("Language", list(LANGS), key="lang_menu", on_click=cb_lang, icon=":material/language:", type="tertiary",
                        format_func=lambda k: f"{LANGS[k]}  ✓" if k == lang() else LANGS[k])
 
 
@@ -2410,19 +2394,24 @@ def gate() -> bool:
     """Login (Google) or team passcode before the shared workspace opens."""
     if not store():
         return True
-    _, mid, _ = st.columns([1, 1.15, 1])   # a narrow, centred sign-in card
+
+    def box():
+        """The mark, the app's name and one white card below them, centred."""
+        with st.container(key="gate", horizontal_alignment="center"):
+            st.image(str(BRAND / "mark.png"), width=64)
+            ui.title(APP_TITLE, T("ws_signin"))
+            return ui.card("gate", width=380)
+
     if auth_on():
         if not getattr(st.user, "is_logged_in", False):
-            with mid.container(border=True):
-                st.markdown(f"#### {T('ws_signin')}")
+            with box():
                 st.caption(T("login_needed"))
                 st.button(T("login_google"), type="primary", on_click=st.login, width="stretch")
             return False
         email = _user_field("email").lower()
         if not (email_allowed(email) or pass_remembered(email)):
-            with mid.container(border=True):
+            with box():
                 if _secret("access", "passcode"):   # any Google account may come in with the team passcode, once
-                    st.markdown(f"#### {T('ws_signin')}")
                     st.caption(T("outside_pass", email=email))
                     st.text_input(T("passcode"), type="password", key="outside_pass")
                     st.button(T("enter"), type="primary", width="stretch", on_click=cb_outside_pass, args=(email,))
@@ -2436,8 +2425,7 @@ def gate() -> bool:
         return True
     pc = _secret("access", "passcode")
     if (pc and not ss().get("pass_ok")) or not ss().get("user_name"):
-        with mid.form("enter_ws"):
-            st.markdown(f"#### {T('ws_signin')}")
+        with box().form("enter_ws", border=False):
             v = st.text_input(T("passcode"), type="password") if pc and not ss().get("pass_ok") else None
             n = st.text_input(T("your_name"), value=ss().get("user_name", ""))
             if st.form_submit_button(T("enter"), type="primary", width="stretch"):
@@ -2486,7 +2474,7 @@ def place_restore(nav) -> None:
         ss().pg_open, ss().pg_closed = place["program"], False
         st.query_params["program"] = place["program"]
     page = place.get("page")
-    if page in ("companies", "matching") and page in PAGES:
+    if page in ("companies", "matching", "onsite") and page in PAGES:
         st.switch_page(PAGES[page])
 
 
@@ -2524,7 +2512,12 @@ def open_event(eid: str) -> bool:
         ss().flash = ("error", T("ws_missing"))
         ss().event_id = None
         return False
+    old = ss().get("result") if ss().get("event_id") == eid else None
     load_project(json.loads(row["data"]), live=False)
+    if old and ss().result:   # the same event again: the board on screen stays, so an edit on its way still counts
+        ss().result.update({k: old[k] for k in ("id", "applied", "sum_applied", "seen", "last") if k in old})
+        ss().result["version"] = f"py-load-{int(_time.time() * 1000)}"
+    ss().ev_base = json.loads(row["data"])
     items = S.items(eid)
     ss().statuses = {r["item_id"]: r["value"] for r in items if r["kind"] == "status" and r["value"] in STATUSES}
     ss().pol_notes = {r["item_id"]: r["value"] for r in items if r["kind"] == "note" and r["value"]}
@@ -2544,7 +2537,7 @@ def cb_pick():
 
 def cb_new():
     S, s = store(), ss()
-    name = (s.get("new_ev_name") or "").strip() or "New matching event"
+    name = (s.get("new_ev_name") or "").strip() or T("ws_new")
     src = s.get("new_ev_from", "blank")
     if src == "copy":
         d = project_dict(live=False)
@@ -2566,35 +2559,48 @@ def cb_archive():
         ss().event_id, ss().del_confirm = None, False
 
 
+def event_names(events: list) -> dict:
+    """id -> name of the shared events, in the order given. Two with the same name are numbered from the oldest."""
+    old = sorted(events, key=lambda e: e.get("created_at") or 0)
+    names = ui.distinct({e["id"]: e["name"] or T("ws_new") for e in old})
+    return {e["id"]: names[e["id"]] for e in events}
+
+
 def workspace_bar():
-    S = store()
-    if not S:
-        if _secret("database", "url"):
-            st.error(T("ws_db_error", e=ss().get("db_error", "")))
-        else:
-            st.caption(T("ws_off"))
-        return
-    evs = S.list_events()
-    names = {e["id"]: e["name"] or "Untitled" for e in evs}
-    if not evs or ss().get("event_id") not in names:
-        return
-    ss().ev_pick = ss().event_id
-    c1, c2, c3, c4 = st.columns([3, 1, 1, 2.2], vertical_alignment="bottom")
-    c1.selectbox(T("ws_event"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick",
-                 on_change=cb_pick)
-    with c2.popover(T("ws_new"), width="stretch"):
-        st.text_input(T("ws_new_name"), key="new_ev_name")
-        st.radio("from", ["blank", "sample", "copy"], key="new_ev_from", label_visibility="collapsed",
-                 format_func=lambda o: T("ws_from_" + o))
-        st.button(T("ws_create"), type="primary", on_click=cb_new)
-    with c3.popover(T("ws_more"), width="stretch"):
-        st.checkbox(T("ws_delete_confirm"), key="del_confirm")
-        st.button(T("ws_delete"), on_click=cb_archive, disabled=not ss().get("del_confirm"))
-    when = datetime.fromtimestamp(ss().get("ev_at") or _time.time(), ZoneInfo(ss().get("tz") or "UTC"))
-    c4.caption(T("ws_saved", when=when.strftime("%d %b %H:%M"), who=ss().get("ev_by") or "-") + "  \n"
-               + T("ws_user", who=me()))
-    if auth_on():
-        c4.button(T("logout"), on_click=st.logout, type="tertiary", icon=":material/logout:")
+    """The page title, with the open event beside it. A new event and everything rare sit behind buttons."""
+    S, s = store(), ss()
+    names = event_names(S.list_events() if S else [])
+    team, down = s.get("event_id") in names, not S and bool(_secret("database", "url"))
+    if down:
+        st.error(T("ws_db_error", e=s.get("db_error", "")))
+    note = T("ws_saved", when=ui.when(s.get("ev_at") or _time.time()), who=s.get("ev_by") or "-") if team else \
+        "" if S or down else T("ws_off")
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    ui.title(T("nav_matching"), note, where=top)
+    acts = top.container(key="ev_bar", horizontal=True, vertical_alignment="center", width="content")
+    if team:
+        s.ev_pick = s.event_id
+        acts.selectbox(T("ws_event"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick",
+                       on_change=cb_pick, label_visibility="collapsed", width=300)
+        if not viewer():
+            with acts.popover(T("ws_new")):
+                st.text_input(T("ws_new_name"), key="new_ev_name")
+                st.radio("from", ["blank", "sample", "copy"], key="new_ev_from", label_visibility="collapsed",
+                         format_func=lambda o: T("ws_from_" + o))
+                st.button(T("ws_create"), type="primary", on_click=cb_new)
+    with acts.popover("", icon=":material/more_horiz:", help=T("ws_more"), key="dots_ev"):
+        ui.head(T("ws_file"), T("ws_file_cap"))
+        st.download_button(T("save_project"), project_json(), "cohort_backup.json", "application/json", on_click="ignore")
+        if not viewer():
+            st.file_uploader(T("open_project"), type=["json"], key="up_project", on_change=cb_project,
+                             label_visibility="collapsed")
+            if not S:   # in the team workspace, new events come from the button beside this one
+                st.button(T("load_sample"), on_click=cb_sample)
+                st.button(T("start_blank"), on_click=cb_blank)
+        if team and not viewer():
+            ui.head(T("ws_delete"))
+            st.checkbox(T("ws_delete_confirm"), key="del_confirm")
+            st.button(T("ws_delete"), key="red_ev", on_click=cb_archive, disabled=not s.get("del_confirm"))
 
 
 def autosave():
@@ -2605,25 +2611,44 @@ def autosave():
     d = project_dict(live=False)
     txt = canon(d)
     h = hashlib.sha1(txt.encode()).hexdigest()
+    again = False
     if ss().get("saved_hash") is None:
-        ss().saved_hash = h
+        ss().saved_hash, ss().ev_base = h, json.loads(txt)
     elif h != ss().saved_hash:
         v = S.save(eid, d["config"]["name"], txt, ss().ev_version, me())
         if v:
             ss().ev_version, ss().saved_hash, ss().ev_by, ss().ev_at = v, h, me(), _time.time()
+            ss().ev_base = json.loads(txt)
         else:
-            row = S.get(eid)
-            if row and canon(json.loads(row["data"])) == txt:
-                ss().ev_version, ss().saved_hash = row["version"], h
-            else:
-                ss().pending_reload = ("conflict", (row or {}).get("updated_by") or "")
-                st.rerun()
+            again = merge_save(S, eid, json.loads(txt), h)
     cur, old = items_map(), ss().get("items_synced", {})
     rows = [(k[0], k[1], v) for k, v in cur.items() if old.get(k) != v] + \
            [(k[0], k[1], "") for k in old if k not in cur]
     if rows:
         S.put_items(eid, rows, me())
         ss().items_synced = cur
+    if again:   # after the statuses are saved: opening the event again reads them back
+        st.rerun()
+
+
+def merge_save(S: Store, eid: str, mine: dict, h: str) -> bool:
+    """Somebody else saved first: put what changed here on top of their version. True when the event has to be
+    opened again to show the result."""
+    base = ss().get("ev_base") or mine
+    for _ in range(4):
+        row = S.get(eid)
+        if not row or row.get("archived"):
+            break
+        theirs = json.loads(row["data"])
+        if theirs == mine:
+            ss().ev_version, ss().saved_hash, ss().ev_base = row["version"], h, mine
+            return False
+        doc, lost = eventmerge.merge_event(base, mine, theirs)
+        if doc == theirs or S.save(eid, doc["config"]["name"], canon(doc), row["version"], me()):
+            ss().pending_reload = ("conflict" if lost else "merged", row.get("updated_by") or "")
+            return True
+    ss().pending_reload = ("conflict", "")
+    return True
 
 
 @st.fragment(run_every=10)
@@ -2760,9 +2785,9 @@ def board_payload(day, cfg, slots, startups, hosts, r) -> dict:
                      for x in startups if not x.absent],
         # pairs already scheduled on other days (each startup meets a partner once)
         "other": {**{f"{m['startup']}|{m['host']}": "-" for m in r.get("parked", []) if m["day"] != day},
-                  **{f"{m['startup']}|{m['host']}": f"{cfg.day_short(m['day'])} {fmt(m['start'])}"
+                  **{f"{m['startup']}|{m['host']}": f"{day_text(cfg, m['day'], True)} {fmt(m['start'])}"
                      for m in r["meetings"] if m["day"] != day}},
-        "hosts": [{"name": h.name, "contact": h.contact, "color": hcol[h.name], "text": text_on(hcol[h.name]),
+        "hosts": [{"name": h.name, "contact": h.contact, "color": hcol[h.name],
                    "avail": [z.k for z in ds if h.available(z)], "kind": h.kind, "only": h.only_text,
                    "prefer": h.prefer_text, "maxM": h.max_m} for h in hosts],
         "meetings": [{"id": f"{m['startup']}|{m['host']}", "startup": m["startup"], "host": m["host"],
@@ -2783,6 +2808,29 @@ def board_payload(day, cfg, slots, startups, hosts, r) -> dict:
     }
 
 
+def board_state(r, day: int) -> dict:
+    """What the board of one day shows, to compare with later."""
+    return copy.deepcopy({**{k: [m for m in r.get(k, []) if m["day"] == day] for k in eventmerge.LISTS},
+                          "statuses": dict(ss().statuses)})
+
+
+def board_seen(r, day: int, version: str) -> None:
+    """Remember what was sent to the board under this version. An edit names the version it started from."""
+    seen = r.setdefault("seen", {}).setdefault(day, {})
+    if version not in seen:
+        seen[version] = board_state(r, day)
+        for old in list(seen)[:-8]:
+            del seen[old]
+
+
+def board_base(r, day: int, val: dict) -> dict | None:
+    """The state the board's edits started from: its last edit handled here, else what it was sent."""
+    last = r.get("last", {}).get(day)
+    if last and last["base"] == val.get("base"):
+        return last["state"]
+    return r.get("seen", {}).get(day, {}).get(val.get("base"))
+
+
 def apply_board(r, cfg, slots, startups, hosts, day, val) -> bool:
     """Take the edits made on the board (moves, pushes, statuses) into the stored result."""
     if not isinstance(val, dict) or val.get("day") != day or not val.get("version"):
@@ -2791,6 +2839,7 @@ def apply_board(r, cfg, slots, startups, hosts, day, val) -> bool:
         return False
     r.setdefault("applied", []).append(val["version"])
     sl = {x.k: x for x in slots if x.day == day}
+    base, now_ = board_base(r, day, val), board_state(r, day)
     kept = [m for m in r["meetings"] if m["day"] != day]
     new = [asdict(Meeting(day, x["k"], sl[x["k"]].start, sl[x["k"]].end, x["startup"], x["host"],
                           int(x.get("table") or 0), bool(x.get("lock"))))
@@ -2804,18 +2853,37 @@ def apply_board(r, cfg, slots, startups, hosts, day, val) -> bool:
     r["polish"] = [asdict(p) for p in number_polish(pol)]
     ss().statuses = {k: v for k, v in (val.get("statuses") or {}).items() if v in STATUSES}
     r["version"] = val["version"]
+    sent = board_state(r, day)
+    r.setdefault("last", {})[day] = {"base": val.get("base"), "state": sent}
+    if base and base != now_:
+        # a change from another device came in after the board was drawn: keep both, or theirs if they do not fit
+        got = eventmerge.merge_schedule(base, sent, now_)
+        for k in eventmerge.LISTS:
+            r[k] = [m for m in r.get(k, []) if m["day"] != day] + (got or now_)[k]
+        r["polish"] = [asdict(p) for p in number_polish([Polish(**p) for p in r["polish"]])]
+        ss().statuses = programs.merge3(base["statuses"], sent["statuses"], now_["statuses"])[0]
+        r["version"] = f"py-merge-{int(_time.time() * 1000)}"
+        if got is None:
+            ss().flash = ("warning", T("ws_conflict", who="?"))
     r["issues"] = validate(cfg, slots, startups, hosts, [Meeting(**m) for m in r["meetings"]],
                            r.get("packing", "soft"), [Polish(**p) for p in r["polish"]])
     return True
 
 
+def day_text(cfg: EventConfig, d: int, short: bool = False) -> str:
+    """A day of the event in the viewer's language, or short, only its date."""
+    dd, label = cfg.day_date(d), cfg.days[d]["label"]
+    if not dd:
+        return label
+    if lang() == "ko":
+        return f"{dd.month}/{dd.day}" if short else f"{label} · {dd.month}월 {dd.day}일 ({'월화수목금토일'[dd.weekday()]})"
+    return f"{dd:%d %b}" if short else f"{label} · {dd:%a %d %b}"
+
+
 def summary_payload(cfg, startups, hosts, r) -> dict:
     hcol = host_colors(hosts)
-    days = []
-    for d in range(len(cfg.days)):
-        dd = cfg.day_date(d)
-        days.append({"title": cfg.days[d]["label"] + (f" · {dd:%a %d %b}" if dd else ""),
-                     "short": cfg.day_short(d), "date": str(dd or "")})
+    days = [{"title": day_text(cfg, d), "short": day_text(cfg, d, True), "date": str(cfg.day_date(d) or "")}
+            for d in range(len(cfg.days))]
     meetings = [{"id": f"{m['startup']}|{m['host']}", "day": m["day"], "start": m["start"], "end": m["end"],
                  "startup": m["startup"], "host": m["host"], "table": m["table"]} for m in r["meetings"]]
     polish = [{"id": p.pid, "day": p.day, "start": p.start, "end": p.end, "startup": p.startup, "n": p.n,
@@ -2851,7 +2919,8 @@ def summary_tab():
     s = ss()
     r = s.result
     if not r or not r.get("meetings"):
-        st.info(T("gen_first"))
+        with ui.card("no_sum"):
+            ui.empty(T("gen_first"), T("gen_first_d"))
         return
     cfg = EventConfig(**r["cfg"])
     startups, _ = parse_parties(r["s_df"], "startup", cfg.labels)
@@ -2859,8 +2928,8 @@ def summary_tab():
     key = f"sum_{r['id']}"
     if apply_summary(r, s.get(key)):
         st.rerun()
-    st.caption(T("sum_cap"))
-    SUMMARY(data=summary_payload(cfg, startups, hosts, r), key=key, default=None)
+    with st.container(key="wide_summary"):
+        SUMMARY(data=summary_payload(cfg, startups, hosts, r), key=key, default=None)
 
 
 I18N_KEYS = set(__import__("i18n").S)
@@ -2892,126 +2961,120 @@ def cb_gap():
     ss().buffer_m, ss().buffer_s = int(v), int(round((v - int(v)) * 60))
 
 
+def people_table(role: str) -> None:
+    """The startups or the partners of this event: bring them in, then edit them in the table."""
+    s, startup = ss(), role == "startup"
+    base, df = ("s_base", "s_df") if startup else ("h_base", "h_df")
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom")
+    ui.section(T("startups" if startup else "hosts"), count=int((s[df]["Name"].fillna("").astype(str).str.strip() != "").sum()),
+               where=top)
+    acts = top.container(horizontal=True, vertical_alignment="center", width="content")
+    if not viewer():
+        dir_pick_popover(role, acts)
+    with acts.popover("", icon=":material/more_horiz:", help=T("ws_more"), key=f"dots_{role}"):
+        ui.head(T("template"), T("template_cap"))
+        st.download_button(T("template_s" if startup else "template_h"),
+                           sample_frames()[1 if startup else 2].to_csv(index=False).encode("utf-8-sig"),
+                           "startups_template.csv" if startup else "hosts_template.csv", "text/csv", on_click="ignore")
+        if not viewer():
+            ui.head(T("rename"), T("rename_cap"))
+            for c in STARTUP_COLS if startup else HOST_COLS:
+                st.text_input(default_label(role, c), key=f"lbl_{role}_{c}", placeholder=default_label(role, c))
+    if not viewer():
+        with ui.card(f"folds_{role}"):
+            paste_box(role)
+    C = st.column_config
+    s[df] = st.data_editor(
+        s[base], key=f"{'s' if startup else 'h'}_{s.ver}", num_rows="dynamic", hide_index=True, placeholder="",
+        column_config=labelled(role, {
+            "Name": C.TextColumn(required=True, width="medium"),
+            "Domain": C.TextColumn(help=T("h_domain")),
+            "Days": C.TextColumn(help=T("h_days_s")),
+            "Available From": C.TextColumn(help=T("h_from"), validate=TIME_VALID),
+            "Available Until": C.TextColumn(help=T("h_until"), validate=TIME_VALID),
+            "Blocked Times": C.TextColumn(help=T("h_blocked"), width="medium"),
+            "Priority": C.CheckboxColumn(help=T("h_priority")),
+            "Presenter": C.TextColumn(help=T("h_presenter")),
+            "Pitch Polishing": C.CheckboxColumn(default=True, help=T("h_polish")),
+            "Max Meetings": C.NumberColumn(min_value=0, step=1, format="%d", help=T("h_max")),
+        } if startup else {
+            "Name": C.TextColumn(required=True, width="medium"),
+            "Contact": C.TextColumn(help=T("h_contact")),
+            "Type": C.SelectboxColumn(options=HOST_TYPES, default="Investor"),
+            "Days": C.TextColumn(help=T("h_days_h")),
+            "Available From": C.TextColumn(help=T("h_from"), validate=TIME_VALID),
+            "Available Until": C.TextColumn(help=T("h_until"), validate=TIME_VALID),
+            "Blocked Times": C.TextColumn(help=T("h_blocked"), width="medium"),
+            "Only Domains": C.TextColumn(help=T("h_only"), width="medium"),
+            "Preferred Domains": C.TextColumn(help=T("h_prefer"), width="medium"),
+            "Excluded Domains": C.TextColumn(help=T("h_excluded"), width="medium"),
+            "Max Meetings": C.NumberColumn(min_value=0, step=1, format="%d"),
+        }))
+
+
 def setup_tab():
     s = ss()
-    st.subheader(T("event"))
-    n1, n2 = st.columns([2, 1])
-    n1.text_input(T("event_name"), key="ev_name")
-    n2.selectbox(T("tz"), TIMEZONES, key="tz", help=T("tz_help"),
-                 format_func=lambda z: TZ_HINT.get(z, z))
+    with ui.card("ev"):
+        ui.head(T("event"))
+        n1, n2 = st.columns([2, 1], gap="medium")
+        n1.text_input(T("event_name"), key="ev_name")
+        n2.selectbox(T("tz"), TIMEZONES, key="tz", help=T("tz_help"), format_func=lambda z: TZ_HINT.get(z, z))
+        c1, c2 = st.columns([1, 2], gap="medium")
+        with c1:
+            s.days_df = st.data_editor(
+                s.days_base, key=f"days_{s.ver}", num_rows="dynamic", hide_index=True, width="stretch",
+                column_config={"Label": st.column_config.TextColumn(T("col_day"), required=True, width="small"),
+                               "Date": st.column_config.DateColumn(T("col_date"), format="YYYY-MM-DD" if lang() == "ko" else "ddd D MMM YYYY",
+                                                                   help=T("date_help"))})
+        with c2:
+            a, b, c, d = st.columns(4)
+            a.time_input(T("day_starts"), key="t_start", step=timedelta(minutes=5))
+            b.time_input(T("day_ends"), key="t_end", step=timedelta(minutes=5))
+            c.number_input(T("meeting_len"), 5, 180, step=1, key="interval")
+            s.gap_f = float(int(s.get("buffer_m") or 0) + int(s.get("buffer_s") or 0) / 60)
+            d.number_input(T("gap_min"), 0.0, 60.0, step=0.5, format="%g", key="gap_f",
+                           help=T("gap_help"), on_change=cb_gap)
+            e, f, g, h = st.columns(4, vertical_alignment="bottom")
+            e.number_input(T("tables"), 1, 200, step=1, key="tables", help=T("tables_help"))
+            f.toggle(T("lunch"), key="lunch_on")
+            g.time_input(T("lunch_from"), key="t_lunch_s", step=timedelta(minutes=5), disabled=not s.lunch_on)
+            h.time_input(T("lunch_until"), key="t_lunch_e", step=timedelta(minutes=5), disabled=not s.lunch_on)
 
-    c1, c2 = st.columns([1, 1.9], gap="large")
-    with c1:
-        s.days_df = st.data_editor(
-            s.days_base, key=f"days_{s.ver}", num_rows="dynamic", hide_index=True, use_container_width=True,
-            column_config={"Label": st.column_config.TextColumn(T("col_day"), required=True, width="small"),
-                           "Date": st.column_config.DateColumn(T("col_date"), format="ddd D MMM YYYY",
-                                                               help=T("date_help"))})
-    with c2:
-        a, b, c, d = st.columns(4)
-        a.time_input(T("day_starts"), key="t_start", step=timedelta(minutes=5))
-        b.time_input(T("day_ends"), key="t_end", step=timedelta(minutes=5))
-        c.number_input(T("meeting_len"), 5, 180, step=1, key="interval")
-        s.gap_f = float(int(s.get("buffer_m") or 0) + int(s.get("buffer_s") or 0) / 60)
-        d.number_input(T("gap_min"), 0.0, 60.0, step=0.5, format="%g", key="gap_f",
-                       help=T("gap_help"), on_change=cb_gap)
-        e, f, g, h = st.columns(4, vertical_alignment="bottom")
-        e.number_input(T("tables"), 1, 200, step=1, key="tables", help=T("tables_help"))
-        f.toggle(T("lunch"), key="lunch_on")
-        g.time_input(T("lunch_from"), key="t_lunch_s", step=timedelta(minutes=5), disabled=not s.lunch_on)
-        h.time_input(T("lunch_until"), key="t_lunch_e", step=timedelta(minutes=5), disabled=not s.lunch_on)
+            cfg = current_cfg()
+            slots = build_slots(cfg)
+            per_day = len(slots) // max(1, len(cfg.days))
+            if slots:
+                first = [x for x in slots if x.day == 0]
+                st.caption(T("slots_caption", per=per_day, days=len(cfg.days), n=len(slots),
+                             first=fmt(first[0].start), last=fmt(first[-1].start)))
+            else:
+                st.warning(T("no_slot"))
 
-        cfg = current_cfg()
-        slots = build_slots(cfg)
-        per_day = len(slots) // max(1, len(cfg.days))
-        if slots:
-            first = [x for x in slots if x.day == 0]
-            st.caption(T("slots_caption", per=per_day, days=len(cfg.days), n=len(slots),
-                         first=fmt(first[0].start), last=fmt(first[-1].start)))
-        else:
-            st.warning(T("no_slot"))
+    with ui.card("sess"):
+        ui.head(T("sess_pol"))
+        c1, c2 = st.columns([1, 1.6], gap="medium", vertical_alignment="top")
+        with c1:
+            st.text_input(T("sessions"), key="sessions_txt", help=T("sessions_help"))
+            if s.get("sess_err"):
+                st.error(s.sess_err)
+            else:
+                st.caption(" · ".join(f"{x['name']} {fmt(x['start'])}–{fmt(x['end'])}" for x in cfg.session_list()))
+        with c2:
+            s.pol_days = [x for x in s.get("pol_days", []) if x in cfg.labels]
+            a, b, c, d = st.columns([1.4, 1, 1, 0.9])
+            a.multiselect(T("pol_days"), cfg.labels, key="pol_days", disabled=not s.pol_on, placeholder=T("pick"))
+            b.time_input(T("from"), key="t_pol_s", step=timedelta(minutes=5), disabled=not s.pol_on)
+            c.time_input(T("until"), key="t_pol_e", step=timedelta(minutes=5), disabled=not s.pol_on)
+            d.number_input(T("coaches"), 1, 20, key="pol_cap", disabled=not s.pol_on, help=T("coaches_help"))
+            st.toggle(T("pol_on"), key="pol_on", help=T("pol_help"))
+        with st.expander(T("colnames")):
+            st.caption(T("colnames_cap"))
+            cols_ = st.columns(len(DEFAULT_NAMES))
+            for c_, k_ in zip(cols_, DEFAULT_NAMES):
+                c_.text_input(T(f"nm_{k_}"), key=f"nm_{k_}")
 
-    st.subheader(T("sess_pol"))
-    c1, c2 = st.columns([1, 1.4])
-    with c1:
-        st.text_input(T("sessions"), key="sessions_txt", help=T("sessions_help"))
-        if s.get("sess_err"):
-            st.error(s.sess_err)
-        else:
-            st.caption(" · ".join(f"{x['name']} {fmt(x['start'])}–{fmt(x['end'])}" for x in cfg.session_list()))
-    with c2:
-        st.checkbox(T("pol_on"), key="pol_on", help=T("pol_help"))
-        s.pol_days = [x for x in s.get("pol_days", []) if x in cfg.labels]
-        a, b, c, d = st.columns([1.4, 1, 1, 0.8])
-        a.multiselect(T("pol_days"), cfg.labels, key="pol_days", disabled=not s.pol_on)
-        b.time_input(T("from"), key="t_pol_s", step=timedelta(minutes=5), disabled=not s.pol_on)
-        c.time_input(T("until"), key="t_pol_e", step=timedelta(minutes=5), disabled=not s.pol_on)
-        d.number_input(T("coaches"), 1, 20, key="pol_cap", disabled=not s.pol_on, help=T("coaches_help"))
-
-    with st.expander(T("colnames")):
-        st.caption(T("colnames_cap"))
-        cols_ = st.columns(len(DEFAULT_NAMES))
-        for c_, k_ in zip(cols_, DEFAULT_NAMES):
-            c_.text_input(T(f"nm_{k_}"), key=f"nm_{k_}")
-
-    st.divider()
-    st.subheader(T("startups"))
-    u1, u0, u2, u3 = st.columns([3, 1.2, 1, 1])
-    dir_pick_popover("startup", u0)
-    rename_popover("startup", u3)
-    u1.file_uploader(T("import_file"), type=["csv", "xlsx", "xls"], key="up_startup",
-                     on_change=cb_upload, args=("startup",), label_visibility="collapsed")
-    u2.download_button(T("template_s"), sample_frames()[1].to_csv(index=False).encode("utf-8-sig"),
-                       "startups_template.csv", "text/csv")
-    paste_box("startup")
-    s.s_df = st.data_editor(
-        s.s_base, key=f"s_{s.ver}", num_rows="dynamic", hide_index=True,
-        column_config=labelled("startup", {
-            "Name": st.column_config.TextColumn(required=True, width="medium"),
-            "Domain": st.column_config.TextColumn(help=T("h_domain")),
-            "Days": st.column_config.TextColumn(help=T("h_days_s")),
-            "Available From": st.column_config.TextColumn(help=T("h_from"), validate=TIME_VALID),
-            "Available Until": st.column_config.TextColumn(help=T("h_until"), validate=TIME_VALID),
-            "Blocked Times": st.column_config.TextColumn(help=T("h_blocked"), width="medium"),
-            "Priority": st.column_config.CheckboxColumn(help=T("h_priority")),
-            "Presenter": st.column_config.TextColumn(help=T("h_presenter")),
-            "Pitch Polishing": st.column_config.CheckboxColumn(default=True, help=T("h_polish")),
-            "Max Meetings": st.column_config.NumberColumn(min_value=0, step=1, format="%d", help=T("h_max")),
-        }))
-
-    st.subheader(T("hosts"))
-    u1, u0, u2, u3 = st.columns([3, 1.2, 1, 1])
-    dir_pick_popover("host", u0)
-    rename_popover("host", u3)
-    u1.file_uploader(T("import_file"), type=["csv", "xlsx", "xls"], key="up_host",
-                     on_change=cb_upload, args=("host",), label_visibility="collapsed")
-    u2.download_button(T("template_h"), sample_frames()[2].to_csv(index=False).encode("utf-8-sig"),
-                       "hosts_template.csv", "text/csv")
-    paste_box("host")
-    s.h_df = st.data_editor(
-        s.h_base, key=f"h_{s.ver}", num_rows="dynamic", hide_index=True,
-        column_config=labelled("host", {
-            "Name": st.column_config.TextColumn(required=True, width="medium"),
-            "Contact": st.column_config.TextColumn(help=T("h_contact")),
-            "Type": st.column_config.SelectboxColumn(options=HOST_TYPES, default="Investor"),
-            "Days": st.column_config.TextColumn(help=T("h_days_h")),
-            "Available From": st.column_config.TextColumn(help=T("h_from"), validate=TIME_VALID),
-            "Available Until": st.column_config.TextColumn(help=T("h_until"), validate=TIME_VALID),
-            "Blocked Times": st.column_config.TextColumn(help=T("h_blocked"), width="medium"),
-            "Only Domains": st.column_config.TextColumn(help=T("h_only"), width="medium"),
-            "Preferred Domains": st.column_config.TextColumn(help=T("h_prefer"), width="medium"),
-            "Excluded Domains": st.column_config.TextColumn(help=T("h_excluded"), width="medium"),
-            "Max Meetings": st.column_config.NumberColumn(min_value=0, step=1, format="%d"),
-        }))
-
-    st.divider()
-    a, b, c, d = st.columns(4)
-    if not store():   # in the team workspace, new events come from the New event menu instead
-        a.button(T("load_sample"), on_click=cb_sample)
-        b.button(T("start_blank"), on_click=cb_blank)
-    c.download_button(T("save_project"), project_json(), "cohort_backup.json", "application/json")
-    d.file_uploader(T("open_project"), type=["json"], key="up_project", on_change=cb_project,
-                    label_visibility="collapsed")
+    people_table("startup")
+    people_table("host")
 
 
 def generate_tab():
@@ -3030,40 +3093,38 @@ def generate_tab():
             st.warning(T("only_none", h=h.name, tags=h.only_text))
     pairs = sum(compatible(a, b) for a in attending for b in hosts if not b.absent)
     peak = max((sum(h.available(x) for h in hosts) for x in slots), default=0)
-    c = st.columns(5)
-    c[0].metric(T("m_attending"), len(attending),
-                T("not_here", n=len(startups) - len(attending)) if len(startups) > len(attending) else None,
-                delta_color="off")
-    c[1].metric(T("m_hosts"), len(hosts))
-    c[2].metric(T("m_slots"), len(slots))
-    c[3].metric(T("m_pairs"), pairs)
-    c[4].metric(T("m_poldays"), len(cfg.pol_days) if cfg.pol_days else T("off"))
+    ui.stats([(T("m_attending"), len(attending),
+               T("not_here", n=len(startups) - len(attending)) if len(startups) > len(attending) else ""),
+              (T("m_hosts"), len(hosts)), (T("m_slots"), len(slots)), (T("m_pairs"), pairs),
+              (T("m_poldays"), len(cfg.pol_days) if cfg.pol_days else T("off"))])
 
-    st.subheader(T("rules"))
     default = "front" if peak <= cfg.tables else "block"
     if s.get("packing_mode") not in PACKING:
         s.packing_mode = default
-    a, b = st.columns([1.3, 1])
-    with a:
-        st.radio(T("packing"), list(PACKING), format_func=lambda k: T("pack_" + k), key="packing_mode")
-        if s.packing_mode == "front" and peak > cfg.tables:
-            st.warning(T("warn_front", peak=peak, tables=cfg.tables))
-    with b:
-        for k_, v_ in (("pw", 3), ("tl", 20), ("hf", True), ("pe", True)):
-            ss().setdefault(k_, v_)
-        st.slider(T("pw"), 1, 5, key="pw", help=T("pw_help"))
-        st.slider(T("tl"), 5, 120, key="tl")
+    keep_live = False
+    with ui.card("rules"):
+        ui.head(T("rules"), T("always"))
+        a, b = st.columns([1.2, 1], gap="large")
+        with a:
+            st.radio(T("packing"), list(PACKING), format_func=lambda k: T("pack_" + k), key="packing_mode")
+            if s.packing_mode == "front" and peak > cfg.tables:
+                st.warning(T("warn_front", peak=peak, tables=cfg.tables))
+        with b:
+            for k_, v_ in (("pw", 3), ("tl", 20), ("hf", True), ("pe", True)):
+                ss().setdefault(k_, v_)
+            st.slider(T("pw"), 1, 5, key="pw", help=T("pw_help"))
+            st.slider(T("tl"), 5, 120, key="tl")
         st.checkbox(T("hf"), key="hf")
         st.checkbox(T("pe"), key="pe")
+        if s.result and s.result.get("meetings"):
+            ss().setdefault("keep_live", True)
+            keep_live = st.checkbox(T("keep_live"), key="keep_live")
 
-    keep_live = False
-    if s.result and s.result.get("meetings"):
-        ss().setdefault("keep_live", True)
-        keep_live = st.checkbox(T("keep_live"), key="keep_live")
-
-    st.caption(T("always"))
-    go = st.button(T("generate"), type="primary",
-                   disabled=bool(errors) or not startups or not hosts or not slots)
+    row = st.container(horizontal=True, vertical_alignment="center", gap="medium")
+    go = row.button(T("generate"), type="primary", disabled=bool(errors) or not startups or not hosts or not slots)
+    last = row.empty()
+    if not startups or not hosts:
+        last.caption(T("gen_need"))
     if go:
         fixed, fixed_pol = [], []
         if s.result and s.result.get("meetings"):
@@ -3106,16 +3167,15 @@ def generate_tab():
                                           else res.message))
 
     if s.result:
-        r = s.result
-        st.caption(T("last_run", st=r["status"], n=len(r["meetings"]), sec=f"{r.get('wall', 0):.1f}",
-                     v=f"{r.get('n_vars', 0):,}"))
+        last.caption(T("last_run", n=len(s.result["meetings"])))
 
 
 def results_tab():
     s = ss()
     r = s.result
     if not r or not r.get("meetings"):
-        st.info(T("gen_first"))
+        with ui.card("no_board"):
+            ui.empty(T("gen_first"), T("gen_first_d"))
         return
     cfg = EventConfig(**r["cfg"])
     slots = build_slots(cfg)
@@ -3123,10 +3183,15 @@ def results_tab():
     hosts, _ = parse_parties(r["h_df"], "host", cfg.labels)
     now = now_for(cfg)
 
-    dc, hc = st.columns([6, 1], vertical_alignment="bottom")
-    day = dc.radio(T("day"), list(range(len(cfg.days))), format_func=cfg.day_title, horizontal=True, key="day_sel")
-    with hc.popover(T("how_board"), width="stretch"):
+    bar = st.container(key="wide_days", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    if s.get("day_sel") not in range(len(cfg.days)):
+        s.day_sel = 0
+    day = bar.segmented_control(T("day"), list(range(len(cfg.days))), format_func=lambda d: day_text(cfg, d), key="day_sel",
+                                label_visibility="collapsed", required=True) or 0
+    acts = bar.container(horizontal=True, vertical_alignment="center", width="content", gap="medium")
+    with acts.popover(T("how_board"), type="tertiary"):
         st.markdown(T("board_cap"))
+    files = acts.popover(T("dl_menu"))   # filled last: the workbook takes a moment and the board must not wait
     key = f"board_{r['id']}_{day}"
     apply_board(r, cfg, slots, startups, hosts, day, s.get(key))
 
@@ -3144,28 +3209,26 @@ def results_tab():
     for m in meetings:
         counts[m.startup] += 1
     att = [x for x in startups if not x.absent]
-    BOARD(data=board_payload(day, cfg, slots, startups, hosts, r), key=key, default=None)
+    data = board_payload(day, cfg, slots, startups, hosts, r)
+    board_seen(r, day, data["version"])
+    with st.container(key="wide_board"):
+        BOARD(data=data, key=key, default=None)
 
-    c = st.columns(5)
-    c[0].metric(T("m_meetings"), len(meetings), T("unplaced", n=len(parked)) if parked else None,
-                delta_color="inverse")
-    c[1].metric(T("m_with"), f"{sum(1 for x in att if counts[x.name])}/{len(att)}")
-    c[2].metric(T("m_avg"), f"{len(meetings) / max(1, len(att)):.1f}")
-    c[3].metric(T("m_pol"), len(polish) if polish else T("off"))
-    c[4].metric(T("m_clash"), len(hard))
-
+    ui.stats([(T("m_meetings"), len(meetings), T("unplaced", n=len(parked)) if parked else ""),
+              (T("m_with"), f"{sum(1 for x in att if counts[x.name])}/{len(att)}"),
+              (T("m_avg"), f"{len(meetings) / max(1, len(att)):.1f}"),
+              (T("m_pol"), len(polish) if polish else T("off")), (T("m_clash"), len(hard))])
     if hard:
-        with st.expander(T("clashes_exp", n=len(hard)), expanded=False):
+        with ui.card("folds_clash").expander(T("clashes_exp", n=len(hard)), expanded=False):
             st.markdown("\n".join(f"- {i}" for i in hard[:40]))
     elif not parked:
-        st.success(T("verified") + (T("verified_pol") if polish else ""))
+        st.html(f'<div class="u-ok">{ui.dot(T("verified"), "green")}<p>{esc(T("verified_cap"))}</p></div>')
     if soft:
         st.caption(T("gaps_note", n=len(soft)))
 
     day_pol = sorted([p for p in polish if p.day == day], key=lambda p: (p.k, p.startup))
     if day_pol or day in cfg.pol_days:
-        st.subheader(T("practice"))
-        st.caption(T("practice_cap"))
+        ui.section(T("practice"), T("practice_cap"))
         P_ = {x.name: x for x in startups}
         pdf = pd.DataFrame([{
             "Time": f"{fmt(p.start)}–{fmt(p.end)}", "Startup": p.startup,
@@ -3181,23 +3244,24 @@ def results_tab():
                            "Time": st.column_config.TextColumn(T("pc_time")),
                            "Startup": st.column_config.TextColumn(T("pc_startup")),
                            "Round": st.column_config.TextColumn(T("pc_round")),
-                           "Status": st.column_config.SelectboxColumn(T("pc_status"), options=STATUS_CHOICES,
-                                                                      required=True, help=T("auto_help")),
+                           "Status": st.column_config.SelectboxColumn(
+                               T("pc_status"), options=STATUS_CHOICES, required=True, help=T("auto_help"),
+                               format_func=lambda o: T("st_auto") if o == "Auto" else st_label(o)),
                            "Presenter": st.column_config.TextColumn(T("pc_presenter"), help=T("presenter_help")),
                            "Focus / Mentor Note": st.column_config.TextColumn(T("pc_note"), width="large")})
 
     stamp = now.strftime("%Y%m%d_%H%M")
-    a, b = st.columns(2)
-    a.download_button(T("dl_excel"),
-                      build_excel(cfg, slots, startups, hosts, meetings, s.statuses, now, polish,
-                                  s.get("pol_notes", {})),
-                      f"matching_schedule_{stamp}.xlsx",
-                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary")
-    b.download_button(T("dl_csv"),
-                      meetings_table(cfg, meetings, s.statuses, now, hosts).to_csv(index=False).encode("utf-8-sig"),
-                      f"meetings_{stamp}.csv", "text/csv")
-    if lang() == "ko":
-        st.caption(T("excel_lang"))
+    with files:
+        ui.head(T("dl_excel"), T("excel_lang") if lang() == "ko" else "")
+        st.download_button(T("dl_go"),
+                           build_excel(cfg, slots, startups, hosts, meetings, s.statuses, now, polish,
+                                       s.get("pol_notes", {})),
+                           f"matching_schedule_{stamp}.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary", on_click="ignore", key="dl_xlsx")
+        ui.head(T("dl_csv"))
+        st.download_button(T("dl_go"),
+                           meetings_table(cfg, meetings, s.statuses, now, hosts).to_csv(index=False).encode("utf-8-sig"),
+                           f"meetings_{stamp}.csv", "text/csv", on_click="ignore", key="dl_csv")
 
 
 # --------------------------------------------------------------------------------------
@@ -3775,7 +3839,7 @@ def cb_dir_to_event(role: str, mode: str):
 def dir_pick_popover(role: str, where):
     """In an event: bring companies in from the directory, or refresh their details from it."""
     kind = "startup" if role == "startup" else "partner"
-    with where.popover(T("dir_from"), width="stretch"):
+    with where.popover(T("dir_from")):
         dir_pull()
         df = ss().dir_df[kind]
         if df.empty:
@@ -3788,11 +3852,12 @@ def dir_pick_popover(role: str, where):
         names = [dir_display_name(kind, r) for r in df.to_dict("records")]
         missing = [n for n in names if norm(n) not in have]
         st.caption(T("dir_from_cap", n=len(missing), t=len(names)))
-        st.multiselect(T("dir_pick"), names, default=missing, key=f"dimp_{role}", label_visibility="collapsed")
-        a, b = st.columns(2)
-        a.button(T("dir_add_btn"), key=f"dimp_go_{role}", type="primary", on_click=cb_dir_to_event, args=(role, "add"))
-        b.button(T("dir_refresh_btn"), key=f"dimp_rf_{role}", on_click=cb_dir_to_event, args=(role, "refresh"),
-                 help=T("dir_refresh_help"))
+        st.multiselect(T("dir_pick"), names, default=missing, key=f"dimp_{role}", label_visibility="collapsed",
+                       placeholder=T("pick"))
+        with st.container(horizontal=True):
+            st.button(T("dir_add_btn"), key=f"dimp_go_{role}", type="primary", on_click=cb_dir_to_event, args=(role, "add"))
+            st.button(T("dir_refresh_btn"), key=f"dimp_rf_{role}", on_click=cb_dir_to_event, args=(role, "refresh"),
+                      help=T("dir_refresh_help"))
 
 
 def matching_stats(event_ids: list) -> dict:
@@ -3867,7 +3932,7 @@ def matching_stats(event_ids: list) -> dict:
 def event_choices() -> list:
     S = store()
     if S:
-        return [(e["id"], e["name"] or "Untitled") for e in S.list_events()]
+        return list(event_names(S.list_events()).items())
     r = ss().get("result")
     return [("current", ss().get("ev_name") or "Business matching")] if r and r.get("meetings") else []
 
@@ -4025,15 +4090,20 @@ def pf_capture() -> None:
 PF_PH = {"Founded": "2021", "Employees": "12", "Location": "서울 강남구", "Biz No.": "000-00-00000",
          "Website": "https://", "Tags": "AI, B2B, Fintech", "Raised": "15억 원", "Last round": "2024.03 Seed 5억",
          "Revenue": "3억 원 (2024)", "Deck": "https://", "Booth": "A-12"}
-PF_ICON = {"Email": ":material/mail:", "Phone": ":material/call:", "Website": ":material/language:",
-           "Deck": ":material/link:"}
+
+
+def pf_long(v) -> bool:
+    """More than a one-line box can show: several lines, or a long sentence (an address stays on one line)."""
+    v = str(v or "").strip()
+    return "\n" in v or (len(v) > 60 and " " in v)
 
 
 def pf_box(where, kind: str, rid: str, field: str, cur: str, reg: dict) -> None:
     """One profile field. Its key carries a generation, so a value changed elsewhere (a teammate, an import)
     draws the box again from the directory instead of showing what the box held before."""
     gen, ep = ss().get("pf_gen", 0), ss().setdefault("pf_ep", {})
-    base = f"{kind}|{rid}|{field}"
+    area = field in company.LONG or pf_long(cur)
+    base = f"{kind}|{rid}|{field}" + ("|area" if area and field not in company.LONG else "")
     key = f"pf{gen}.{ep.get(base, 0)}|{base}"
     e = (ss().get("pf_reg") or {}).get(key)
     if e and key in ss() and ss()[key] == e["shown"] and pf_norm(kind, field, e["shown"]) != cur:
@@ -4052,27 +4122,58 @@ def pf_box(where, kind: str, rid: str, field: str, cur: str, reg: dict) -> None:
         opts = OUTREACH + ([cur] if cur and cur not in OUTREACH else [])
         v = where.selectbox(lab, opts, index=opts.index(cur) if cur in opts else 0, key=key, help=hp,
                             format_func=outreach_label, disabled=viewer())
-    elif field in company.LONG:
-        v = where.text_area(lab, value=cur, key=key, help=hp, height=140 if field in ("Description", "Notes") else 96)
+    elif area:
+        v = where.text_area(lab, value=cur, key=key, help=hp, height="content" if cur else 96)
     else:
         ph = PF_PH.get(field)
-        v = where.text_input(lab, value=cur, key=key, help=hp, icon=PF_ICON.get(field),
+        v = where.text_input(lab, value=cur, key=key, help=hp,
                              placeholder=(ph if ph in ("https://",) else T("eg", x=ph)) if ph else None)
     reg[key] = {"kind": kind, "rid": rid, "field": field, "shown": v if isinstance(v, str) else cur}
 
 
 def pf_fields(kind: str, rid: str, r: dict, fields: list[str], reg: dict) -> None:
-    """Short fields two to a row; sentences and longer texts across the whole width."""
-    row, i = None, 0
+    """Short fields two to a row; sentences and longer texts across the whole width, once the open row is full."""
+    row, i, later = None, 0, []
+
+    def box(where, f):
+        pf_box(where, kind, rid, f, r.get(f, "") or "", reg)
+
     for f in fields:
-        if f in company.LONG or f in company.WIDE:
-            pf_box(st, kind, rid, f, r.get(f, "") or "", reg)
-            row, i = None, 0
+        if f in company.LONG or f in company.WIDE or pf_long(r.get(f)):
+            later.append(f)
+        else:
+            if i % 2 == 0:
+                row = st.columns(2)
+            box(row[i % 2], f)
+            i += 1
+        if i % 2 == 0:
+            for x in later:
+                box(st, x)
+            later = []
+    for x in later:
+        box(st, x)
+
+
+def pf_read(kind: str, r: dict, fields: list[str]) -> None:
+    """The same fields for someone who only looks: what is filled in, as text instead of boxes."""
+    say = {"Stage": stage_text, "Outreach": outreach_label}
+    cells, i, later = [], 0, []
+    for f in fields:
+        v = str(r.get(f) or "").strip()
+        if not v or f == "Logo":   # the logo is in the header
             continue
-        if row is None or i % 2 == 0:
-            row = st.columns(2)
-        pf_box(row[i % 2], kind, rid, f, r.get(f, "") or "", reg)
-        i += 1
+        cell = pf_cell(dir_label(f), say[f](v) if f in say else v)
+        if f in company.LONG or f in company.WIDE or pf_long(v):
+            later.append(f'<div class="w">{cell}</div>')
+        else:
+            cells.append(cell)
+            i += 1
+        if i % 2 == 0:
+            cells, later = cells + later, []
+    if cells + later:
+        st.html(f'<div class="pf-read">{"".join(cells + later)}</div>')
+    else:
+        st.caption(T("pf_none"))
 
 
 def pf_names(r: dict) -> list[str]:
@@ -4147,43 +4248,6 @@ def dir_booklet_md(rows: list[dict], title: str, contacts: bool) -> str:
     return docgen.company_booklet(rows, lang(), title, contacts=contacts)
 
 
-DL_CSS = """<style>
-.st-key-dir_rows{padding-right:4px}
-[class*="st-key-dlr_"]{position:relative}
-[class*="st-key-dlb_"]{position:absolute !important;inset:0;z-index:3;margin:0 !important;width:100% !important;
-  height:100% !important}
-[class*="st-key-dlb_"] .stButton,[class*="st-key-dlb_"] .stButton>div,[class*="st-key-dlb_"] button{width:100% !important;
-  height:100% !important;min-height:0;max-width:none}
-[class*="st-key-dlr_"] .stMarkdown,[class*="st-key-dlr_"] [data-testid="stMarkdownContainer"]{margin:0 !important}
-.dl-row{margin:2px 0}
-[class*="st-key-dlb_"] button{opacity:0;cursor:pointer}
-.dl-row{display:flex;align-items:center;gap:12px;padding:8px 12px;border:1px solid transparent;border-radius:12px;
-  transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease}
-[class*="st-key-dlr_"]:hover .dl-row{background:#F5F8FE;border-color:#DCE6FA;transform:translateX(3px);
-  box-shadow:0 2px 8px rgba(43,101,217,.08)}
-[class*="st-key-dlr_"]:active .dl-row{transform:translateX(3px) scale(.995)}
-.dl-row.sel{background:#EBF1FD;border-color:#C9D9F8;box-shadow:inset 3px 0 0 #2B65D9}
-[class*="st-key-dlr_"]:has(button:focus-visible) .dl-row{outline:2px solid #2B65D9;outline-offset:1px}
-.dl-ava{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
-  font-weight:700;font-size:15px;background-size:cover;background-position:center}
-.dl-logo{width:52px;border-radius:10px;background-color:#FFFFFF;background-size:86% auto;background-repeat:no-repeat;
-  box-shadow:inset 0 0 0 1px #E5E8EB}
-.dl-num{width:28px;flex:none;text-align:right;margin-right:6px;white-space:nowrap;color:#B0B8C1;font-size:.8rem;font-weight:500;
-  font-variant-numeric:tabular-nums}
-[class*="st-key-dlr_"]:hover .dl-num,.dl-row.sel .dl-num{color:#2B65D9}
-.dl-main{flex:1;min-width:0}
-.dl-top{display:flex;align-items:baseline;gap:8px;min-width:0}
-.dl-name{font-weight:600;color:#191F28;font-size:.97rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dl-kr{color:#8B95A1;font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:45%}
-.dl-sub{color:#6B7684;font-size:.86rem;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dl-side{display:flex;align-items:center;gap:8px;flex:none}
-.dl-stage{font-size:.78rem;color:#2B65D9;background:#EBF1FD;border-radius:999px;padding:2px 9px;white-space:nowrap}
-.dl-row.sel .dl-stage{background:#FFFFFF}
-.dl-chev{color:#2B65D9;font-size:1.15rem;opacity:0;transform:translateX(-4px);transition:opacity .16s,transform .16s}
-[class*="st-key-dlr_"]:hover .dl-chev,.dl-row.sel .dl-chev{opacity:1;transform:none}
-</style>"""
-
-
 def cb_dir_pick(kind: str, rid: str):
     ss()[f"dir_sel_{kind}"] = rid
 
@@ -4218,18 +4282,6 @@ def photo_thumbs(kind: str) -> dict:
     return out
 
 
-def dl_avatar(name: str, thumb: str, logo: str = "") -> str:
-    if thumb:
-        return f'<div class="dl-ava" style="background-image:url({thumb})"></div>'
-    if logo:
-        return f'<div class="dl-ava dl-logo" style="background-image:url({logo})"></div>'
-    legal = {"co", "ltd", "inc", "corp", "llc", "corporation", "company", "주식회사", "주", "㈜"}
-    words = [w for w in re.split(r"[\s\-_.,()]+", str(name or "")) if w and w.lower() not in legal]
-    ini = (words[0][:1] if words else "?").upper()
-    bg, fg = AVA_COLORS[int(hashlib.md5(str(name).encode()).hexdigest(), 16) % len(AVA_COLORS)]
-    return f'<div class="dl-ava" style="background:{bg};color:{fg}">{esc(ini)}</div>'
-
-
 def dir_list(kind: str, view: pd.DataFrame, where) -> str:
     """The list: one row per company that lights up under the mouse; a click opens its profile on the right.
     The pick is kept by id, not by row number."""
@@ -4243,8 +4295,7 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
     thumbs = photo_thumbs(kind)
     logos = logos_for([str(r.get("Logo") or "").strip() for r in recs if r["_id"] not in thumbs])
     lg = ss().get("pf_lang_view") or lang()
-    st.html(DL_CSS)
-    with where.container(key="dir_rows", height=min(720, 8 + 76 * len(ids)), gap=None, border=False):
+    with ui.picks("dir", len(ids), where):
         for i, r in enumerate(recs, 1):
             rid = r["_id"]
             name = dir_display_name(kind, r)
@@ -4259,51 +4310,13 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
                 sub = (T("pt_wanted_by", n=want) if want else
                        " · ".join(x for x in (r.get("Contact"), r.get("Country")) if x))
                 side = outreach_label(r.get("Outreach") or "") if r.get("Outreach") else ""
-            html = (f'<div class="dl-row{" sel" if rid == cur else ""}"><span class="dl-num">{i}</span>'
-                    f'{dl_avatar(name, thumbs.get(rid, ""), logos.get(str(r.get("Logo") or "").strip(), ""))}'
-                    f'<div class="dl-main"><div class="dl-top"><span class="dl-name">{esc(name)}</span>'
-                    + (f'<span class="dl-kr">{esc(kr)}</span>' if kr else "") + "</div>"
-                    + (f'<div class="dl-sub">{esc(sub)}</div>' if sub else "") + "</div>"
-                    f'<div class="dl-side">' + (f'<span class="dl-stage">{esc(side)}</span>' if side else "")
-                    + '<span class="dl-chev">›</span></div></div>')
-            with st.container(key=f"dlr_{rid}", gap=None):
-                st.markdown(html, unsafe_allow_html=True)
-                st.button(name, key=f"dlb_{rid}", on_click=cb_dir_pick, args=(kind, rid))
+            ava = ui.avatar(name, thumbs.get(rid, ""), logos.get(str(r.get("Logo") or "").strip(), ""), company=True)
+            body = ui.pick_row(name, sub, kr, ava, esc(side), rid == cur, i)
+            ui.tap(f"dl_{rid}", body, name, cb_dir_pick, (kind, rid))
     return cur
 
 
-PF_CSS = """<style>
-.st-key-pf_hero{background:linear-gradient(135deg,#EAF1FE 0%,#F5F8FD 55%,#FFFFFF 100%);border:1px solid #E1E8F5;
-  border-radius:16px;padding:22px 24px 20px 24px}
-.pf-ava{width:76px;height:76px;border-radius:50%;background-size:cover;background-position:center;flex:none;
-  box-shadow:0 0 0 3px #FFFFFF,0 2px 10px rgba(25,31,40,.10)}
-.pf-logo{border-radius:16px;width:112px;background-color:#FFFFFF;background-size:80% auto;
-  background-repeat:no-repeat}
-.pf-ini{display:flex;align-items:center;justify-content:center;font-weight:700;font-size:28px;letter-spacing:-.5px}
-.pf-name{font-size:1.6rem;font-weight:700;color:#191F28;line-height:1.25;margin:0 0 2px 0;word-break:keep-all}
-.pf-line{font-size:1.06rem;line-height:1.6;color:#333D4B;margin:14px 0 0 0;font-weight:500;word-break:keep-all}
-.pf-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:2px 0 4px 0}
-.pf-fact{background:#FFFFFF;border:1px solid #E5E8EB;border-radius:12px;padding:10px 14px}
-.pf-fact span{display:block;font-size:.78rem;color:#8B95A1;margin-bottom:2px}
-.pf-fact b{display:block;font-size:.98rem;font-weight:600;color:#191F28;word-break:keep-all}
-.st-key-pf_story{background:#F7F9FC;border-radius:14px;padding:18px 20px}
-.st-key-pf_story p{line-height:1.75;color:#333D4B;word-break:keep-all}
-.st-key-pf_more_info{border:1px solid #E5E8EB;border-radius:14px;padding:18px 20px 22px}
-.pf-kvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px 18px;margin-bottom:14px}
-.pf-kv span{display:block;font-size:.78rem;color:#8B95A1;margin-bottom:2px}
-.pf-kv div{font-size:.95rem;color:#191F28;line-height:1.55;word-break:keep-all}
-.pf-links{display:flex;flex-wrap:wrap;gap:8px;padding:2px 0 12px}
-.pf-links a{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid #DCE6FA;border-radius:999px;
-  background:#F5F8FE;color:#2B65D9;font-size:.9rem;text-decoration:none;transition:background .15s,border-color .15s}
-.pf-links a::before{content:"↗";font-size:.85rem}
-.pf-links a:hover{background:#EBF1FD;border-color:#2B65D9}
-.st-key-pf_hero .stMarkdownBadge[style*="242, 244, 246"]{background-color:#FFFFFF !important;
-  box-shadow:inset 0 0 0 1px #E1E8F5}
-</style>"""
-
 PF_TILES = {"startup": ["Founded", "Employees", "Location", "Raised", "Revenue"], "partner": []}
-AVA_COLORS = [("#EBF1FD", "#2B65D9"), ("#E6F6EE", "#0E7C45"), ("#FFF3E0", "#A35200"), ("#F1EDFF", "#5B3FD6"),
-              ("#E3F6F9", "#0B7285"), ("#FDECEC", "#C9343A")]
 
 
 def pf_tile_fields(kind: str, r: dict) -> list[str]:
@@ -4436,82 +4449,50 @@ def cb_pf_photo_remove(kind: str, rid: str):
         ss().flash = ("success", T("pf_photo_removed"))
 
 
-def pf_avatar(kind: str, name: str, photo: str, logo: str = "") -> str:
-    if photo:
-        return f'<div class="pf-ava" role="img" aria-label="{esc(name)}" style="background-image:url({photo})"></div>'
-    if logo:
-        return f'<div class="pf-ava pf-logo" role="img" aria-label="{esc(name)}" style="background-image:url({logo})"></div>'
-    legal = {"co", "ltd", "inc", "corp", "llc", "corporation", "company", "주식회사", "주", "㈜"}
-    words = [w for w in re.split(r"[\s\-_.,()]+", str(name or "")) if w and w.lower() not in legal]
-    if words and all(ord(w[0]) < 128 for w in words[:2]) and len(words) > 1:
-        ini = (words[0][0] + words[1][0]).upper()
-    else:
-        ini = (words[0][:1] if words else "?").upper()
-    bg, fg = AVA_COLORS[int(hashlib.md5(str(name).encode()).hexdigest(), 16) % len(AVA_COLORS)]
-    return f'<div class="pf-ava pf-ini" style="background:{bg};color:{fg}">{esc(ini)}</div>'
-
-
 def pf_header(kind: str, rid: str, r: dict) -> None:
     """The top of a profile: photo, name, who and where, stage and fields, the one-liner, then key numbers."""
     name = dir_display_name(kind, r)
     photo = pf_photo(kind, rid)
-    with st.container(key="pf_hero"):
-        top = st.container(horizontal=True, vertical_alignment="center", gap="medium")
-        with top.container(width="content"):
-            st.markdown(pf_avatar(kind, name, photo, "" if photo else pf_logo(r)), unsafe_allow_html=True)
-        with top.container(gap="small"):
-            st.markdown(f'<div class="pf-name">{esc(name)}</div>', unsafe_allow_html=True)
+    if kind == "startup":
+        bits = [r.get("Company (KR)") if r.get("Company (EN)") else "", f"{T('pf_ceo')} {r['CEO']}" if r.get("CEO") else ""]
+        chips = ([stage_text(r["Stage"])] if r.get("Stage") else []) + company.tags_of(r.get("Tags"))[:6]
+        lg = ss().get("pf_lang_view") or lang()
+        line = pf_in(r, "One-liner", lg) or pf_in(r, "One-liner", "en" if lg == "ko" else "ko")
+    else:
+        bits = [r.get("Type") or "", r.get("Country") or "", " ".join(x for x in (r.get("Contact"), r.get("Title")) if x),
+                r.get("CES 위치") or ""]
+        chips, line = company.tags_of(r.get("Prefers"))[:6], ""
+    meta = [esc(b) for b in bits if b]
+    web = str(r.get("Website") or "").strip()
+    if web and " " not in web and "." in web:
+        url = web if web.lower().startswith(("http://", "https://")) else f"https://{web}"
+        meta.append(f'<a href="{esc(url)}" target="_blank" rel="noopener">{esc(web.split("://")[-1].rstrip("/"))}</a>')
+    with st.container(key="pf_head", horizontal=True, vertical_alignment="top", gap="small"):
+        st.html(f'<div class="pf-top">{ui.avatar(name, photo, "" if photo else pf_logo(r), big=True, company=True)}<div class="grow">'
+                f'<h2>{esc(name)}</h2><p>{" · ".join(meta)}</p>'
+                + (f'<div class="u-chips">{"".join(f"<span>{esc(c)}</span>" for c in chips)}</div>' if chips else "")
+                + "</div></div>")
+        with st.popover("", icon=":material/more_horiz:", help=T("pf_more"), key="dots_pf", width="content"):
             if kind == "startup":
-                bits = [r.get("Company (KR)") if r.get("Company (EN)") else "",
-                        f"{T('pf_ceo')} {r['CEO']}" if r.get("CEO") else ""]
-                badges = ([f":blue-badge[:material/trending_up: {md_safe(stage_text(r['Stage']))}]"]
-                          if r.get("Stage") else []) + [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Tags"))[:6]]
-                lg = ss().get("pf_lang_view") or lang()
-                line = pf_in(r, "One-liner", lg) or pf_in(r, "One-liner", "en" if lg == "ko" else "ko")
-            else:
-                bits = [r.get("Type") or "", r.get("Country") or "",
-                        " ".join(x for x in (r.get("Contact"), r.get("Title")) if x)]
-                badges = [f":gray-badge[{md_safe(t)}]" for t in company.tags_of(r.get("Prefers"))[:6]]
-                line = ""
-            bits = [md_safe(b) for b in bits if b]
-            if kind == "partner" and r.get("CES 위치"):
-                bits.append(f":material/location_on: {md_safe(r['CES 위치'])}")
-            web = str(r.get("Website") or "").strip()
-            if web and " " not in web and "." in web:
-                url = web if web.lower().startswith(("http://", "https://")) else f"https://{web}"
-                bits.append(f"[:material/language: {md_safe(web.split('://')[-1].rstrip('/'))}]({url.replace(')', '%29')})")
-            if bits:
-                st.caption(" · ".join(bits))
-            if badges:
-                st.markdown(" ".join(badges))
-        with top.container(horizontal=True, horizontal_alignment="right", width="content"):
-            with st.popover("", icon=":material/more_horiz:", help=T("pf_more")):
-                if kind == "startup":
-                    md = docgen.company_onepager(r, lang(), pf_history_of(r))
-                    st.download_button(T("pf_onepager"), programs.deferred_hwpx(md),
-                                       programs.fname(T("pf_onepager_file", n=name)), mime=programs.HWPX_MIME,
-                                       icon=":material/description:", on_click="ignore", key=f"pf_dl_{rid}",
-                                       help=T("pf_onepager_help"), type="tertiary")
-                    st.divider()
-                if not viewer():   # the picture and deleting are for editors
-                    st.markdown(f"**{T('pf_photo')}**")
-                    st.caption(T("pf_photo_help"))
-                    up = f"pf_photo_up_{rid}_{ss().get('pf_photo_ep', 0)}"
-                    st.file_uploader(T("pf_photo_up"), type=["jpg", "jpeg", "png", "webp"], key=up,
-                                     on_change=cb_pf_photo, args=(kind, rid, up), label_visibility="collapsed")
-                    if photo:
-                        st.button(T("pf_photo_remove"), key=f"pf_photo_rm_{rid}", icon=":material/hide_image:",
-                                  type="tertiary", on_click=cb_pf_photo_remove, args=(kind, rid))
-                    st.divider()
-                    st.caption(T("pf_delete_q", n=name))
-                    st.button(T("pf_delete_go"), key=f"pf_del_{rid}", icon=":material/delete:", on_click=cb_dir_delete,
-                              args=(kind, rid))
-        if line:
-            st.markdown(f'<p class="pf-line">{esc(line)}</p>', unsafe_allow_html=True)
-    tiles = [(dir_label(f), str(r.get(f)).strip()) for f in pf_tile_fields(kind, r)]
-    if tiles:
-        st.markdown('<div class="pf-facts">' + "".join(f'<div class="pf-fact"><span>{esc(a)}</span><b>{esc(b)}</b></div>'
-                                                      for a, b in tiles) + "</div>", unsafe_allow_html=True)
+                md = docgen.company_onepager(r, lang(), pf_history_of(r))
+                st.download_button(T("pf_onepager"), programs.deferred_hwpx(md),
+                                   programs.fname(T("pf_onepager_file", n=name)), mime=programs.HWPX_MIME,
+                                   on_click="ignore", key=f"pf_dl_{rid}", help=T("pf_onepager_help"))
+            if not viewer():   # the picture and deleting are for editors
+                ui.head(T("pf_photo"), T("pf_photo_help"))
+                up = f"pf_photo_up_{rid}_{ss().get('pf_photo_ep', 0)}"
+                st.file_uploader(T("pf_photo_up"), type=["jpg", "jpeg", "png", "webp"], key=up,
+                                 on_change=cb_pf_photo, args=(kind, rid, up), label_visibility="collapsed")
+                if photo:
+                    st.button(T("pf_photo_remove"), key=f"pf_photo_rm_{rid}", type="tertiary",
+                              on_click=cb_pf_photo_remove, args=(kind, rid))
+                ui.head(T("pf_delete"), T("pf_delete_q", n=name))
+                st.button(T("pf_delete_go"), key=f"red_pf_del_{rid}", on_click=cb_dir_delete, args=(kind, rid))
+    if line:
+        st.html(f'<p class="pf-line">{esc(line)}</p>')
+    facts = [(dir_label(f), str(r.get(f)).strip()) for f in pf_tile_fields(kind, r)]
+    if facts:
+        st.html('<div class="pf-facts">' + "".join(f"<div><span>{esc(a)}</span><b>{esc(b)}</b></div>" for a, b in facts) + "</div>")
 
 
 PF_IN_HEADER = {"startup": {"Company (EN)", "Company (KR)", "CEO", "Founded", "Location", "Website", "Stage", "Tags",
@@ -4573,17 +4554,20 @@ def cb_pf_more(rid: str):
     ss()[f"pf_full_{rid}"] = not ss().get(f"pf_full_{rid}")
 
 
+def pf_cell(label: str, value: str) -> str:
+    """A name in grey with its value below; mail and web addresses can be clicked."""
+    lines = [x.strip() for x in str(value).splitlines() if x.strip()]
+    mails = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", value)
+    if mails and len("".join(mails)) >= len(re.sub(r"[\s,;/]", "", value)) * 0.8:   # only addresses
+        val = "<br>".join(f'<a href="mailto:{esc(m)}">{esc(m)}</a>' for m in mails)
+    else:
+        val = "<br>".join(f'<a href="{esc(x)}" target="_blank" rel="noopener">{esc(x.split("://", 1)[1].rstrip("/"))}</a>'
+                          if re.fullmatch(r"https?://\S+", x) else esc(x) for x in lines)
+    return f'<div class="pf-kv"><span>{esc(label)}</span><div>{val}</div></div>'
+
+
 def pf_kv_html(items: list[tuple[str, str]]) -> str:
-    cells = []
-    for label, value in items:
-        lines = [x.strip() for x in str(value).splitlines() if x.strip()]
-        mails = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", value)
-        if mails and len("".join(mails)) >= len(re.sub(r"[\s,;/]", "", value)) * 0.8:   # only addresses
-            val = "<br>".join(f'<a href="mailto:{esc(m)}">{esc(m)}</a>' for m in mails)
-        else:
-            val = "<br>".join(esc(x) for x in lines)
-        cells.append(f'<div class="pf-kv"><span>{esc(label)}</span><div>{val}</div></div>')
-    return '<div class="pf-kvs">' + "".join(cells) + "</div>"
+    return '<div class="pf-kvs">' + "".join(pf_cell(k, v) for k, v in items) + "</div>"
 
 
 def pf_overview(kind: str, r: dict) -> None:
@@ -4602,12 +4586,11 @@ def pf_overview(kind: str, r: dict) -> None:
         full = bool(ss().get(f"pf_full_{rid}"))
         if desc:
             shown, cut = pf_glance_text(desc, full)
-            with st.container(key="pf_story", gap="small"):
-                st.markdown(f"**{dir_label('Description')}**")
+            with st.container(gap="xsmall"):
+                ui.head(dir_label("Description"))
                 st.markdown(pf_text(shown))
                 if cut or full:
                     st.button(T("pf_read_less" if full else "pf_read_more"), key=f"pf_more_{rid}", type="tertiary",
-                              icon=":material/expand_less:" if full else ":material/expand_more:",
                               on_click=cb_pf_more, args=(rid,))
         else:
             st.caption(T("pf_no_desc"))
@@ -4615,13 +4598,13 @@ def pf_overview(kind: str, r: dict) -> None:
             row = st.container(horizontal=True, vertical_alignment="center")
             row.caption(T("pf_no_trans", l=LANG_NAME[lg]))
             if ai.available():
-                row.button(T("pf_translate"), key=f"pf_tr_{rid}_{lg}", icon=":material/translate:",
-                           type="tertiary", on_click=cb_pf_translate, args=(kind, rid, lg))
+                row.button(T("pf_translate"), key=f"pf_tr_{rid}_{lg}", type="tertiary", on_click=cb_pf_translate,
+                           args=(kind, rid, lg))
         contact = [("Contact", r.get("Contact")), ("Email", r.get("Email")), ("Phone", r.get("Phone"))]
     else:
         if str(r.get("Notes") or "").strip():   # for a partner: who asked to meet them and why
-            with st.container(key="pf_story", gap="small"):
-                st.markdown(f"**{T('pt_notes')}**")
+            with st.container(gap="xsmall"):
+                ui.head(T("pt_notes"))
                 st.markdown(pf_text(r["Notes"]))
         contact = [("Contact", " ".join(x for x in (r.get("Contact"), r.get("Title")) if x)),
                    ("Email", r.get("Email")), ("Phone", r.get("Phone"))]
@@ -4632,23 +4615,19 @@ def pf_overview(kind: str, r: dict) -> None:
         urls = re.findall(r"https?://\S+", v)
         if f not in ("Website", "Logo") and urls and len(" ".join(urls)) >= len(v) * 0.6:   # the box holds a link, not a story
             links.append((f, urls[0].rstrip(").,")))
-    if contact or links:
-        with st.container(key="pf_more_info", gap="small"):
-            if contact:
-                st.markdown(f"**{T('pf_contact_h')}**")
-                st.markdown(pf_kv_html(contact), unsafe_allow_html=True)
-            if links:
-                st.markdown(f"**{T('pf_links')}**")
-                st.markdown('<div class="pf-links">' + "".join(
-                    f'<a href="{esc(u)}" target="_blank" rel="noopener">{esc(dir_label(f))}</a>' for f, u in links)
-                    + "</div>", unsafe_allow_html=True)
-    st.caption(f":material/tab: {T('pf_glance_more')}")
+    if contact:
+        ui.head(T("pf_contact_h"))
+        st.html(pf_kv_html(contact))
+    if links:
+        ui.head(T("pf_links"))
+        st.html('<div class="pf-links">' + "".join(
+            f'<a href="{esc(u)}" target="_blank" rel="noopener">{esc(dir_label(f))}</a>' for f, u in links) + "</div>")
 
 
 def pf_history(kind: str, r: dict) -> None:
     if kind == "startup":
         hist = pf_history_of(r, fresh=True)
-        st.markdown(f"**{T('pf_programs')}** · {len(hist)}")
+        ui.section(T("pf_programs"), count=len(hist))
         if hist:
             st.dataframe(pd.DataFrame([{
                 T("pf_h_program"): h["name"],
@@ -4660,14 +4639,13 @@ def pf_history(kind: str, r: dict) -> None:
                 hide_index=True, width="stretch")
             with st.container(horizontal=True):
                 for h in hist:
-                    if st.button(T("pf_open", n=h["name"]), key=f"pf_go_{h['id']}", icon=":material/arrow_outward:",
-                                 type="tertiary"):
+                    if st.button(T("pf_open", n=h["name"]), key=f"pf_go_{h['id']}", type="tertiary"):
                         programs.cb_open(h["id"])
                         st.switch_page(PAGES["programs"])
         else:
             st.caption(T("pf_no_programs"))
     hist = dir_history(kind, dir_display_name(kind, r))
-    st.markdown(f"**{T('dir_history')}** · {len(hist)}")
+    ui.section(T("dir_history"), count=len(hist))
     if hist:
         st.dataframe(pd.DataFrame(hist).rename(columns={"event": T("dir_h_event"), "with": T("dir_h_with"),
                                                         "when": T("dir_h_when"), "status": T("dir_h_status")}),
@@ -4681,8 +4659,7 @@ def dir_profile_panel(kind: str, rid: str, where) -> None:
     if not r:
         return
     reg = {k: e for k, e in (ss().get("pf_reg") or {}).items() if k in ss()}   # last run's boxes, one run more
-    st.html(PF_CSS)
-    with where.container(border=True):
+    with ui.card("profile", where):
         pf_header(kind, rid, r)
         groups = [(g, list(fs)) for g, fs in company.GROUPS[kind]]
         extra = [c for c in dir_cols(kind) if c not in DIR_FIELDS[kind]]
@@ -4698,13 +4675,16 @@ def dir_profile_panel(kind: str, rid: str, where) -> None:
             if tab.open is False:
                 continue
             with tab:
+                if viewer():
+                    pf_read(kind, r, fields)
+                    continue
                 if g == "notes" and extra:
                     pf_fields(kind, rid, r, [f for f in fields if f not in extra], reg)
                     st.caption(T("pf_extra"))
                     pf_fields(kind, rid, r, extra, reg)
                 else:
                     pf_fields(kind, rid, r, fields, reg)
-                st.caption(f":material/cloud_done: {T('pf_autosave')}")
+                st.caption(T("pf_autosave"))
         if tabs[-1].open is not False:
             with tabs[-1]:
                 pf_history(kind, r)
@@ -4718,30 +4698,30 @@ def cb_src_delete(sid: str):
 def dir_sources(kind: str) -> None:
     """The original files, as uploaded: who brought each in and when, a look inside, and the file itself."""
     import base64
-    st.markdown(f"**{T('src_title')}**")
-    st.caption(T("src_cap"))
+    ui.section(T("src_title"), T("src_cap"))
     try:
         docs = programs.Docs().list("source", kind, with_data=True)
     except Exception:  # noqa: BLE001
         docs = []
     if not docs:
-        st.info(T("src_empty"), icon=":material/folder_open:")
+        with ui.card("src"):
+            ui.empty(T("src_empty_t"), T("src_empty"))
         return
+    folds = ui.card("folds_src", gap=None)
     for i, d in enumerate(docs):
         data = d.get("data") or {}
         sheets = data.get("sheets") or {}
         rows = sum(len(v.get("rows") or []) for v in sheets.values())
-        when = _time.strftime("%Y-%m-%d %H:%M", _time.localtime(d.get("updated_at") or _time.time()))
-        with st.expander(f":material/description: {data.get('filename') or d.get('name')}", expanded=i == 0):
+        when = ui.when(d.get("updated_at") or _time.time())
+        with folds.expander(md_safe(data.get("filename") or d.get("name")), expanded=i == 0):
             top = st.container(horizontal=True, vertical_alignment="center")
             top.caption(T("src_meta", who=d.get("updated_by") or "?", when=when, n=rows))
             if data.get("b64"):
                 top.download_button(T("src_download"), base64.b64decode(data["b64"]), data.get("filename") or "file.xlsx",
-                                    key=f"src_dl_{d['id']}", icon=":material/download:", on_click="ignore")
+                                    key=f"src_dl_{d['id']}", on_click="ignore")
             else:
                 top.caption(T("src_big", mb=round((data.get("size") or 0) / 1e6, 1)))
-            top.button(T("src_delete"), key=f"src_rm_{d['id']}", icon=":material/delete:", type="tertiary",
-                       on_click=cb_src_delete, args=(d["id"],))
+            top.button(T("src_delete"), key=f"quiet_src_rm_{d['id']}", type="tertiary", on_click=cb_src_delete, args=(d["id"],))
             names = list(sheets)
             pick = names[0] if len(names) == 1 else st.segmented_control(
                 T("src_sheet"), names, key=f"src_sh_{d['id']}", default=names[0]) or names[0]
@@ -4834,8 +4814,8 @@ def cb_or_status(rid: str, value: str):
         ss().pf_dirty = True
 
 
-def cb_or_more():
-    ss().or_shown = ss().get("or_shown", 15) + 15
+def cb_or_pick(rid: str):
+    ss().or_sel = rid
 
 
 def cb_or_status_box(rid: str, key: str):
@@ -4843,30 +4823,25 @@ def cb_or_status_box(rid: str, key: str):
 
 
 def dir_outreach(view: pd.DataFrame) -> None:
-    """Every partner with its message ready to copy, a way to send it, and where it stands."""
+    """Every partner on the left with where it stands; on the right the message, ready to copy, and ways to send it."""
     import csv
     from urllib.parse import quote
     s = ss()
-    st.html(DL_CSS)
     recs = view.to_dict("records")
-    st.markdown(f"**{T('or_title', n=len(recs))}**")
-    st.caption(T("or_cap"))
     s.setdefault("or_sender", me() if me() != "someone" else "")
     s.setdefault("or_sender_title", "Plug and Play")
     s.setdefault("or_booths", "Eureka Park (Venetian Expo Hall G 62833) and the Korea Pavilion (Venetian Expo Halls A-D 50423)")
-    with st.expander(T("or_settings"), icon=":material/tune:"):
-        c1, c2 = st.columns(2)
-        c1.text_input(T("or_sender"), key="or_sender")
-        c2.text_input(T("or_sender_title"), key="or_sender_title")
-        st.text_input(T("or_booths"), key="or_booths")
-    sender, title, booths = s.or_sender.strip() or "Jay", s.or_sender_title.strip(), s.or_booths.strip()
     counts = Counter(r.get("Outreach") or "" for r in recs)
-    bar = st.container(horizontal=True, vertical_alignment="center")
+    bar = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
     flt = bar.segmented_control("or_status", ["*"] + OUTREACH, key="or_filter", default="*",
                                 format_func=lambda o: f"{T('or_all')} {len(recs)}" if o == "*" else
-                                f"{outreach_label(o)} {counts.get(o, 0)}", label_visibility="collapsed") or "*"
-    kind_ = bar.segmented_control(T("or_kind"), ["email", "linkedin"], key="or_kind", default="email",
-                                  format_func=lambda o: T("or_" + o), label_visibility="collapsed") or "email"
+                                f"{outreach_label(o)} {counts.get(o, 0)}", label_visibility="collapsed", required=True) or "*"
+    acts = bar.container(horizontal=True, vertical_alignment="center", width="content")
+    with acts.popover(T("or_settings")):
+        st.text_input(T("or_sender"), key="or_sender")
+        st.text_input(T("or_sender_title"), key="or_sender_title")
+        st.text_input(T("or_booths"), key="or_booths")
+    sender, title, booths = s.or_sender.strip() or "Jay", s.or_sender_title.strip(), s.or_booths.strip()
     rows = [r for r in recs if flt == "*" or (r.get("Outreach") or "") == flt]
     out = io.StringIO()
     w = csv.writer(out)
@@ -4876,51 +4851,46 @@ def dir_outreach(view: pd.DataFrame) -> None:
         sub, body, note = outreach_texts(r, sender, title, booths)
         w.writerow([r.get("Organisation"), outreach_label(r.get("Outreach") or ""), r.get("CES 위치"), r.get("Contact"),
                     r.get("Email"), r.get("LinkedIn"), sub, body, note])
-    bar.download_button(T("or_csv"), out.getvalue().encode("utf-8-sig"), "outreach.csv", mime="text/csv",
-                        icon=":material/download:", on_click="ignore", key="or_csv")
+    acts.download_button(T("or_csv"), out.getvalue().encode("utf-8-sig"), "outreach.csv", mime="text/csv",
+                         on_click="ignore", key="or_csv")
     if not rows:
-        st.caption(T("or_none"))
+        with ui.card("or_none"):
+            ui.empty(T("or_none"))
         return
-    shown = s.setdefault("or_shown", 15)
-    logos = logos_for([str(r.get("Logo") or "").strip() for r in rows[:shown]])
-    for r in rows[:shown]:
-        rid = r["_id"]
-        sub, body, note = outreach_texts(r, sender, title, booths)
-        with st.container(border=True):
-            head = st.container(horizontal=True, vertical_alignment="center", gap="medium")
-            with head.container(width="content"):
-                st.markdown(dl_avatar(r.get("Organisation"), "", logos.get(str(r.get("Logo") or "").strip(), "")),
-                            unsafe_allow_html=True)
-            with head.container(gap=None):
-                st.markdown(f"**{md_safe(r.get('Organisation'))}**")
-                bits = [b for b in (r.get("CES 위치"), r.get("Contact")) if b]
-                if bits:
-                    st.caption(" · ".join(md_safe(b) for b in bits))
-            key = f"or_st_{rid}_{r.get('Outreach') or ''}"
-            head.selectbox(dir_label("Outreach"), OUTREACH, index=OUTREACH.index(r.get("Outreach") or "")
-                           if (r.get("Outreach") or "") in OUTREACH else 0, key=key, format_func=outreach_label,
-                           label_visibility="collapsed", width=150, on_change=cb_or_status_box, args=(rid, key),
-                           disabled=viewer())
-            if not asking_startups(r):
-                st.caption(T("or_no_ask"))
-            if kind_ == "email":
-                st.code(f"Subject: {sub}\n\n{body}", language=None, wrap_lines=True)
-            else:
-                st.code(note, language=None, wrap_lines=True)
-            acts = st.container(horizontal=True, gap="small")
-            li = str(r.get("LinkedIn") or "").strip()
-            if li:
-                acts.link_button(T("or_open_li"), li, icon=":material/open_in_new:")
-            mail = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", str(r.get("Email") or ""))
-            if mail and kind_ == "email":
-                acts.link_button(T("or_open_mail"), f"mailto:{mail.group(0)}?subject={quote(sub)}&body={quote(body)}",
-                                 icon=":material/mail:")
-            if not r.get("Outreach"):
-                acts.button(T("or_mark"), key=f"or_mark_{rid}", icon=":material/check:", type="tertiary",
-                            on_click=cb_or_status, args=(rid, "Contacted"))
-    if len(rows) > shown:
-        st.button(T("or_more", n=min(15, len(rows) - shown)), key="or_more", icon=":material/expand_more:",
-                  on_click=cb_or_more, width="stretch")
+    left, right = st.columns([5, 7], gap="medium")
+    cur = ui.picked("or_sel", [r["_id"] for r in rows])
+    logos = logos_for([str(r.get("Logo") or "").strip() for r in rows])
+    with ui.picks("or", len(rows), left):
+        for r in rows:
+            name = str(r.get("Organisation") or "")
+            body = ui.pick_row(name, " · ".join(b for b in (r.get("Contact"), r.get("CES 위치")) if b), "",
+                               ui.avatar(name, "", logos.get(str(r.get("Logo") or "").strip(), ""), company=True),
+                               outreach_dot(r.get("Outreach") or ""), r["_id"] == cur)
+            ui.tap(f"or_{r['_id']}", body, name, cb_or_pick, (r["_id"],))
+    r = next(x for x in rows if x["_id"] == cur)
+    sub, body, note = outreach_texts(r, sender, title, booths)
+    with ui.card("or_msg", right):
+        head = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+        ui.head(r.get("Organisation"), " · ".join(b for b in (r.get("Contact"), r.get("CES 위치")) if b), where=head.container())
+        key = f"or_st_{cur}_{r.get('Outreach') or ''}"
+        head.selectbox(dir_label("Outreach"), OUTREACH, index=OUTREACH.index(r.get("Outreach") or "")
+                       if (r.get("Outreach") or "") in OUTREACH else 0, key=key, format_func=outreach_label,
+                       label_visibility="collapsed", width=150, on_change=cb_or_status_box, args=(cur, key),
+                       disabled=viewer())
+        kind_ = st.segmented_control(T("or_kind"), ["email", "linkedin"], key="or_kind", default="email", required=True,
+                                     format_func=lambda o: T("or_" + o), label_visibility="collapsed") or "email"
+        if not asking_startups(r):
+            st.caption(T("or_no_ask"))
+        st.code(f"Subject: {sub}\n\n{body}" if kind_ == "email" else note, language=None, wrap_lines=True)
+        acts = st.container(horizontal=True, vertical_alignment="center")
+        li = str(r.get("LinkedIn") or "").strip()
+        mail = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", str(r.get("Email") or ""))
+        if mail and kind_ == "email":
+            acts.link_button(T("or_open_mail"), f"mailto:{mail.group(0)}?subject={quote(sub)}&body={quote(body)}", type="primary")
+        if li:
+            acts.link_button(T("or_open_li"), li, type="primary" if kind_ == "linkedin" else "secondary")
+        if not r.get("Outreach"):
+            acts.button(T("or_mark"), key=f"or_mark_{cur}", type="tertiary", on_click=cb_or_status, args=(cur, "Contacted"))
 
 
 def dir_table(kind: str, base: pd.DataFrame, view: pd.DataFrame, filtered: bool) -> None:
@@ -4999,59 +4969,58 @@ def companies_page():
     dir_pull()
     box = st.container()
     show_flash(box, s.pop("flash", None))
-    st.subheader(T("dir_title"), anchor=False)
     counts = {k: len(s.dir_df[k]) for k in DIR_FIELDS}
     s.setdefault("dir_kind", "startup")
     s.setdefault("dir_view", "list")
-    top_l, top_r = st.columns([1, 1.4], vertical_alignment="center")
-    kind = top_l.segmented_control("kind", list(DIR_FIELDS), key="dir_kind", on_change=dir_commit,
-                                   format_func=lambda k: f"{T('dir_' + k + 's')} {counts[k]}",
-                                   label_visibility="collapsed") or "startup"
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    ui.title(T("dir_title"), where=top)
+    actions = top.container(horizontal=True, vertical_alignment="center", width="content")
+    bar = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    kind = bar.segmented_control("kind", list(DIR_FIELDS), key="dir_kind", on_change=dir_commit, required=True,
+                                 format_func=lambda k: f"{T('dir_' + k + 's')} {counts[k]}",
+                                 label_visibility="collapsed") or "startup"
     base = s.dir_base[kind]
-    with top_r.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+    with actions:
+        export_box = st.popover(T("dir_export_menu"))
         if not viewer():   # adding, importing and changing fields are for editors
-            with st.popover(T("dir_add_co"), icon=":material/add:", type="primary"):
-                st.text_input(T("dir_add_name"), key=f"dir_new_{kind}", placeholder=T("dir_add_ph"))
-                st.button(T("dir_add_go"), key=f"dir_add_{kind}", type="primary", on_click=cb_dir_add, args=(kind,))
-            if not base.empty:   # an empty directory shows the import box on the page itself
-                with st.popover(T("dir_import"), icon=":material/upload:"):
-                    dir_import_box(kind)
-        export_box = st.popover(T("dir_export_menu"), icon=":material/download:")
-        if not viewer():
-            with st.popover(T("dir_fields"), icon=":material/tune:"):
+            with st.popover(T("dir_fields")):
                 st.text_input(T("dir_new_field_name"), key=f"dir_newf_{kind}", placeholder=T("dir_new_field_ph"))
                 st.button(T("dir_add_field"), key=f"dir_addf_{kind}", on_click=cb_dir_field, args=(kind, "add"))
                 if s.dir_extra[kind]:
                     st.selectbox(T("dir_remove_field"), s.dir_extra[kind], key=f"dir_delf_{kind}")
                     st.button(T("dir_remove_btn"), key=f"dir_rmf_{kind}", on_click=cb_dir_field, args=(kind, "del"))
+            if not base.empty:   # an empty directory shows the import box on the page itself
+                with st.popover(T("dir_import")):
+                    dir_import_box(kind)
+            with st.popover(T("dir_add_co"), type="primary"):
+                st.text_input(T("dir_add_name"), key=f"dir_new_{kind}", placeholder=T("dir_add_ph"))
+                st.button(T("dir_add_go"), key=f"dir_add_{kind}", type="primary", on_click=cb_dir_add, args=(kind,))
 
     if base.empty:
-        with st.container(border=True):
-            st.markdown(f"#### {T('dir_empty_title')}")
-            st.caption(T("dir_empty_body"))
+        with ui.card("dir_empty"):
+            ui.head(T("dir_empty_title"), T("dir_empty_body"))
             dir_import_box(kind)
         with export_box:
             st.caption(T("dir_empty_hint"))
         dir_autosave()
         return
 
-    f1, f2, f3 = st.columns([2.6, 1.7, 2.3], vertical_alignment="center")
-    q = f1.text_input(T("dir_search"), key=f"dir_q_{kind}", on_change=dir_commit, placeholder=T("dir_search_ph"),
-                      label_visibility="collapsed", icon=":material/search:", live="300ms", persist_state="session")
+    views = ["list", "table", "outreach", "files"] if kind == "partner" else ["list", "table", "files"]
+    if s.get("dir_view") not in views:
+        s.dir_view = "list"
+    mode = bar.segmented_control("view", views, key="dir_view", on_change=dir_commit, required=True,
+                                 format_func=lambda o: T("dir_view_" + o), label_visibility="collapsed") or "list"
+    f1, f2, f3 = st.container(key="dir_find").columns([2.4, 1.3, 1.3], vertical_alignment="center")
+    f1.text_input(T("dir_search"), key=f"dir_q_{kind}", on_change=dir_commit, placeholder=T("dir_search_ph"), type="search",
+                  label_visibility="collapsed", icon=":material/search:", live="300ms", persist_state="session")
     tag_col = "Tags" if kind == "startup" else "Prefers"
     tag_count = Counter(t for v in base[tag_col] for t in company.tags_of(v))
     tag_opts = [t for t, _ in tag_count.most_common()]
     tk = f"dir_tag_{kind}"
     if tk in s:
         s[tk] = [t for t in (s[tk] or []) if t in tag_opts]
-    tags = f2.multiselect(T("dir_tag_filter"), tag_opts, key=tk, on_change=dir_commit, placeholder=T("dir_tag_ph"),
-                          label_visibility="collapsed", format_func=lambda t: f"{t} ({tag_count[t]})")
-    views = ["list", "table", "outreach", "files"] if kind == "partner" else ["list", "table", "files"]
-    if s.get("dir_view") not in views:
-        s.dir_view = "list"
-    mode = f3.segmented_control("view", views, key="dir_view", on_change=dir_commit, required=True,
-                                format_func=lambda o: T("dir_view_" + o), label_visibility="collapsed",
-                                width="stretch") or "list"
+    f2.multiselect(T("dir_tag_filter"), tag_opts, key=tk, on_change=dir_commit, placeholder=T("dir_tag_filter"),
+                   label_visibility="collapsed", format_func=lambda t: f"{t} {tag_count[t]}")
     pcol = "Stage" if kind == "startup" else "Type"
     pc = company.stage_counts(base[pcol]) if kind == "startup" else \
         sorted(Counter(base[pcol]).items(), key=lambda kv: (kv[0] == "", kv[0]))
@@ -5059,23 +5028,17 @@ def companies_page():
     pk = f"dir_stage_{kind}"
     if pk in s:
         s[pk] = [v for v in (s[pk] or []) if v in popts]
-    picked = st.pills(T("dir_stage_filter" if kind == "startup" else "dir_type_filter"), popts, selection_mode="multi",
-                      key=pk, on_change=dir_commit,
-                      format_func=lambda o: f"{stage_text(o) if kind == 'startup' else (o or T('pf_type_none'))} "
-                                            f"{pcount.get(o, 0)}")
-
-    st.space("small")   # room for the list's toolbar, which shows above it on hover
+    plabel = T("dir_stage_filter" if kind == "startup" else "dir_type_filter")
+    f3.multiselect(plabel, popts, key=pk, on_change=dir_commit, placeholder=plabel, label_visibility="collapsed",
+                   format_func=lambda o: f"{stage_text(o) if kind == 'startup' else (o or T('pf_type_none'))} {pcount.get(o, 0)}")
     view, filtered = dir_filter(kind)
 
     with export_box:
-        st.markdown(f"**{T('dir_export')}**")
-        st.caption(T("dir_excel_cap"))
-        st.download_button(T("dir_export"), dir_excel(), "companies.xlsx", icon=":material/table:", key="dir_xl",
+        ui.head(T("dir_export"), T("dir_excel_cap"))
+        st.download_button(T("dir_export"), dir_excel(), "companies.xlsx", key="dir_xl",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore")
         if kind == "startup":
-            st.divider()
-            st.markdown(f"**{T('dir_booklet')}**")
-            st.caption(T("dir_booklet_cap", n=len(view)))
+            ui.head(T("dir_booklet"), T("dir_booklet_cap", n=len(view)))
             title = st.text_input(T("dir_booklet_title"), key="dir_bk_title",
                                   placeholder=docgen.tr("booklet", lang()))
             contacts = st.checkbox(T("dir_booklet_contacts"), key="dir_bk_contacts")
@@ -5085,8 +5048,7 @@ def companies_page():
                 return docgen.company_booklet(rows_.to_dict("records"), lg_, title, contacts=contacts)
             st.download_button(T("dir_booklet"), programs.deferred_hwpx(booklet_md),
                                programs.fname(title or docgen.tr("booklet", lang())), mime=programs.HWPX_MIME,
-                               icon=":material/description:", on_click="ignore", key="dir_bk_dl",
-                               disabled=view.empty)
+                               on_click="ignore", key="dir_bk_dl", disabled=view.empty)
 
     if mode == "files":
         dir_sources(kind)
@@ -5097,10 +5059,9 @@ def companies_page():
         if filtered:
             st.caption(T("dir_filtered", n=len(view), t=len(base)))
     elif view.empty:
-        with st.container(border=True):
-            st.caption(T("dir_no_match"))
-            st.button(T("dir_clear"), key=f"dir_clr_{kind}", icon=":material/filter_alt_off:", on_click=cb_dir_clear,
-                      args=(kind,))
+        with ui.card("dir_none", horizontal_alignment="center"):
+            ui.empty(T("dir_no_match"))
+            st.button(T("dir_clear"), key=f"dir_clr_{kind}", on_click=cb_dir_clear, args=(kind,))
     else:
         s["_browse_full"] = True
         dir_browse(kind)
@@ -5182,96 +5143,6 @@ def local_backup_save() -> None:
     LOCAL(key="bm_local", data={"key": "bizmatch-v1", "save": save}, default=None)
 
 
-# ---------------------------------------------------------------------------------- feel: type, press, magnet
-# The whole app shares one feel: Pretendard set a touch tighter, numbers that line up, buttons that answer the
-# moment they are pressed, a page that never greys out while it updates (a thin line at the top shows work
-# taking longer than half a second), and a magnetic pull on buttons that follows the mouse a few pixels and
-# springs back. Motion is off for anyone who asked their computer for less, and on touch screens.
-FX_CSS = """<style>
-.stApp{letter-spacing:-0.01em;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
-  text-rendering:optimizeLegibility}
-.stApp h1,.stApp h2,.stApp h3,.stApp h4{letter-spacing:-0.025em}
-.stApp [data-testid="stMarkdownContainer"] p,.stApp [data-testid="stMarkdownContainer"] li{line-height:1.6}
-.stApp [data-testid="stCaptionContainer"]{color:#6B7684}
-[data-testid="stMetricValue"],.dl-num,.stApp table td,.stApp [data-testid="stDataFrame"]{font-variant-numeric:tabular-nums}
-/* buttons: quick colour changes, a press you can feel, a magnetic offset fed by the script below */
-.stApp button{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .2s ease,
-  transform .5s cubic-bezier(.22,1,.36,1)}
-.stApp button:not(:disabled){transform:translate3d(var(--mx,0px),var(--my,0px),0) scale(var(--ps,1))}
-.stApp button:not(:disabled):active{--ps:.97;transition-duration:.15s,.15s,.15s,.2s,.08s}
-.stApp button.cfx-on{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .2s ease,
-  transform .2s cubic-bezier(.22,1,.36,1)}
-.stApp button.cfx-on>*{transform:translate3d(var(--lx,0px),var(--ly,0px),0);transition:transform .2s cubic-bezier(.22,1,.36,1)}
-.stApp button>*{transition:transform .5s cubic-bezier(.22,1,.36,1)}
-.stApp button[kind="primary"]:not(:disabled):hover{box-shadow:0 6px 18px -8px rgba(43,101,217,.55)}
-.stApp button[kind="secondary"]:not(:disabled):hover{box-shadow:0 4px 14px -8px rgba(25,31,40,.22)}
-[data-testid="stTopNavLink"]{transition:background-color .15s ease,transform .08s ease}
-[data-testid="stTopNavLink"]:active{transform:scale(.97)}
-/* the page keeps its look while it updates */
-.stApp [data-stale="true"]{opacity:1 !important;transition:none !important;filter:none !important}
-[data-testid="stStatusWidget"]:has([data-testid="stStatusWidgetRunningIcon"]){visibility:hidden}
-body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";position:fixed;left:0;top:0;height:2px;
-  width:100%;z-index:1000002;pointer-events:none;
-  background:linear-gradient(90deg,rgba(43,101,217,0) 0%,#2B65D9 45%,#7AA6F5 55%,rgba(43,101,217,0) 100%);
-  background-size:40% 100%;background-repeat:no-repeat;animation:cfx-load 1.05s cubic-bezier(.45,0,.25,1) infinite}
-@keyframes cfx-load{0%{background-position:-40% 0}100%{background-position:140% 0}}
-.st-key-cfx{display:none !important}
-@media (prefers-reduced-motion: reduce){.stApp *{transition:none !important;animation:none !important}
-  .stApp button:not(:disabled){transform:none !important}}
-</style>"""
-
-FX_JS = """<script>
-(() => {
-  if (window.__cohortFx) return;
-  window.__cohortFx = true;
-  if (!matchMedia('(pointer: fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const SEL = 'button[kind="primary"],button[kind="secondary"],[data-testid="stMenuButtonButton"]';
-  const PULL = 3.2, DEPTH = 1.4;          // px the button moves at the edge, and how much further its label goes
-  let on = null, raf = 0, x = 0, y = 0;
-  const pick = (el) => {
-    const b = el && el.closest ? el.closest(SEL) : null;
-    if (!b || b.disabled || b.closest('[class*="st-key-dlb_"],[data-testid="stButtonGroup"],[data-testid="stDataFrame"]'))
-      return null;
-    return b;
-  };
-  const rest = (b) => {
-    b.classList.remove('cfx-on');
-    for (const k of ['--mx', '--my', '--lx', '--ly']) b.style.removeProperty(k);
-  };
-  const frame = () => {
-    raf = 0;
-    if (!on || !on.isConnected) { on = null; return; }
-    const r = on.getBoundingClientRect();
-    const dx = Math.max(-1, Math.min(1, (x - (r.left + r.width / 2)) / (r.width / 2)));
-    const dy = Math.max(-1, Math.min(1, (y - (r.top + r.height / 2)) / (r.height / 2)));
-    const ease = (v) => Math.sign(v) * (1 - Math.pow(1 - Math.abs(v), 2));   // strong near the edge, calm at the centre
-    on.style.setProperty('--mx', (ease(dx) * PULL).toFixed(2) + 'px');
-    on.style.setProperty('--my', (ease(dy) * PULL * 0.55).toFixed(2) + 'px');
-    on.style.setProperty('--lx', (ease(dx) * DEPTH).toFixed(2) + 'px');
-    on.style.setProperty('--ly', (ease(dy) * DEPTH * 0.55).toFixed(2) + 'px');
-  };
-  document.addEventListener('pointermove', (e) => {
-    if (e.pointerType && e.pointerType !== 'mouse') return;
-    const b = pick(e.target);
-    if (b !== on) { if (on) rest(on); on = b; if (b) b.classList.add('cfx-on'); }
-    if (!on) return;
-    x = e.clientX; y = e.clientY;
-    if (!raf) raf = requestAnimationFrame(frame);
-  }, { passive: true });
-  const off = () => { if (on) { rest(on); on = null; } };
-  document.addEventListener('pointerleave', off, { passive: true });
-  window.addEventListener('blur', off);
-  document.addEventListener('scroll', off, { passive: true, capture: true });
-})();
-</script>"""
-
-
-def fx() -> None:
-    st.html(FX_CSS)
-    with st.container(key="cfx"):
-        st.html(FX_JS, unsafe_allow_javascript=True)
-
-
 def main():
     programs.begin_run()   # first, before anything is drawn: keeps what was typed right before a click that leaves the page
     pf_capture()           # the same for company profiles
@@ -5284,22 +5155,19 @@ def main():
     init_state()
     if ss().get("_pf_lang_for") != lang():   # descriptions follow the app's language; the profile switch is for a quick look
         ss()["_pf_lang_for"] = ss()["pf_lang_view"] = lang()
-    st.logo(str(BRAND / "logo.png"), size="large")
-    st.markdown("<style>[data-testid='stMainBlockContainer'],.block-container{max-width:100%;"
-                "padding-left:2rem;padding-right:2rem;padding-top:4.75rem}</style>", unsafe_allow_html=True)
-    fx()
+    st.logo(str(BRAND / "logo.png"), size="medium")
+    ui.style()
     ss()["_viewer"] = False   # the sign-in boxes are never greyed out
     ready = gate_ready()
     programs.API.update(store=store, me=me, norm=norm, viewer=viewer, dir_rows=dir_rows, dir_name=dir_display_name,
                         dir_update=dir_update, matching_stats=matching_stats, event_choices=event_choices, pages=PAGES,
-                        md_safe=md_safe, outreach_label=outreach_label, save_contact=dir_save_contact)
+                        md_safe=md_safe, outreach_label=outreach_label, outreach_dot=outreach_dot, save_contact=dir_save_contact)
     dir_apply_renames()   # a name typed in a profile right before this run
-    PAGES["programs"] = st.Page(programs.page, title=T("nav_programs"), icon=":material/view_timeline:",
-                                url_path="programs", default=True)
-    PAGES["companies"] = st.Page(companies_page, title=T("nav_companies"), icon=":material/apartment:",
-                                 url_path="companies")
-    PAGES["people"] = st.Page(people.page, title=T("nav_people"), icon=":material/contacts:", url_path="people")
-    PAGES["matching"] = st.Page(matching_page, title=T("nav_matching"), icon=":material/handshake:", url_path="matching")
+    PAGES["programs"] = st.Page(programs.page, title=T("nav_programs"), url_path="programs", default=True)
+    PAGES["companies"] = st.Page(companies_page, title=T("nav_companies"), url_path="companies")
+    PAGES["people"] = st.Page(people.page, title=T("nav_people"), url_path="people")
+    PAGES["matching"] = st.Page(matching_page, title=T("nav_matching"), url_path="matching")
+    PAGES["onsite"] = st.Page(onsite_page, title=T("nav_onsite"), url_path="onsite")
     nav = st.navigation(list(PAGES.values()), position="top" if ready else "hidden")   # keeps /matching links after login
     if not ready:
         top_bar(False)
@@ -5309,6 +5177,8 @@ def main():
     place_restore(nav)
     install_view_only()
     ss()["_viewer"] = not can_edit()
+    if viewer():
+        ui.view_style()
     init_dir()
     local_backup_restore()
     here = getattr(nav, "url_path", "") or "home"
@@ -5331,19 +5201,19 @@ def show_flash(box, flash) -> None:
         return
     kind, msg = flash
     if kind == "success":
-        st.toast(msg, icon=":material/check_circle:")
+        st.toast(msg)
     else:
         getattr(box, kind)(msg)
 
 
 def footer():
-    """A quiet last line with where the data is kept (and the backup); nothing at all before the app opens."""
+    """A quiet last line: where the data is kept (and the backup), and signing out. Nothing before the app opens."""
     if not ("dir_df" in ss() and ss().get("_page")):
         return
-    st.write("")
-    st.divider()
-    with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+    with st.container(key="foot", horizontal=True, horizontal_alignment="center", vertical_alignment="center", gap="medium"):
         data_popover()
+        if auth_on():
+            st.button(T("logout"), key="foot_logout", on_click=st.logout, type="tertiary")
 
 
 DOC_KINDS = ("program", "intake", "report", "settings", "people")
@@ -5393,22 +5263,204 @@ def backup_maker():
 def data_popover():
     team = bool(store())
     down = not team and bool(_secret("database", "url"))
-    with st.popover(T("data_btn"), icon=":material/cloud_done:" if team else ":material/cloud_off:" if down
-                    else ":material/save:", type="tertiary"):
+    with st.popover(T("data_btn"), type="tertiary"):
         if down:
-            st.error(T("db_down", e=ss().get("db_error", "")), icon=":material/cloud_off:")
-        st.markdown(f"**{T('data_team' if team else 'data_local')}**")
-        st.caption(T("data_team_cap" if team else "data_local_cap"))
-        st.caption(T("data_counts", s=len(ss().dir_df["startup"]), p=len(ss().dir_df["partner"])))
+            st.error(T("db_down", e=ss().get("db_error", "")))
+        ui.head(T("data_team" if team else "data_local"), T("data_team_cap" if team else "data_local_cap"))
+        st.caption(T("data_counts", s=len(ss().dir_df["startup"]), p=len(ss().dir_df["partner"]))
+                   + (" · " + T("ws_user", who=me()) if team else ""))
         st.download_button(T("data_backup"), backup_maker(), f"cohort_backup_{date.today():%Y%m%d}.json",
-                           mime="application/json", icon=":material/download:", on_click="ignore", key="data_dl",
-                           help=T("data_backup_cap"))
+                           mime="application/json", on_click="ignore", key="data_dl", help=T("data_backup_cap"))
         if not team:
             st.file_uploader(T("data_restore"), type=["json"], key="up_backup", on_change=cb_project,
                              args=("up_backup",), help=T("data_restore_cap"))
 
 
-def matching_page():
+# --------------------------------------------------------------------------------------
+# On site: every table of the running slot on a phone (custom component in ./onsite)
+# --------------------------------------------------------------------------------------
+# The screen sends small steps ("this pair did not come", "put her in") rather than its whole state. Each step is
+# done here on the newest schedule, saved, and only then confirmed back to the phone.
+
+def onsite_program(eid: str, startup: str = "") -> str | None:
+    """The program this event is linked to (the one that has the startup, when several are)."""
+    hits = [p for p in programs.Docs().list("program", with_data=True) if eid in (p["data"].get("events") or [])]
+    mine = [p for p in hits if norm(startup) in {norm(n) for n in p["data"].get("startups") or []}]
+    return (mine or hits or [{"id": None}])[0]["id"]
+
+
+def onsite_outcome(eid: str, op: dict, cfg: EventConfig) -> str | None:
+    """Add or take back one line of the program's outcome log. Returns a message key when it could not."""
+    docs, (startup, host) = programs.Docs(), op["mid"].split("|", 1)
+    pid = onsite_program(eid, startup)
+    if not pid:
+        return "on_noprog"
+    for _ in range(4):   # somebody may be saving the same program right now: read again and retry
+        d, v, _m = docs.get("program", pid)
+        if not d:
+            return "on_noprog"
+        outs = d.get("outcomes") or []
+        same = [o for o in outs if norm(o.get("startup")) == norm(startup) and norm(o.get("partner")) == norm(host)
+                and o.get("type") == op["type"]]
+        if bool(op.get("on")) == bool(same):
+            return None
+        if op.get("on"):
+            outs = outs + [{"id": programs.new_id("o"), "date": now_for(cfg).date().isoformat(), "startup": startup,
+                            "partner": host, "type": op["type"], "amount": None, "note": ""}]
+        elif any(o.get("note") or o.get("amount") for o in same):
+            return "on_keep"
+        else:
+            outs = [o for o in outs if o not in same]
+        d["outcomes"] = outs
+        if docs.put("program", pid, d, v, name=d.get("name", "")) is not None:
+            return None
+    return "on_gone"
+
+
+def onsite_step(r: dict, op: dict, slots: list[Slot]) -> tuple[str, str] | None:
+    """One status, substitution or undo on the stored result. Returns (message key, name) when it does not fit."""
+    sts, mid, sl = ss().statuses, op.get("mid"), {x.k: x for x in slots}
+
+    def status(i: str, v) -> None:
+        if v in STATUSES:
+            sts[i] = v
+        else:
+            sts.pop(i, None)
+
+    def key(m: dict) -> str:
+        return f"{m['startup']}|{m['host']}"
+
+    def fits(meetings: list, m: dict) -> str | None:   # who or what is in the way
+        for x in meetings:
+            if x["k"] == m["k"]:
+                for f in ("startup", "host", "table"):
+                    if x[f] == m[f]:
+                        return str(m[f])
+        if any(p["k"] == m["k"] and p["startup"] == m["startup"] for p in r.get("polish", [])):
+            return m["startup"]
+        return None
+
+    ms, parked = list(r["meetings"]), list(r.get("parked", []))
+    if op["t"] == "status":
+        status(mid, op.get("v"))
+        return None
+    if op["t"] == "swap":
+        a = next((m for m in ms if key(m) == mid), None)
+        if not a:
+            return "on_gone", ""
+        s, h = (op["who"], a["host"]) if op["side"] == "s" else (a["startup"], op["who"])
+        new = {**a, "startup": s, "host": h, "lock": False}
+        rest = [m for m in ms if key(m) not in (mid, key(new))]
+        if fits(rest, new):
+            return "on_taken", op["who"]
+        r["meetings"] = rest + [new]
+        r["parked"] = [m for m in parked if key(m) not in (mid, key(new))] + [
+            asdict(Meeting(a["day"], -1, 0, 0, a["startup"], a["host"]))]
+        status(mid, "No-Show")
+        status(key(new), None)
+        return None
+    if op["t"] == "unswap":   # the substitute goes back to where they were, the first pair gets the table again
+        put = [(op["mid"], op["k"], op["table"], op.get("lock"))]
+        if op.get("pull"):
+            put.append((op["nid"], *op["pull"]))
+        gone = {op["mid"], op["nid"]}
+        if not any(key(m) == op["nid"] and m["k"] == op["k"] for m in ms):
+            return "on_gone", ""
+        rest = [m for m in ms if key(m) not in gone]
+        for i, k, table, lock in put:
+            if k not in sl:
+                return "on_gone", ""
+            s, h = i.split("|", 1)
+            m = asdict(Meeting(sl[k].day, k, sl[k].start, sl[k].end, s, h, int(table), bool(lock)))
+            who = fits(rest, m)
+            if who:
+                return "on_taken", who
+            rest.append(m)
+        r["meetings"] = rest
+        r["parked"] = [m for m in parked if key(m) not in gone]
+        if op.get("parked"):   # the substitute pair was waiting in Unplaced before
+            r["parked"].append(asdict(Meeting(sl[op["k"]].day, -1, 0, 0, *op["nid"].split("|", 1))))
+        status(op["mid"], op.get("st"))
+        status(op["nid"], op.get("nst"))
+    return None
+
+
+def onsite_apply(r: dict, cfg: EventConfig, slots, startups, hosts, val) -> None:
+    done, moved = ss().setdefault("on_done", []), False
+    for op in (val or {}).get("ops", []) if isinstance(val, dict) else []:
+        if op.get("id") in done or op.get("ev") != str(ss().get("event_id") or "current"):
+            continue
+        done.append(op["id"])
+        if viewer():
+            continue
+        if op["t"] == "outcome":
+            bad = onsite_outcome(op["ev"], op, cfg)
+            bad = bad and (bad, "")
+        else:
+            bad, moved = onsite_step(r, op, slots), True
+        if bad:
+            ss().flash = ("warning", T(bad[0], who=bad[1]) if bad[0] == "on_taken" else T(bad[0]))
+    del done[:-400]
+    if moved:
+        r["meetings"].sort(key=lambda m: (m["k"], m["table"]))
+        r["version"] = f"py-{int(_time.time() * 1000)}"
+        r["issues"] = validate(cfg, slots, startups, hosts, [Meeting(**m) for m in r["meetings"]],
+                               r.get("packing", "soft"), [Polish(**p) for p in r.get("polish", [])])
+
+
+def onsite_day(cfg: EventConfig) -> int:
+    """Today on the show floor; before the event its first day, afterwards the last."""
+    today, dates = now_for(cfg).date(), [cfg.day_date(d) for d in range(len(cfg.days))]
+    return next((i for i, d in enumerate(dates) if d and d >= today), len(dates) - 1 if any(dates) else 0)
+
+
+def onsite_page():
+    """The show floor on a phone: who sits at which table now, marking it done or a no-show, and who steps in."""
+    ensure_event()
+    flash = ss().pop("flash", None)
+    if flash:
+        st.toast(flash[1])
+    S, r = store(), ss().result
+    if not r or not r.get("meetings"):
+        ui.title(T("nav_onsite"))
+        with ui.card("no_floor", horizontal_alignment="center"):
+            ui.empty(T("gen_first"), T("on_first"))
+            if st.button(T("on_open")):
+                st.switch_page(PAGES["matching"])
+    else:
+        cfg = EventConfig(**r["cfg"])
+        ui.title(T("nav_onsite"), cfg.name)
+        slots = build_slots(cfg)
+        startups, _ = parse_parties(r["s_df"], "startup", cfg.labels)
+        hosts, _ = parse_parties(r["h_df"], "host", cfg.labels)
+        eid = str(ss().get("event_id") or "current")
+        val = ss().get("onsite")
+        onsite_apply(r, cfg, slots, startups, hosts, val)
+    if S:
+        autosave()   # before the screen is drawn, so what it shows as saved is saved
+    if r and r.get("meetings"):
+        if ss().get("flash"):
+            st.rerun()
+        day = val.get("day") if isinstance(val, dict) and val.get("ev") == eid else None
+        day = day if isinstance(day, int) and 0 <= day < len(cfg.days) else onsite_day(cfg)
+        pid = onsite_program(eid)
+        prog = (programs.Docs().get("program", pid)[0] or {}) if pid else {}
+        ONSITE(data={**board_payload(day, cfg, slots, startups, hosts, r), "ev": eid, "event": cfg.name,
+                     "done": list(ss().get("on_done", [])), "ro": viewer(), "linked": bool(pid),
+                     "days": [{"title": day_text(cfg, d), "short": day_text(cfg, d, True)} for d in range(len(cfg.days))],
+                     "types": [[k, v[1] if lang() == "ko" else v[0]] for k, v in programs.OUTCOMES.items()],
+                     "outs": [[f"{o.get('startup')}|{o.get('partner')}", o.get("type")] for o in prog.get("outcomes") or []]},
+               key="onsite", default=None)
+    if S:
+        names = event_names(S.list_events())
+        if len(names) > 1 and ss().get("event_id") in names:
+            ss().ev_pick = ss().event_id
+            st.selectbox(T("on_pick"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick", on_change=cb_pick)
+        live_sync()
+
+
+def ensure_event() -> None:
+    """Open the shared event, again if somebody else changed it."""
     S = store()
     if S:
         pend = ss().pop("pending_reload", None)
@@ -5417,6 +5469,8 @@ def matching_page():
             msg = T("ws_conflict" if pend[0] == "conflict" else "ws_remote", who=pend[1] or "?")
             if pend[0] == "conflict":
                 ss().flash = ("warning", msg)
+            elif pend[0] == "merged":
+                st.toast(T("ws_merged"))
             elif pend[1] != me():
                 st.toast(msg)
         if not ss().get("event_id"):
@@ -5431,6 +5485,11 @@ def matching_page():
                 d = project_dict(live=False)
                 eid, _ = S.create(d["config"]["name"], canon(d), me())
                 open_event(eid)
+
+
+def matching_page():
+    S = store()
+    ensure_event()
     workspace_bar()
     box = st.container()   # a fixed slot, so a message never moves the tabs (moving them resets the open tab)
     show_flash(box, ss().pop("flash", None))

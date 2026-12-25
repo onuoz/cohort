@@ -143,7 +143,8 @@ class Store:
     # ---------------- events ----------------
     @_read
     def list_events(self) -> list[dict]:
-        q = (sa.select(EVENTS.c.id, EVENTS.c.name, EVENTS.c.updated_at, EVENTS.c.updated_by, EVENTS.c.version)
+        q = (sa.select(EVENTS.c.id, EVENTS.c.name, EVENTS.c.updated_at, EVENTS.c.updated_by, EVENTS.c.version,
+                       EVENTS.c.created_at)
              .where(EVENTS.c.archived.is_(False)).order_by(EVENTS.c.updated_at.desc()))
         with self.eng.connect() as c:
             return [dict(r._mapping) for r in c.execute(q)]
