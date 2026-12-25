@@ -16,9 +16,10 @@ bizmatching/
 ├── ai.py                  # optional AI drafts (Claude API)
 ├── people.py              # outreach: people to contact before an event, per program
 ├── store.py               # team workspace database (events, directory, program documents)
+├── ui.py                  # the parts every page is built from: titles, cards, rows, stats, status words
 ├── i18n.py                # English and Korean text
 ├── board/ summary/ local/ # browser components: matching board, summary, browser backup
-├── static/                # Pretendard font (SIL Open Font License) and the Cohort logo
+├── static/                # cohort.css (the look), Pretendard font (SIL Open Font License) and the Cohort logo
 ├── requirements.txt
 └── .streamlit/config.toml # theme, font, upload limit
 ```
@@ -106,7 +107,7 @@ The people to contact before a program's event, one list per program, apart from
 Companies.
 
 * **Import a sheet** (Excel or CSV with a header row) or **Add a person**. People already on the list are skipped.
-* **Find people on LinkedIn** (free): type a keyword, **Open on LinkedIn** shows the newest posts there, and the links
+* **LinkedIn search** (free): type a keyword, **Open on LinkedIn** shows the newest posts there, and the links
   of the posts worth following up are pasted back, many at once. Names and dates are read from the links, and the
   people are listed to tick. The app never opens or reads LinkedIn itself, because collecting from a signed-in account
   breaks its terms and can get the account restricted.
@@ -118,15 +119,27 @@ Companies.
 
 ## Look and feel
 
-One calm blue (`#2B65D9`) marks what you can press or what matters now (buttons, the open tab, progress); everything
-else is white space and a grey scale for text and borders. Colour is only used where it carries meaning: green for
-done, orange for soon, red for late or no-show. 한글 reports use the matching navy (`#152C5B`). Text is set in
-Pretendard, served with the app (`static/fonts`, SIL Open Font License) so Korean looks the same on every computer.
-All of it lives in `.streamlit/config.toml` under `[theme]`.
+Every page follows the same few rules, so nothing looks added on later:
+
+* A light grey page (`#F5F5F7`) with white cards. Cards have no border; rows inside them are split by a hairline.
+* One calm blue (`#2B65D9`) marks what can be pressed or what matters now. One filled button per view at most; the
+  others are grey, and small actions are blue text. Icons only where a word would not fit.
+* Text is near black, everything secondary is smaller and grey. A status is a coloured dot with its word: grey for
+  planned, blue for now, green for done, orange for soon, red for late or no-show.
+* What is rarely needed waits behind **⋯** or a fold instead of standing in the page.
+* While someone only looks, what needs the edit mode is not shown.
+
+Where it lives: `ui.py` has the parts (title, card, list row, stats, status word), `static/cohort.css` their look and
+the look of the widgets, `.streamlit/config.toml` the theme and the colours of tables and charts. A page uses these and
+brings no styles of its own. A container's key picks its look (`card_…`, `list_…`, `ed_…` for edit mode only). The style
+sheet follows the page structure of the Streamlit version pinned in `requirements.txt`: look over the pages after
+changing that version. The board and the summary run in frames of their own and repeat the same colours at the top of
+their files. 한글 reports use the matching navy (`#152C5B`). Text is set in Pretendard, served with the app
+(`static/fonts`, SIL Open Font License) so Korean looks the same on every computer.
 
 Speed: the company list and profile rerun on their own, a program draws only its open tab, logos are files the
 browser keeps, and nothing greys out while the page updates (a thin line at the top shows anything slower than half
-a second). Buttons press in when clicked and lean a few pixels toward the mouse (off for reduced motion and touch).
+a second).
 
 ## Companies and business matching
 
@@ -141,8 +154,8 @@ The other two pages in the top bar.
    * **Funding stage** is one of Bootstrapped (미투자), Pre-seed, Seed, Pre-A, Series A, Series B, Series C+,
      Pre-IPO and IPO. However a sheet writes it (`프리시드`, `pre seed`, `시리즈A`, `Series-A`, `엔젤`), it is
      matched to these when imported or typed; anything else (for example `TIPS`) is kept as written.
-   * The page shows filters (search in every field, sector tags, stage chips with counts), the list on the
-     left and the picked company's profile on the right. Every field is edited in place and saved as you type.
+   * The page shows filters (search in every field, sector, funding stage), the list on the left and the picked
+     company's profile on the right. Every field is edited in place and saved as you type.
      **History** lists the programs the startup took part in (intake, meetings, outcomes) and its business
      matching meetings. **Table** shows every field of every company in one sheet for bulk edits.
    * **한글 소개서** on a profile downloads that company on one page (overview table, business, funding,
@@ -163,7 +176,7 @@ The other two pages in the top bar.
      second tab clearly holds the other list (for example "투자자 리스트"), it is prepared on that side too. The
      participant uploads in Business matching work the same way.
    * **Export → Download Excel** gives both lists as one workbook.
-2. **Business matching** is the scheduler below. In an event's participant tables, **📇 From companies**
+2. **Business matching** is the scheduler below. In an event's participant tables, **From companies**
    adds companies from the directory (English name, tags, presenter or CEO; for partners the contact, type and
    domain rules), and **Refresh details** updates the ones already in the event after you edit the directory.
 
@@ -176,7 +189,7 @@ becomes a new field.
 
 ## What it does
 
-**Language.** The whole app (programs, setup, results and the drag-and-drop board) is available in English and Korean (한국어). It opens in the browser's language; switch at the bottom of any page. The choice is kept in the link (`?lang=ko`), so you can share a Korean link. The Excel file stays in English so it can go to participants, and Korean column headings (스타트업, 발표자, 분야, 참석일 ...) and inputs such as `불참` or `1일차` are understood when you paste.
+**Language.** The whole app (programs, setup, results and the drag-and-drop board) is available in English and Korean (한국어). It opens in English, or in the language you used last; switch at the top right of any page. The choice is kept in the link (`?lang=ko`), so you can share a Korean link. The Excel file stays in English so it can go to participants, and Korean column headings (스타트업, 발표자, 분야, 참석일 ...) and inputs such as `불참` or `1일차` are understood when you paste.
 
 **Tab 1. Event & Participants**
 - Multi-day events (one row per day, with dates), day start and end, meeting length (default 20 min), optional gap between meetings, lunch break, number of tables, time zone.
@@ -210,12 +223,13 @@ becomes a new field.
   - **Amber**: meetings in the way (same table, same startup or same host at that time) get pushed to the nearest free time where both sides are available. If one cannot fit anywhere, it goes to *Unplaced*.
   - **Red**: a clash, for example the startup or host is not available then. You can still drop it, and it stays marked with a red `!` until it is fixed.
 - Pitch polishing slots can be dragged the same way. A startup's meeting at the new polishing time gets pushed away.
-- Drop a meeting on **Unplaced** to take it out of the schedule, then drag it back later. Click a meeting to set its status, pin it or unschedule it. Ctrl+Z or ↶ Undo reverts a change.
+- Drop a meeting on **Unplaced** to take it out of the schedule, then drag it back later. Click a meeting to set its status, pin it or unschedule it. Ctrl+Z or **Undo** reverts a change.
+- On a phone a swipe scrolls the board, a tap opens a meeting's menu, and holding a meeting for a moment picks it up to drag it.
 - **Pitching practice** table under the board: Time, Startup, Presenter, Round (1st/2nd), Status and Focus / Mentor Note for each polishing session. It is the same data as the board. Dragging a polishing slot on the board changes its time here, and a status or note set here shows on the board.
 - **Pin** a meeting from its menu to lock it: a pinned meeting cannot be dragged or pushed by other moves, and it always stays where it is when you generate again. ★ marks a priority startup.
 - NOT HERE / ONLY notes stay hidden until you press **Show attendance notes**. In the Excel file they sit in a folded row group, opened with the `+` in the left margin.
 - A timeline for each day in the team's sheet layout: Session, Time Slot, Table 1 / Status 1 … Table N / Status N, **Polishing Schedule** and **Waiting List** (startups that are neither in a meeting nor in polishing, or `None (All in Sessions)`). The live board in the app also shows resting hosts.
-- Each host (organisation) keeps one colour everywhere, so you can follow a host across tables and sessions. Pitch polishing is shown in neutral slate grey with a dark outline (1st light grey, 2nd deeper grey), so it never looks like a partner. In the waiting list every startup also gets its own colour.
+- Each host (organisation) keeps one colour everywhere, so you can follow a host across tables and sessions. Pitch polishing is shown in neutral grey, so it never looks like a partner. A meeting shows the organisation; the contact's name shows when you point at it or open its menu.
 - `NOT HERE` and `ONLY 27 NOV` style notes at the top are generated from the Days column.
 - Status chips: `Scheduled`, `Ongoing`, `Done`, `No-Show`. On the event day, statuses follow the clock automatically and the current slot is marked NOW. The board refreshes every 30 s.
 - The live status board lets you override any meeting, for example to mark a No-Show. A manual status always wins over the clock.
@@ -223,10 +237,10 @@ becomes a new field.
 - Startup summary (name, total meetings, partners matched on each day) and host summary.
 - **The board is the page**: it is as tall as the day's schedule, so you scroll the page and the header row follows you. **Full screen** in the board toolbar puts the board over the whole browser window for the event day (Esc to leave).
 - **Find and highlight** on the live board: type or pick a startup or partner and everything else fades, with a line showing their meeting count, polishing time and next meeting. Clicking a waiting startup or a free partner tag does the same.
-- **Cancellations (who steps in)**: mark a meeting No-Show, or pick "Cancelled? Find who steps in" in its menu, and a panel lists who can take the empty seat right now. If the startup cancelled, it lists startups that are free at that time and have never met that partner (or have a later meeting with them today that can be pulled forward), best fit first. If the partner cancelled, it lists free partners the startup has not met. One click puts them in; the cancelled meeting goes to Unplaced as a no-show so you can rebook it. A no-show chip shows ↺ and how many substitutes there are.
+- **Cancellations (who steps in)**: mark a meeting No-Show, or pick "Find who steps in" in its menu, and a panel lists who can take the empty seat right now. If the startup cancelled, it lists startups that are free at that time and have never met that partner (or have a later meeting with them today that can be pulled forward), best fit first. If the partner cancelled, it lists free partners the startup has not met. One click puts them in; the cancelled meeting goes to Unplaced as a no-show so you can rebook it. A no-show chip says how many can step in.
 - **Waiting list** only shows startups who have not met at least one partner present in that time slot; the small number on each tag is how many of those partners they have not met (hover to see who).
-- **Partner card**: click a free partner's name tag (or "Recommend startups" in a meeting's menu, or search a partner) to see how many startups they have met and how many are left, plus a ranked list of startups they have not met yet. Ranking puts preferred domain matches, ★ priority startups and startups with fewer meetings first, and only lists startups that pass the partner's Only and Excluded rules. Each row has a + button with the earliest time today when both are free and a table is open (next to the partner's other meetings when possible); one click adds the meeting.
-- **Free partners** column on the live board: partners who are available but not meeting in that slot appear as dashed name tags. Drag one onto an empty table and pick a startup from the list (only startups that are free, have not met that partner yet and are not in an excluded domain are offered), or drop it straight onto a startup in the waiting list.
+- **Partner card**: click a free partner's name tag (or "Recommend startups" in a meeting's menu, or search a partner) to see how many startups they have met and how many are left, plus a ranked list of startups they have not met yet. Ranking puts preferred domain matches, ★ priority startups and startups with fewer meetings first, and only lists startups that pass the partner's Only and Excluded rules. Each row has an **Add** button with the earliest time today when both are free and a table is open (next to the partner's other meetings when possible); one click adds the meeting.
+- **Free partners** column on the live board: partners who are available but not meeting in that slot appear as name tags. Drag one onto an empty table and pick a startup from the list (only startups that are free, have not met that partner yet and are not in an excluded domain are offered), or drop it straight onto a startup in the waiting list.
 - **Summary tab**: a live dashboard for the event day. Totals with a completion bar (done, ongoing, upcoming, no-show, pitch practice), a "Now" strip listing which table is meeting right now and when the next round starts, and one row per startup (or per partner) with a progress bar and every meeting as a chip coloured by status. Upcoming and ongoing meetings come first and finished ones move to the end, and by default rows are sorted so whoever is up next is on top. Search, filter (priority, has a no-show, in a meeting now, part days) and sort. Click any chip to mark it done or a no-show; the board and Excel follow.
 - **Download Excel**. Sheets: `Matching Schedule`, `Pitching Practice Schedule`, `Startup Summary`, `Host Summary`, `All Meetings`. The POLISHING SCHEDULE column of the main sheet is a formula that reads the Pitching Practice sheet, so changing a startup there in Excel or Google Sheets updates the main schedule too. Every meeting has a Status dropdown, and its colour changes with the status (conditional formatting). Each meeting cell reads `Startup` with `(Contact - Organisation)` below it, filled with the host's colour, and a No-Show greys it out and strikes it through. Upload the file to Google Drive and open it with Google Sheets: the dropdowns and colours keep working there, so the sheet can be the live board on the day. The sheet prints landscape, fitted to page width.
 
