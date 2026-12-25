@@ -21,6 +21,7 @@ button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
 .spacer{flex:1}
 .seg{display:inline-flex;background:var(--zone);border-radius:10px;padding:2px;max-width:100%;overflow-x:auto;scrollbar-width:none}
 .seg button{border:0;background:none;border-radius:8px;height:30px;padding:0 13px;cursor:pointer;font-weight:500;white-space:nowrap}
+.seg .s{display:none}
 .seg button.on{background:var(--panel);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.1),0 0 1px rgba(0,0,0,.14)}
 
 /* how far the day is, in one strip */
@@ -100,7 +101,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
 .menu button.cur::after{content:"";width:5px;height:9px;border:solid var(--cob);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-1px);margin-left:auto;margin-right:4px}
 
 @media (max-width:900px){.kpis{grid-template-columns:repeat(5,1fr);row-gap:16px}.kpis>div{padding:0 14px}.kpis .main{grid-column:1/-1;padding:0 24px}}
-@media (max-width:640px){.kpis{grid-template-columns:repeat(3,1fr)}.kpis>div{padding:0 18px}.kpis .main{padding:0 18px}.now{padding:16px 18px}
+@media (max-width:640px){.seg .l{display:none}.seg .s{display:inline}.kpis{grid-template-columns:repeat(3,1fr)}.kpis>div{padding:0 18px}.kpis .main{padding:0 18px}.now{padding:16px 18px}
  .search{flex:1 1 100%;order:-1}.search input,select{font-size:16px}.spacer{display:none}
  .tr{grid-template-columns:1fr!important;padding:14px 6px}.tr.th{display:none}.td{padding:0 12px}.td+.td{margin-top:10px}.td[data-l]::before{content:attr(data-l);display:block;color:var(--mut);font-size:12px;margin-bottom:5px}
  .menu button{padding:11px 10px}}
@@ -199,7 +200,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
 
   // ---------------- render ----------------
   function seg(el, items, cur, onPick) {
-    el.innerHTML = items.map((it) => `<button data-v="${esc(it[0])}" class="${String(it[0]) === String(cur) ? "on" : ""}">${esc(it[1])}</button>`).join("");
+    el.innerHTML = items.map((it) => `<button data-v="${esc(it[0])}" class="${String(it[0]) === String(cur) ? "on" : ""}">${it[2] ? `<span class="l">${esc(it[1])}</span><span class="s">${esc(it[2])}</span>` : esc(it[1])}</button>`).join("");
     el.onclick = (e) => { const b = e.target.closest("button"); if (b) onPick(b.dataset.v); };
   }
   function bar(c, total) {
@@ -331,7 +332,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
   const ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
 
   function renderTools() {
-    const dayItems = [[-1, tr("All days")]].concat(D.days.map((d, i) => [i, d.title]));
+    const dayItems = [[-1, tr("All days")]].concat(D.days.map((d, i) => [i, d.title, d.short]));
     seg(document.getElementById("days"), dayItems, ui.day, (v) => { ui.day = +v; render(); });
     seg(document.getElementById("view"), [["s", tr("Startups") + " " + D.startups.filter((s) => s.days.length).length], ["h", tr("Partners") + " " + D.hosts.length]], ui.view,
       (v) => { ui.view = v; if (v === "h" && (ui.f === "pri")) ui.f = "all"; render(); });

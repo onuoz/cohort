@@ -37,7 +37,7 @@ window.BizContact = (function () {
     const first = (c.contact || "").trim();
     if (k) {
       const nm = c.kr || o.m[sd], tb = /^table$/i.test(tn) ? "테이블" : tn;
-      return "안녕하세요, " + nm + (first ? " " + first + "님" : " 담당자님") + ".\n" + (ev ? ev + " " : "") + "비즈매칭 미팅을 안내드립니다.\n\n상대: " + who + (about ? " (" + about + ")" : "")
+      return "안녕하세요, " + nm + (first ? " " + first + "님" : " 담당자님") + ".\n" + (ev ? ev + " " : "") + (/비즈매칭/.test(ev) ? "" : "비즈매칭 ") + "미팅을 안내드립니다.\n\n상대: " + who + (about ? " (" + about + ")" : "")
         + "\n일시: " + when(true) + " (현지 시간)\n자리: " + tb + " " + o.m.table + "\n\n시작 5분 전까지 자리로 와 주세요. 이 시간이 어려우시면 답장 부탁드립니다.\n\n감사합니다." + by;
     }
     const tb = tn === "테이블" ? "Table" : tn;
@@ -78,7 +78,7 @@ window.BizContact = (function () {
   document.addEventListener("input", (e) => { const sd = e.target.dataset && e.target.dataset.cntext; if (sd && o) drafts[key(sd)] = e.target.value; });
   const st = document.createElement("style");
   st.textContent = ".cn{display:grid;gap:18px;text-align:left}.cn .cnh b{display:block;font-size:15px;font-weight:600}.cn .cnh small{display:block;color:var(--mut);font-size:13px;margin-top:1px;overflow-wrap:anywhere}"
-    + ".cn textarea{display:block;width:100%;margin:10px 0;padding:12px 14px;border:0;border-radius:12px;background:#F5F5F7;color:var(--ink);font:inherit;font-size:14px;line-height:1.55;resize:vertical;outline:none}"
+    + ".cn textarea{display:block;width:100%;margin:10px 0;padding:12px 14px;border:0;border-radius:12px;background:#F5F5F7;color:var(--ink);font:inherit;font-size:14px;line-height:1.55;resize:vertical;outline:none;field-sizing:content;max-height:380px}"
     + ".cn textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}@media (pointer:coarse){.cn textarea{font-size:16px}}"
     + ".cn .cna{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.cn .cnb,.cn .cnl{border:0;border-radius:99px;min-height:36px;padding:0 16px;font-size:14px;font-weight:500;cursor:pointer;color:var(--ink);background:rgba(118,118,128,.12)}"
     + ".cn .cnb:hover{background:rgba(118,118,128,.2)}.cn .cnb.pri,.cn .cnb.pri:hover{background:var(--cob);color:#fff;font-weight:600}.cn .cnb:disabled{opacity:.4;cursor:default}"

@@ -2560,7 +2560,7 @@ def workspace_bar():
         "" if S or down else T("ws_off")
     top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
     ui.title(T("nav_matching"), note, where=top)
-    acts = top.container(horizontal=True, vertical_alignment="center", width="content")
+    acts = top.container(key="ev_bar", horizontal=True, vertical_alignment="center", width="content")
     if team:
         s.ev_pick = s.event_id
         acts.selectbox(T("ws_event"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick",

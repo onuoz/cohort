@@ -296,6 +296,10 @@ body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";pos
   .st-key-lang_menu button span[data-has-shortcut]>span:has(>[data-testid="stIconMaterial"]){display:inline-flex}
   .st-key-lang_menu button [data-testid="stIconMaterial"]{font-size:21px}
   [class*="st-key-picks_"]{max-height:320px}
+  [class*="st-key-wide_"]{width:100% !important;margin-left:0}
+  [data-testid="stLayoutWrapper"]:has(>.st-key-ev_bar){width:100% !important;flex:1 0 100% !important;max-width:none}
+  .st-key-ev_bar{width:100% !important;flex-wrap:nowrap !important;gap:10px !important}
+  .st-key-ev_bar>.st-key-ev_pick{flex:1 1 0 !important;width:0 !important;min-width:0}
   .pf-top{gap:14px} .u-ava.big{width:56px;height:56px;font-size:20px} .u-ava.logo.big{width:72px} .pf-top h2{font-size:21px}
   .pf-facts{grid-template-columns:repeat(2,1fr);row-gap:14px}
   .u-row.wide .grow{display:block}
