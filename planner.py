@@ -1,10 +1,11 @@
-"""A schedule for a big event in a few seconds, in two steps that are each small:
+"""A schedule for a big event in a few seconds, in steps that are each small:
 
+lessons() when each startup has its pitch polishing, if there is any
 settle()  when every partner sits at a table: within its hours and limit, in one piece, and evenly spread
 fill()    who comes to each seat: as evenly as the event allows, the partners' wishes next
 
-Both start from a quick first plan and then make small changes for as long as something gets better. In a small event,
-where one seat more or less counts, exact() then looks for the best schedule there is.
+The last two start from a quick first plan and then make small changes for as long as something gets better. In a small
+event, where one seat more or less counts, exact() then looks for the best schedule there is.
 
 Everything is given and returned as numbers: startup s, partner h, round k. app.py turns people and times into these and
 checks the result once more (validate). With `old`, the meetings of the schedule before, only what has to change does.
@@ -15,15 +16,16 @@ import math
 import random
 import time
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ortools.sat.python import cp_model
 
 BASE = 10_000                    # a seat that is used
 COVER = 60_000                   # a partner's first meeting: nobody should come for nothing
+LESSON = 60_000                  # a pitch polishing session
 EVEN_S, EVEN_H = 500, 200        # what an uneven share costs (squared), for startups and for partners
 WISH = 3_000                     # a partner meets a startup from a field it asked for
-KEEP, STAY = 1_200, 300          # a meeting stays where it was; the partner stays at its time
+KEEP, STAY = 4_000, 4_000        # with a schedule to go by: a meeting stays where it was; the partner stays at its time
 GAP = 12_000                     # a hole in a partner's day although it should be in one piece
 SMALL = 20_000                   # choices up to which exact() is worth its time
 MANY = 10 ** 9
@@ -46,6 +48,10 @@ class Event:
     early: bool = True
     fixed: list = field(default_factory=list)       # [(s, h, k)] stay whatever the rules say
     old: list = field(default_factory=list)         # [(s, h, k)] stay if nothing speaks against it
+    polish: dict = field(default_factory=dict)      # {(s, day): [k]} pitch polishing: in one of these rounds, and no meeting then
+    coaches: int = 1                                # sessions at the same time
+    fixed_polish: list = field(default_factory=list)    # [(s, k)]
+    old_polish: list = field(default_factory=list)
 
 
 def shares(total: int, top: list, weight: list) -> list:
@@ -79,28 +85,51 @@ class Plan:
         S, H, K = range(len(ev.av_s)), range(len(ev.av_h)), range(len(ev.day))
         self.ev, self.S, self.H, self.K = ev, S, H, K
         self.fixed = {(h, k): s for s, h, k in ev.fixed}
+        pair, busy = {(s, h) for s, h, _ in ev.fixed}, {(s, k) for s, _, k in ev.fixed}
         first = {}
         self.idx = [k - first.setdefault(ev.day[k], k) for k in K]                            # the round's place in its day
-        who = [[s for s in S if ev.ok[s][h]] for h in H]
+        who = [[s for s in S if ev.ok[s][h] or (s, h) in pair] for h in H]
         self.lot = {(h, k): [s for s in who[h] if ev.av_s[s][k]] for h in H for k in K if ev.av_h[h][k] and (h, k) not in shut}
         self.lot = {e: l for e, l in self.lot.items() if l or e in self.fixed} | {e: [s] for e, s in self.fixed.items() if e not in self.lot}
         self.at_k = [[h for h in H if (h, k) in self.lot] for k in K]                         # who could sit down in this round
-        there = [sum(ev.av_s[s][k] for s in S) for k in K]
-        held = [sum(j == k for _, j in self.fixed) for k in K]
-        self.room = [max(held[k], min(ev.tables, there[k], len(self.at_k[k]))) for k in K]    # tables that can be used
+        there = [sum(ev.av_s[s][k] or (s, k) in busy for s in S) for k in K]
+        self.room = [max(sum(j == k for _, j in self.fixed), min(ev.tables, there[k], len(self.at_k[k]))) for k in K]    # tables that can be used
         self.on, self.pos = defaultdict(list), {}                                             # a partner's rounds on a day, in order
         for h, k in sorted(self.lot, key=lambda e: e[1]):
             self.pos[h, k] = len(self.on[h, ev.day[k]])
             self.on[h, ev.day[k]].append(k)
         self.most = {(h, d): max(sum(any(ev.av_s[s][k] for k in l) for s in who[h]), sum((h, k) in self.fixed for k in l))
                      for (h, d), l in self.on.items()}                                        # different startups it can meet that day
-        mine_s, mine_h = [0] * len(S), [0] * len(H)
-        for s, h, _ in ev.fixed:
-            mine_s[s] += 1
-            mine_h[h] += 1
-        self.top_s = [max(mine_s[s], min(sum(ev.ok[s]), sum(ev.av_s[s][k] and bool(self.at_k[k]) for k in K), ev.cap_s[s])) for s in S]
-        self.top_h = [max(mine_h[h], min(len(who[h]), sum(h in self.at_k[k] for k in K), ev.cap_h[h])) for h in H]
+        self.top_s = [max(sum(x == s for x, _ in busy), min(sum(ev.ok[s][h] or (s, h) in pair for h in H), ev.cap_s[s],
+                                                            sum((ev.av_s[s][k] and bool(self.at_k[k])) or (s, k) in busy for k in K))) for s in S]
+        self.top_h = [max(sum(x == h for _, x in pair), min(len(who[h]), sum(h in l for l in self.at_k), ev.cap_h[h])) for h in H]
         self.share_h = shares(min(sum(self.room), sum(self.top_s)), self.top_h, [1.0] * len(H))
+
+
+def lessons(ev: Event) -> dict:
+    """{(s, day): k}: pitch polishing for as many as the coaches can take, best while there are more startups than seats."""
+    at, who = {(s, ev.day[k]): k for s, k in ev.fixed_polish}, defaultdict(set)
+    for e, k in at.items():
+        who[k].add(e)
+    spare = [sum(a[k] for a in ev.av_s) - min(ev.tables, sum(a[k] for a in ev.av_h)) for k in range(len(ev.day))]
+    was = {(s, ev.day[k]): k for s, k in ev.old_polish}
+
+    def put(e: tuple, seen: set) -> bool:
+        for k in sorted(set(ev.polish[e]) - seen, key=lambda k: (len(who[k]) >= ev.coaches, k != was.get(e), len(who[k]) >= spare[k], len(who[k]), k)):
+            seen.add(k)
+            for other in [None] if len(who[k]) < ev.coaches else sorted(who[k]):
+                if other is None or (other in ev.polish and at[other] == k and (other[0], k) not in ev.fixed_polish and put(other, seen)):
+                    if e in at:
+                        who[at[e]].discard(e)
+                    at[e] = k
+                    who[k].add(e)
+                    return True
+        return False
+
+    for e in sorted(ev.polish, key=lambda e: (e not in was, len(ev.polish[e]), e)):
+        if e not in at:
+            put(e, set())
+    return at
 
 
 def rough(p: Plan) -> set:
@@ -365,8 +394,8 @@ def close_gaps(p: Plan, got: list) -> list:
     return [(s, h, k) for h, seat in mine.items() for k, s in seat.items()]
 
 
-def exact(p: Plan, hint: list, seconds: float) -> tuple[list, bool]:
-    """The best schedule for a small event, from a good one: ([(s, h, k)], whether nothing better exists)."""
+def exact(p: Plan, hint: list, polish: dict, seconds: float) -> tuple[list, dict, bool]:
+    """The best schedule for a small event, from a good one: (meetings, pitch polishing, whether nothing better exists)."""
     ev, m = p.ev, cp_model.CpModel()
     keys = {(s, h, k) for (h, k), l in p.lot.items() for s in l} | set(ev.fixed)
     x = {e: m.new_bool_var("") for e in sorted(keys)}
@@ -377,6 +406,16 @@ def exact(p: Plan, hint: list, seconds: float) -> tuple[list, bool]:
             d[e].append(v)
     for e in ev.fixed:
         m.add(x[e] == 1)
+    set_, by_c = {(s, ev.day[k]): k for s, k in ev.fixed_polish}, defaultdict(list)
+    q = {(e, k): m.new_bool_var("") for e, l in ({e: [k] for e, k in set_.items()} | {e: l for e, l in ev.polish.items() if e not in set_}).items() for k in l}
+    for (e, k), v in q.items():
+        s_k[e[0], k].append(v)
+        by_c[e].append(v)
+        by_c[k].append(v)
+        if e in set_:
+            m.add(v == 1)
+    for e, vs in by_c.items():
+        m.add(sum(vs) <= (1 if isinstance(e, tuple) else max(ev.coaches, sum(k == e for k in set_.values()))))
     for d in (pair, s_k, h_k):
         for vs in d.values():
             m.add_at_most_one(vs)
@@ -384,6 +423,7 @@ def exact(p: Plan, hint: list, seconds: float) -> tuple[list, bool]:
         m.add(sum(vs) <= p.room[k])
     terms = [(v, (WISH if ev.wish[s][h] else 0) - (p.idx[k] if ev.early else 0)) for (s, h, k), v in x.items()]
     terms += [(x[e], KEEP + STAY) for e in set(ev.old) if e in x]
+    terms += [(v, LESSON + (KEEP if (e[0], k) in ev.old_polish else 0)) for (e, k), v in q.items()]
     share_s = shares(len(hint), p.top_s, ev.weight)
     for who, top, share, cost, first in ((by_s, p.top_s, share_s, EVEN_S, 0), (by_h, p.top_h, p.share_h, EVEN_H if ev.even_h else 0, COVER)):
         for i, vs in who.items():
@@ -411,6 +451,8 @@ def exact(p: Plan, hint: list, seconds: float) -> tuple[list, bool]:
     good = set(hint)
     for e, v in x.items():
         m.add_hint(v, e in good)
+    for (e, k), v in q.items():
+        m.add_hint(v, polish.get(e) == k)
     m.maximize(cp_model.LinearExpr.weighted_sum([t[0] for t in terms], [t[1] for t in terms]))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = seconds
@@ -418,8 +460,8 @@ def exact(p: Plan, hint: list, seconds: float) -> tuple[list, bool]:
     solver.parameters.relative_gap_limit = 0.0005         # less than one wish
     code = solver.solve(m)
     if code not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        return [], False
-    return [e for e, v in x.items() if solver.boolean_value(v)], code == cp_model.OPTIMAL
+        return [], polish, False
+    return [e for e, v in x.items() if solver.boolean_value(v)], {e: k for (e, k), v in q.items() if solver.boolean_value(v)}, code == cp_model.OPTIMAL
 
 
 def score(p: Plan, got: list) -> float:
@@ -436,14 +478,18 @@ def score(p: Plan, got: list) -> float:
             - (EVEN_H * sum((x - y) ** 2 for x, y in zip(n_h, p.share_h)) if ev.even_h else 0))
 
 
-def plan(ev: Event, seconds: float = 10.0, seed: int = 1) -> tuple[list, bool]:
-    """The whole schedule, [(s, h, k)], and whether it is certain that nothing better exists."""
+def plan(ev: Event, seconds: float = 10.0, seed: int = 1) -> tuple[list, list, bool]:
+    """The whole schedule: meetings [(s, h, k)], pitch polishing [(s, k)], and whether it is certain that nothing better exists."""
     t0, rnd, shut, best, got = time.time(), random.Random(seed), set(), None, []
-    every = Plan(ev)
-    small = sum(len(l) for l in every.lot.values()) <= SMALL
+    polish = lessons(ev)
+    busy = {(s, k) for (s, _), k in polish.items()}
+    every = whole = Plan(ev)
+    if busy:
+        every = Plan(replace(ev, av_s=[[a and (s, k) not in busy for k, a in enumerate(l)] for s, l in enumerate(ev.av_s)]))
+    small = sum(len(l) for l in whole.lot.values()) <= SMALL
     turn = min(seconds / 3, 0.25 + len(ev.av_h) * len(ev.day) / 5000)         # about a second for 48 partners and 84 rounds
     while True:                                    # a seat that nobody can take is given up, and the tables are planned again without it
-        p = Plan(ev, shut) if shut else every
+        p = Plan(every.ev, shut) if shut else every
         seats = settle(p, {(h, k) for _, h, k in ev.old} if ev.old else rough(p), turn, rnd)
         now = fill(p, seats, min(t0 + seconds, time.time() + 2 * turn), rnd)
         empty = seats - {(h, k) for _, h, k in now} - set(p.fixed)
@@ -453,8 +499,9 @@ def plan(ev: Event, seconds: float = 10.0, seed: int = 1) -> tuple[list, bool]:
         if not empty or time.time() + 1.5 * turn > t0 + (min(2.0, seconds / 3) if small else seconds):
             break
         shut |= empty
+    sure = False
     if small and got:
-        now, sure = exact(every, got, max(1.0, t0 + seconds - time.time()))
-        if now and (sure or score(every, now) > best):
-            return now, sure
-    return got, False
+        now, then, sure = exact(whole, got, polish, max(1.0, t0 + seconds - time.time()))
+        if now and (sure or LESSON * len(then) + score(whole, now) > LESSON * len(polish) + score(whole, got)):
+            got, polish = now, then
+    return got, [(s, k) for (s, _), k in polish.items()], sure

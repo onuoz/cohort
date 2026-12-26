@@ -46,7 +46,7 @@ def _fresh(names: tuple) -> None:
         mod._src_mtime = mt
 
 
-_fresh(("i18n", "ui", "company", "store", "docgen", "ai", "sides", "programs", "people", "eventmerge"))   # dependencies first
+_fresh(("i18n", "ui", "company", "store", "docgen", "ai", "sides", "programs", "people", "eventmerge", "planner"))   # dependencies first
 
 from i18n import COL_LABELS, DIR_LABELS, LANGS, SUMMARY_KO, T, lang   # noqa: E402
 from store import Store   # noqa: E402
@@ -56,6 +56,7 @@ import docgen   # noqa: E402
 import people   # noqa: E402
 import programs   # noqa: E402
 import eventmerge   # noqa: E402
+import planner   # noqa: E402
 import ui   # noqa: E402
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -65,7 +66,6 @@ from openpyxl.formatting.rule import CellIsRule, DataBarRule, FormulaRule
 from openpyxl.styles.colors import Color
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
-from ortools.sat.python import cp_model
 
 # --------------------------------------------------------------------------------------
 # Constants
@@ -87,11 +87,8 @@ OUTREACH_EN = {"": "Not contacted"}
 
 def outreach_label(v: str) -> str:
     return (OUTREACH_KO if lang() == "ko" else OUTREACH_EN).get(v or "", v)
-PACKING = {
-    "front": "Front-packed: start at their availability, no gaps",
-    "block": "Contiguous block: no gaps, may start later",
-    "soft": "Soft: minimise gaps",
-}
+PACKING = ("block", "front", "soft")   # a partner's meetings on a day: in a row, in a row from its first round, gaps allowed
+MORE = (0, 10, 20, 30, 50)              # % more meetings for a priority startup
 STARTUP_COLS = ["Name", "Presenter", "Domain", "Days", "Available From", "Available Until",
                 "Blocked Times", "Priority", "Pitch Polishing", "Max Meetings"]
 DEFAULT_NAMES = {"session": "Session", "time": "Time Slot", "table": "Table", "status": "Status",
@@ -109,16 +106,6 @@ TIME_VALID = r"^$|^([01]?\d|2[0-4])[:.][0-5]\d$"
 TIME_RE = re.compile(r"^(\d{1,2})[:.](\d{2})(?::\d{2})?$")
 RANGE_RE = re.compile(
     r"^(?P<day>.*?)\s*(?P<a>\d{1,2}[:.]\d{2})\s*(?:-|–|to)\s*(?P<b>\d{1,2}[:.]\d{2})$", re.I)
-
-# Objective weights. BASE dominates so the solver never trades meetings for fairness.
-W_BASE = 10_000          # every meeting
-W_PRIORITY_BONUS = 2_000  # extra per meeting for priority startups, per weight step
-W_FAIR_STARTUP = 6_000    # concave fairness reward for startups: W/j for the j-th meeting
-W_FAIR_HOST = 1_500       # concave fairness reward for hosts
-W_GAP = 4_000             # soft packing: penalty per extra block
-W_EARLY = 1               # tiny push toward earlier slots
-W_POLISH = 60_000         # a pitch polishing session outranks any single meeting
-W_PREFER = 3_000          # a host meeting a startup in its preferred domains (steers who, never costs a meeting)
 
 
 def outreach_dot(v: str) -> str:
@@ -149,10 +136,10 @@ def to_min(v) -> int | None:
     s = str(v).strip()
     m = TIME_RE.match(s)
     if not m:
-        raise ValueError(f"'{s}' is not a time, use HH:MM")
+        raise ValueError(T("e_time", v=s))
     h, mi = int(m.group(1)), int(m.group(2))
     if h > 24 or mi > 59 or (h == 24 and mi):
-        raise ValueError(f"'{s}' is not a valid time")
+        raise ValueError(T("e_time", v=s))
     return h * 60 + mi
 
 
@@ -197,7 +184,7 @@ def to_int(v) -> int | None:
     try:
         n = int(float(v))
     except (TypeError, ValueError):
-        raise ValueError(f"'{v}' is not a number")
+        raise ValueError(T("e_number", v=v))
     return n if n > 0 else None
 
 
@@ -222,7 +209,7 @@ def parse_days(v, labels: list[str]) -> frozenset[int]:
         if m and 1 <= int(m.group(1)) <= len(labels):
             out.add(int(m.group(1)) - 1)
             continue
-        raise ValueError(f"unknown day '{tok.strip()}'")
+        raise ValueError(T("e_day", v=tok.strip()))
     return frozenset(out)
 
 
@@ -232,10 +219,10 @@ def parse_blocked(v, labels: list[str]) -> tuple:
     for item in split_list(v):
         m = RANGE_RE.match(item)
         if not m:
-            raise ValueError(f"blocked time '{item}' should look like 'Day 1 14:00-15:00'")
+            raise ValueError(T("e_blocked", v=item))
         a, b = to_min(m.group("a")), to_min(m.group("b"))
         if b <= a:
-            raise ValueError(f"blocked time '{item}' ends before it starts")
+            raise ValueError(T("e_ends", v=item))
         day = m.group("day").strip()
         if day:
             for d in parse_days(day, labels):
@@ -321,10 +308,10 @@ def parse_sessions(v) -> list[dict]:
     for i, item in enumerate(split_list(v)):
         m = RANGE_RE.match(item)
         if not m:
-            raise ValueError(f"session '{item}' should look like 'Session A 10:00-12:00'")
+            raise ValueError(T("e_session", v=item))
         a, b = to_min(m.group("a")), to_min(m.group("b"))
         if b <= a:
-            raise ValueError(f"session '{item}' ends before it starts")
+            raise ValueError(T("e_ends", v=item))
         out.append({"name": m.group("day").strip() or f"Session {chr(65 + i)}", "start": a, "end": b})
     return out
 
@@ -479,22 +466,21 @@ def build_slots(cfg: EventConfig) -> list[Slot]:
 
 def parse_parties(df: pd.DataFrame, role: str, labels: list[str]) -> tuple[list[Party], list[str]]:
     parties, errors, seen = [], [], set()
-    what = "Startups" if role == "startup" else "Hosts"
+    what = T("startups" if role == "startup" else "hosts")
     for i, row in df.reset_index(drop=True).iterrows():
         name = "" if is_blank(row.get("Name")) else str(row.get("Name")).strip()
         if not name:
             if any(not is_blank(row.get(c)) for c in df.columns if c not in ("Priority",)):
-                errors.append(f"{what} row {i + 1}: name is missing")
+                errors.append(T("e_no_name", what=what, n=i + 1))
             continue
-        where = f"{what} row {i + 1} ({name})"
         if norm(name) in seen:
-            errors.append(f"{where}: duplicate name")
+            errors.append(T("e_twice", what=what, name=name))
             continue
         seen.add(norm(name))
         try:
             frm, until = to_min(row.get("Available From")), to_min(row.get("Available Until"))
             if frm is not None and until is not None and until <= frm:
-                raise ValueError("Available Until must be after Available From")
+                raise ValueError(T("e_until"))
             kw = dict(
                 name=name, role=role,
                 days=parse_days(row.get("Days"), labels),
@@ -520,405 +506,181 @@ def parse_parties(df: pd.DataFrame, role: str, labels: list[str]) -> tuple[list[
                           contact="" if is_blank(row.get("Contact")) else str(row.get("Contact")).strip())
             parties.append(Party(**kw))
         except ValueError as e:
-            errors.append(f"{where}: {e}")
+            errors.append(f"{name}: {e}")
     return parties, errors
 
 
 # --------------------------------------------------------------------------------------
-# Solver
+# Schedule: people and times into the numbers of planner.py and back
 # --------------------------------------------------------------------------------------
 @dataclass
-class SolverSettings:
-    packing: str = "front"
-    time_limit: float = 20.0
-    priority_weight: int = 3
-    host_fairness: bool = True
-    prefer_early: bool = True
-    workers: int = 8
-
-
-@dataclass
 class SolveResult:
-    status: str
     meetings: list
-    message: str
+    polish: list
+    sure: bool             # nothing better exists
     wall: float
-    n_vars: int
-    objective: float | None = None
-    bound: float | None = None
-    kept: int = 0
-    dropped_fixed: list = field(default_factory=list)
-    polish: list = field(default_factory=list)
+    dropped: list          # meetings that should have stayed and could not
 
 
-def greedy_schedule(cfg, slots, startups, hosts, settings, x, q, fixed_x=(), fixed_q=()):
-    """Fast first schedule, slot by slot, that keeps every hard rule. It is handed to CP-SAT as a starting
-    point (big events: 30+ partners) and is also the fallback if the solver cannot beat it in time.
-    Returns (chosen x keys, chosen q keys)."""
-    S, H = len(startups), len(hosts)
-    busy_s, busy_h = set(), set()            # (si, k), (hi, k)
-    used_pair, n_s, n_h = set(), [0] * S, [0] * H
-    load, pol_load = defaultdict(int), defaultdict(int)
-    chosen_x, chosen_q = [], []
-
-    def take(si, hi, k):
-        chosen_x.append((si, hi, k)); busy_s.add((si, k)); busy_h.add((hi, k)); used_pair.add((si, hi))
-        n_s[si] += 1; n_h[hi] += 1; load[k] += 1
-
-    for key in fixed_x:
-        if key in x and key[:2] not in used_pair:
-            take(*key)
-    for si, k in fixed_q:
-        if (si, k) in q:
-            chosen_q.append((si, k)); busy_s.add((si, k)); pol_load[k] += 1
-    # pitch polishing: one per startup per polishing day, spread over the allowed slots
-    pol_days_done = {(si, slots[k].day) for si, k in chosen_q}
-    by_sd = defaultdict(list)
-    for (si, k) in q:
-        by_sd[si, slots[k].day].append(k)
-    for (si, d), ks in sorted(by_sd.items(), key=lambda t: (t[0][1], len(t[1]))):
-        if (si, d) in pol_days_done:
-            continue
-        ok = [k for k in ks if (si, k) not in busy_s and pol_load[k] < max(1, cfg.pol_cap)]
-        if ok:
-            k = min(ok, key=lambda k: (pol_load[k], k))
-            chosen_q.append((si, k)); busy_s.add((si, k)); pol_load[k] += 1
-
-    pairs_at = defaultdict(list)                  # k -> [(si, hi)]
-    for (si, hi, k) in x:
-        pairs_at[k].append((si, hi))
-    cap_s = [s.max_m if s.max_m is not None else 10**9 for s in startups]
-    cap_h = [h.max_m if h.max_m is not None else 10**9 for h in hosts]
-    av_h = [[h.available(sl) for sl in slots] for h in hosts]
-    first_k, prev_av = {}, {}                     # per (hi, day): first available slot, previous available slot
-    for hi in range(H):
-        last = {}
-        for sl in slots:
-            if av_h[hi][sl.k]:
-                first_k.setdefault((hi, sl.day), sl.k)
-                prev_av[hi, sl.k] = last.get(sl.day)
-                last[sl.day] = sl.k
-    started = set()                               # (hi, day) for block packing
-    for sl in slots:
-        k = sl.k
-        cand = defaultdict(list)
-        for si, hi in pairs_at[k]:
-            cand[hi].append(si)
-        def may_meet(hi):
-            if (hi, k) in busy_h or n_h[hi] >= cap_h[hi]:
-                return False
-            pk = prev_av.get((hi, k))
-            if settings.packing == "front":
-                return k == first_k.get((hi, sl.day)) or (pk is not None and (hi, pk) in busy_h)
-            if settings.packing == "block":
-                return (hi, sl.day) not in started or (pk is not None and (hi, pk) in busy_h)
-            return True
-        hs = sorted((hi for hi in cand if may_meet(hi)),
-                    key=lambda hi: (0 if prev_av.get((hi, k)) is not None and (hi, prev_av[hi, k]) in busy_h else 1,
-                                    n_h[hi], hi))
-        for hi in hs:
-            if load[k] >= cfg.tables:
-                break
-            ok = [si for si in cand[hi] if (si, k) not in busy_s and (si, hi) not in used_pair and n_s[si] < cap_s[si]]
-            if not ok:
-                continue
-            si = min(ok, key=lambda si: (n_s[si] - (0.5 if startups[si].priority else 0),
-                                         0 if prefers(hosts[hi], startups[si]) else 1, (si + k) % S))
-            take(si, hi, k)
-            started.add((hi, sl.day))
-    return chosen_x, chosen_q
-
-
-def solve_schedule(cfg: EventConfig, slots: list[Slot], startups: list[Party], hosts: list[Party],
-                   settings: SolverSettings, fixed: list[tuple] = (),
-                   fixed_polish: list[tuple] = ()) -> SolveResult:
-    """fixed: [(startup, host, day, start_minute)] meetings that must stay as they are.
-    fixed_polish: [(startup, day, start_minute)] polishing sessions that must stay."""
+def solve_schedule(cfg: EventConfig, slots: list[Slot], startups: list[Party], hosts: list[Party], packing: str = "block",
+                   more: float = 0.2, stay: list[Meeting] = (), pinned: list[Meeting] = (), old: list[Meeting] = (),
+                   polish_stay: list[Polish] = (), polish_old: list[Polish] = (), closed: set = frozenset(),
+                   never: set = frozenset(), seconds: float = 10.0) -> SolveResult:
+    """The schedule for these lists. `more`: how much larger the share of a priority startup is.
+    stay    has taken place or carries a mark: stays whatever the lists say by now
+    pinned  put there by hand: stays as long as both can come, also outside the domain rules
+    old     the schedule so far: stays where nothing speaks against it
+    closed  rounds (k) that have begun: nothing new goes there. never: pairs (mid) that are not planned again."""
     t0 = _time.time()
-    model = cp_model.CpModel()
-    av_s = [[s.available(sl) for sl in slots] for s in startups]
-    av_h = [[h.available(sl) for sl in slots] for h in hosts]
+    s_ix, h_ix = {s.name: i for i, s in enumerate(startups)}, {h.name: i for i, h in enumerate(hosts)}
+    k_ix, by_k = {(z.day, z.start): z.k for z in slots}, {z.k: z for z in slots}
+    av_s, av_h = ([[z.k not in closed and p.available(z) for z in slots] for p in ps] for ps in (startups, hosts))
 
-    x: dict[tuple[int, int, int], cp_model.IntVar] = {}
-    by_pair, by_sk, by_hk, by_k = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
-    by_s, by_h = defaultdict(list), defaultdict(list)
-    for si, s in enumerate(startups):
-        for hi, h in enumerate(hosts):
-            if not compatible(s, h):
+    def where(m: Meeting) -> tuple:
+        return s_ix.get(m.startup), h_ix.get(m.host), k_ix.get((m.day, m.start))
+
+    fixed, taken, dropped = {}, set(), []
+    for always, ms in ((True, stay), (False, pinned)):
+        for m in ms:
+            s, h, k = e = where(m)
+            keys = {("pair", s, h), ("s", s, k), ("h", h, k)}
+            if e in fixed:
                 continue
-            for sl in slots:
-                if av_s[si][sl.k] and av_h[hi][sl.k]:
-                    v = model.NewBoolVar(f"x_{si}_{hi}_{sl.k}")
-                    x[si, hi, sl.k] = v
-                    by_pair[si, hi].append(v)
-                    by_sk[si, sl.k].append(v)
-                    by_hk[hi, sl.k].append(v)
-                    by_k[sl.k].append(v)
-                    by_s[si].append(v)
-                    by_h[hi].append(v)
-
-    # Pitch polishing: q[si, k] = startup si is in polishing during slot k
-    q: dict[tuple[int, int], cp_model.IntVar] = {}
-    q_k, q_sd = defaultdict(list), defaultdict(list)
-    for si, s in enumerate(startups):
-        if not s.polish:
-            continue
-        for sl in slots:
-            if av_s[si][sl.k] and cfg.polish_ok(sl):
-                v = model.NewBoolVar(f"q_{si}_{sl.k}")
-                q[si, sl.k] = v
-                q_k[sl.k].append(v)
-                q_sd[si, sl.day].append(v)
-    for vs in q_sd.values():
-        model.AddAtMostOne(vs)                     # one polishing session per startup per day
-    for vs in q_k.values():
-        if len(vs) > cfg.pol_cap:
-            model.Add(sum(vs) <= max(1, cfg.pol_cap))
-
-    # Fixed meetings (live re-planning)
-    s_ix = {s.name: i for i, s in enumerate(startups)}
-    h_ix = {h.name: i for i, h in enumerate(hosts)}
-    k_ix = {(sl.day, sl.start): sl.k for sl in slots}
-    kept, dropped = 0, []
-    for sn, hn, d, start in fixed:
-        key = (s_ix.get(sn), h_ix.get(hn), k_ix.get((d, start)))
-        if key in x:
-            model.Add(x[key] == 1)
-            kept += 1
-        else:
-            dropped.append(f"{sn} with {hn} at {fmt(start)}")
-    for sn, d, start in fixed_polish:
-        key = (s_ix.get(sn), k_ix.get((d, start)))
-        if key in q:
-            model.Add(q[key] == 1)
-            kept += 1
-        else:
-            dropped.append(f"{sn} pitch polishing at {fmt(start)}")
-
-    # 1. Each pair meets at most once across the whole event
-    for vs in by_pair.values():
-        model.AddAtMostOne(vs)
-    # 2. No double booking for startups (meetings and polishing) or hosts
-    for key in set(by_sk) | set(q):
-        vs = by_sk.get(key, []) + ([q[key]] if key in q else [])
-        if len(vs) > 1:
-            model.AddAtMostOne(vs)
-    for vs in by_hk.values():
-        model.AddAtMostOne(vs)
-    # 3. Table capacity per slot
-    for vs in by_k.values():
-        if len(vs) > cfg.tables:
-            model.Add(sum(vs) <= cfg.tables)
-    # 4. Max meetings per participant
-    for si, s in enumerate(startups):
-        if s.max_m is not None and len(by_s[si]) > s.max_m:
-            model.Add(sum(by_s[si]) <= s.max_m)
-    for hi, h in enumerate(hosts):
-        if h.max_m is not None and len(by_h[hi]) > h.max_m:
-            model.Add(sum(by_h[hi]) <= h.max_m)
-
-    terms: list[tuple] = []
-
-    # 5. Host slot packing (per host, per day, over the host's available slots in order;
-    #    the lunch break is not counted as a gap)
-    for hi, h in enumerate(hosts):
-        for d in range(len(cfg.days)):
-            ks = [sl.k for sl in slots if sl.day == d and av_h[hi][sl.k]]
-            if settings.packing == "front":
-                for a, b in zip(ks, ks[1:]):
-                    if by_hk[hi, b]:
-                        model.Add(sum(by_hk[hi, b]) <= sum(by_hk[hi, a]))
+            if None in e or keys & taken or not (always or (startups[s].available(by_k[k]) and hosts[h].available(by_k[k]))):
+                dropped.append(m)
             else:
-                starts, prev = [], None
-                for k in ks:
-                    if by_hk[hi, k]:
-                        stv = model.NewBoolVar(f"start_{hi}_{k}")
-                        if prev is not None and by_hk[hi, prev]:
-                            model.Add(stv >= sum(by_hk[hi, k]) - sum(by_hk[hi, prev]))
-                        else:
-                            model.Add(stv >= sum(by_hk[hi, k]))
-                        starts.append(stv)
-                    prev = k
-                if settings.packing == "block" and starts:
-                    model.Add(sum(starts) <= 1)
-                elif settings.packing == "soft":
-                    terms += [(v, -W_GAP) for v in starts]
+                fixed[e] = m
+                taken |= keys
+    had = {e: m for e, m in ((where(m), m) for m in old) if None not in e}
 
-    # Objective: total meetings first, then priority, then fairness, then earliness
-    pw = max(1, int(settings.priority_weight))
-    for (si, hi, _k), v in x.items():
-        if prefers(hosts[hi], startups[si]):
-            terms.append((v, W_PREFER))
-    for si, s in enumerate(startups):
-        vs = by_s[si]
-        if not vs:
-            continue
-        w = pw if s.priority else 1
-        base = W_BASE + (W_PRIORITY_BONUS * (pw - 1) if s.priority else 0)
-        terms += [(v, base) for v in vs]
-        ub = min(len({hi for (a, hi) in by_pair if a == si}),
-                 len({k for (a, k) in by_sk if a == si}),
-                 s.max_m or 10**9)
-        z = [model.NewBoolVar(f"zs_{si}_{j}") for j in range(ub)]
-        for a, b in zip(z, z[1:]):
-            model.AddImplication(b, a)
-        model.Add(sum(z) == sum(vs))
-        terms += [(zj, int(W_FAIR_STARTUP * w / j)) for j, zj in enumerate(z, 1)]
-    if settings.host_fairness:
-        for hi, h in enumerate(hosts):
-            vs = by_h[hi]
-            if not vs:
-                continue
-            ub = min(len({k for (a, k) in by_hk if a == hi and by_hk[a, k]}), h.max_m or 10**9,
-                     len({si for (si, a) in by_pair if a == hi}))
-            z = [model.NewBoolVar(f"zh_{hi}_{j}") for j in range(ub)]
-            for a, b in zip(z, z[1:]):
-                model.AddImplication(b, a)
-            model.Add(sum(z) == sum(vs))
-            terms += [(zj, int(W_FAIR_HOST / j)) for j, zj in enumerate(z, 1)]
-    terms += [(v, W_POLISH) for v in q.values()]
-    if settings.prefer_early:
-        idx = {sl.k: sl.idx for sl in slots}
-        terms += [(v, -W_EARLY * idx[k]) for (si, hi, k), v in x.items() if idx[k]]
+    held = {}
+    for p in polish_stay:
+        s, k = s_ix.get(p.startup), k_ix.get((p.day, p.start))
+        if s is not None and k is not None and ("s", s, k) not in taken:
+            held[s, p.day] = k
+    choice = {}
+    for s, p in enumerate(startups):
+        for d in cfg.pol_days if p.polish else []:
+            ks = [z.k for z in slots if z.day == d and av_s[s][z.k] and cfg.polish_ok(z) and ("s", s, z.k) not in taken]
+            if ks and (s, d) not in held:
+                choice[s, d] = ks
 
-    if terms:
-        model.Maximize(cp_model.LinearExpr.WeightedSum([t[0] for t in terms], [t[1] for t in terms]))
+    got, talks, sure = planner.plan(planner.Event(
+        av_s=av_s, av_h=av_h, ok=[[compatible(s, h) and f"{s.name}|{h.name}" not in never for h in hosts] for s in startups],
+        wish=[[prefers(h, s) for h in hosts] for s in startups], day=[z.day for z in slots], tables=cfg.tables,
+        cap_s=[planner.MANY if s.max_m is None else s.max_m for s in startups],
+        cap_h=[planner.MANY if h.max_m is None else h.max_m for h in hosts],
+        weight=[1 + more if s.priority else 1.0 for s in startups], packing=packing, fixed=list(fixed), old=list(had),
+        polish=choice, coaches=max(1, cfg.pol_cap), fixed_polish=[(s, k) for (s, _), k in held.items()],
+        old_polish=[(s_ix[p.startup], k_ix[p.day, p.start]) for p in polish_old
+                    if p.startup in s_ix and (p.day, p.start) in k_ix]), seconds)
 
-    # Warm start: a quick greedy schedule as a hint, so big events start from a full schedule
-    fx = [(s_ix.get(sn), h_ix.get(hn), k_ix.get((d, st_))) for sn, hn, d, st_ in fixed]
-    fq = [(s_ix.get(sn), k_ix.get((d, st_))) for sn, d, st_ in fixed_polish]
-    gx, gq = greedy_schedule(cfg, slots, startups, hosts, settings, x, q, fx, fq)
-    gxs, gqs = set(gx), set(gq)
-    for key, v in x.items():
-        model.AddHint(v, 1 if key in gxs else 0)
-    for key, v in q.items():
-        model.AddHint(v, 1 if key in gqs else 0)
-
-    solver = cp_model.CpSolver()
-    # bigger events get more time automatically (about 1 extra second per 1,500 choices, up to 2 minutes)
-    solver.parameters.max_time_in_seconds = float(max(settings.time_limit, min(120.0, 10 + len(x) / 1500)))
-    solver.parameters.num_workers = int(settings.workers)
-    code = solver.Solve(model)
-    name = solver.StatusName(code)
-    wall = _time.time() - t0
-    use_greedy = code not in (cp_model.OPTIMAL, cp_model.FEASIBLE) or \
-        sum(1 for v in x.values() if solver.BooleanValue(v)) < len(gx)
-    if use_greedy and gx and not dropped:
-        sl_by_k = {sl.k: sl for sl in slots}
-        meetings = [Meeting(sl_by_k[k].day, k, sl_by_k[k].start, sl_by_k[k].end, startups[si].name, hosts[hi].name)
-                    for si, hi, k in gx]
-        assign_tables(meetings, cfg.tables, hosts)
-        polish = number_polish([Polish(sl_by_k[k].day, k, sl_by_k[k].start, sl_by_k[k].end, startups[si].name)
-                                for si, k in gq])
-        return SolveResult("FEASIBLE", meetings, "Quick schedule (the solver could not improve it within the time limit).",
-                           wall, len(x) + len(q), None, None, kept, dropped, polish)
-
-    if code not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        msg = {
-            "INFEASIBLE": "No schedule satisfies every hard rule. Usually the meetings kept from the "
-                          "live board clash with the packing rule. Try the Soft packing mode.",
-            "UNKNOWN": "The solver ran out of time before finding a schedule. Raise the time limit.",
-            "MODEL_INVALID": "The model is invalid. Please report this with your input file.",
-        }.get(name, name)
-        return SolveResult(name, [], msg, wall, len(x), kept=kept, dropped_fixed=dropped)
-
-    sl_by_k = {sl.k: sl for sl in slots}
-    meetings = [Meeting(sl_by_k[k].day, k, sl_by_k[k].start, sl_by_k[k].end,
-                        startups[si].name, hosts[hi].name)
-                for (si, hi, k), v in x.items() if solver.BooleanValue(v)]
-    assign_tables(meetings, cfg.tables, hosts)
-    polish = number_polish([Polish(sl_by_k[k].day, k, sl_by_k[k].start, sl_by_k[k].end, startups[si].name)
-                            for (si, k), v in q.items() if solver.BooleanValue(v)])
-    msg = ("Optimal schedule found." if code == cp_model.OPTIMAL else
-           "Good schedule found within the time limit (not proven optimal).")
-    return SolveResult(name, meetings, msg, wall, len(x) + len(q), solver.ObjectiveValue(),
-                       solver.BestObjectiveBound(), kept, dropped, polish)
+    meetings = []
+    for s, h, k in got:
+        z, was = by_k[k], fixed.get((s, h, k)) or had.get((s, h, k))
+        meetings.append(Meeting(z.day, k, z.start, z.end, startups[s].name, hosts[h].name, was.table if was else 0,
+                                bool(was and was.lock)))
+    assign_tables(meetings, cfg.tables)
+    sessions = number_polish([Polish(by_k[k].day, k, by_k[k].start, by_k[k].end, startups[s].name) for s, k in talks])
+    return SolveResult(meetings, sessions, sure, _time.time() - t0, dropped)
 
 
-def assign_tables(meetings: list[Meeting], tables: int, hosts: list[Party]) -> None:
-    """Give each meeting a table so hosts move as little as possible.
-    1. A host continuing from the previous slot keeps its table.
-    2. A host coming back keeps its last table if it is free.
-    3. Anyone else gets the free table that has been empty the longest."""
-    order = {h.name: i for i, h in enumerate(hosts)}
-    by_k = defaultdict(list)
-    for m in meetings:
-        by_k[m.k].append(m)
-    last: dict[tuple[int, str], tuple[int, int]] = {}   # (day, host) -> (table, k)
-    freed: dict[tuple[int, int], int] = {}              # (day, table) -> k when it was last used
-    prev_k: dict[int, int] = {}
-    for k in sorted(by_k):
-        ms = sorted(by_k[k], key=lambda m: order.get(m.host, 0))
-        day = ms[0].day
-        used = set()
-        cont = [m for m in ms if last.get((day, m.host), (0, -9))[1] == prev_k.get(day)]
-        back = [m for m in ms if m not in cont and (day, m.host) in last]
-        for m in cont + back:
-            t = last[(day, m.host)][0]
-            if t not in used:
+def assign_tables(meetings: list[Meeting], tables: int) -> None:
+    """A table for each meeting without one, so that partners move as little as possible: for a partner's rounds in a row
+    one table that is free all the time, best the one it had next to them or earlier that day, else the one that has
+    been empty the longest."""
+    busy, seats = {}, defaultdict(list)
+    for m in sorted(meetings, key=lambda m: not m.lock):
+        if not 1 <= m.table <= tables or (m.table, m.k) in busy:
+            m.table = 0
+        else:
+            busy[m.table, m.k] = m.host
+        seats[m.day, m.host].append(m)
+    runs = []
+    for (day, _), ms in seats.items():
+        ms.sort(key=lambda m: m.k)
+        run = []
+        for m in ms:
+            if m.table or (run and m.k != run[-1].k + 1):
+                runs += [run] if run else []
+                run = []
+            if not m.table:
+                run.append(m)
+        runs += [run] if run else []
+    for run in sorted(runs, key=lambda r: (r[0].k, -len(r))):
+        while run:
+            day, host, k0 = run[0].day, run[0].host, run[0].k
+            mine = [m for m in seats[day, host] if m.table]
+            near = {m.table for m in mine if m.k in (k0 - 1, run[-1].k + 1)}
+            last = max((m for m in mine if m.k < k0), key=lambda m: m.k, default=None)
+
+            def lasts(t: int) -> int:                     # for how many of these rounds the table is free
+                return next((i for i, m in enumerate(run) if (t, m.k) in busy), len(run))
+
+            def idle(t: int) -> int:                      # since when it has been empty
+                return next((k0 - k for k in range(k0 - 1, -1, -1) if (t, k) in busy), 10 ** 6)
+            free = [t for t in range(1, tables + 1) if lasts(t)]
+            t = max(free, key=lambda t: (lasts(t), t in near, last is not None and t == last.table, idle(t), -t), default=0)
+            part, run = run[:max(1, lasts(t))], run[max(1, lasts(t)):]
+            for m in part:
                 m.table = t
-                used.add(t)
-        for m in ms:
-            if m.table:
-                continue
-            free = [t for t in range(1, tables + 1) if t not in used]
-            t = min(free, key=lambda t: (freed.get((day, t), -1), t))
-            m.table = t
-            used.add(t)
-        for m in ms:
-            last[(day, m.host)] = (m.table, k)
-            freed[(day, m.table)] = k
-        prev_k[day] = k
+                busy[t, m.k] = host
     meetings.sort(key=lambda m: (m.k, m.table))
 
 
 def validate(cfg: EventConfig, slots: list[Slot], startups: list[Party], hosts: list[Party],
-             meetings: list[Meeting], packing: str, polish: list[Polish] = ()) -> list[str]:
-    """Independent check of every hard rule on the final schedule."""
+             meetings: list[Meeting], packing: str, polish: list[Polish] = ()) -> list[tuple[str, str]]:
+    """An independent look at every rule: (kind, what is wrong). kind: clash, or gap and note for what is allowed by hand."""
     issues = []
     S = {s.name: s for s in startups}
     H = {h.name: h for h in hosts}
     sl = {s.k: s for s in slots}
+
+    def at(m) -> str:
+        return f"{cfg.day_short(m.day)} {fmt(m.start)}"
+
+    def clash(key: str, **kw) -> None:
+        issues.append(("clash", T(key, **kw)))
     pairs, sk, hk, tk = set(), set(), set(), set()
     count_s, count_h = defaultdict(int), defaultdict(int)
     for m in meetings:
         s, h = S.get(m.startup), H.get(m.host)
         if not s or not h:
-            issues.append(f"Unknown participant in {m.mid}")
+            clash("v_gone", a=m.startup, b=m.host)
             continue
         if (m.startup, m.host) in pairs:
-            issues.append(f"Duplicate meeting: {m.startup} with {m.host}")
+            clash("v_pair", a=m.startup, b=m.host)
         pairs.add((m.startup, m.host))
-        for key, bag, label in (((m.startup, m.k), sk, m.startup), ((m.host, m.k), hk, m.host)):
+        for key, bag, who in (((m.startup, m.k), sk, m.startup), ((m.host, m.k), hk, m.host)):
             if key in bag:
-                issues.append(f"Double booking: {label} at {fmt(m.start)}")
+                clash("v_double", t=at(m), a=who)
             bag.add(key)
         if not 1 <= m.table <= cfg.tables or (m.table, m.k) in tk:
-            issues.append(f"Table clash at {fmt(m.start)} table {m.table}")
+            clash("v_table", t=at(m), n=m.table)
         tk.add((m.table, m.k))
         if not (s.available(sl[m.k]) and h.available(sl[m.k])):
-            issues.append(f"Outside availability: {m.startup} with {m.host} at {fmt(m.start)}")
+            clash("v_away", t=at(m), a=m.startup, b=m.host)
         if not compatible(s, h):
-            issues.append(f"Note: {m.startup} with {m.host} is outside {m.host}'s domain rules (added by hand)")
+            issues.append(("note", T("v_rules", a=m.startup, b=m.host)))
         count_s[m.startup] += 1
         count_h[m.host] += 1
     psd, pcap = set(), defaultdict(int)
     for p in polish:
         s = S.get(p.startup)
         if not s or not s.available(sl[p.k]) or not cfg.polish_ok(sl[p.k]):
-            issues.append(f"Pitch polishing outside availability: {p.startup} at {fmt(p.start)}")
+            clash("v_pol_away", t=at(p), a=p.startup)
         if (p.startup, p.k) in sk:
-            issues.append(f"Double booking: {p.startup} has a meeting during pitch polishing at {fmt(p.start)}")
+            clash("v_pol_meet", t=at(p), a=p.startup)
         if (p.startup, p.day) in psd:
-            issues.append(f"{p.startup} has two pitch polishing sessions on {cfg.days[p.day]['label']}")
+            clash("v_pol_twice", a=p.startup, d=cfg.days[p.day]["label"])
         psd.add((p.startup, p.day))
         pcap[p.k] += 1
         if pcap[p.k] > max(1, cfg.pol_cap):
-            issues.append(f"Too many pitch polishing sessions at {fmt(p.start)}")
+            clash("v_pol_full", t=at(p))
     for p in startups + hosts:
         c = count_s[p.name] if p.role == "startup" else count_h[p.name]
         if p.max_m and c > p.max_m:
-            issues.append(f"{p.name} exceeds max meetings ({c} > {p.max_m})")
+            clash("v_max", a=p.name, n=c, m=p.max_m)
     if packing in ("front", "block"):
         for h in hosts:
             for d in range(len(cfg.days)):
@@ -926,7 +688,7 @@ def validate(cfg: EventConfig, slots: list[Slot], startups: list[Party], hosts: 
                               for s in slots if s.day == d and h.available(s))
                 core = pat.rstrip("0") if packing == "front" else pat.strip("0")
                 if "0" in core:
-                    issues.append(f"Gap in {h.name}'s {cfg.days[d]['label']} schedule")
+                    issues.append(("gap", T("v_gap", a=h.name, d=cfg.days[d]["label"])))
     return issues
 
 
@@ -2272,7 +2034,7 @@ def cb_edit_lock():
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
 VIEW_SAFE = {"cb_more", "cb_dir_pick", "cb_pf_more", "cb_or_pick", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
-             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched", "cb_section"}
+             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched", "cb_section", "cb_board"}
 VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths",
                   "ppl_q", "ppl_sender", "sd_find_", "fr_ck_")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
@@ -2563,6 +2325,8 @@ def open_event(eid: str) -> bool:
             marks()[r["kind"]][r["item_id"]] = r["value"]
     ss().items_synced = items_map()
     ss().items_t = max([r["updated_at"] for r in items], default=0.0)
+    if ss().get("event_id") != eid:
+        ss().packing_mode, ss().before = (ss().result or {}).get("packing"), None
     ss().event_id, ss().ev_version = eid, row["version"]
     ss().ev_by, ss().ev_at = row.get("updated_by") or "", row.get("updated_at") or 0
     ss().saved_hash = None          # the first run after loading sets the baseline
@@ -3101,10 +2865,9 @@ def setup_tab():
 
             cfg = current_cfg()
             slots = build_slots(cfg)
-            per_day = len(slots) // max(1, len(cfg.days))
             if slots:
                 first = [x for x in slots if x.day == 0]
-                st.caption(T("slots_caption", per=per_day, days=len(cfg.days), n=len(slots),
+                st.caption(T("slots_caption", per=len(first), days=len(cfg.days), tables=cfg.tables, n=len(slots) * cfg.tables,
                              first=fmt(first[0].start), last=fmt(first[-1].start)))
             else:
                 st.warning(T("no_slot"))
@@ -3136,97 +2899,201 @@ def setup_tab():
     people_table("host")
 
 
-def generate_tab():
+def settled(r: dict, cfg: EventConfig, slots: list[Slot]) -> dict:
+    """What of the schedule so far a new one must not touch, as solve_schedule() takes it: meetings that have begun or carry
+    a mark, the ones pinned by hand, the rounds that have begun, and pairs taken off the board because somebody was
+    missing. A round counts as begun only while the event is on: a rehearsal with old dates can still be planned."""
+    now, sts = now_for(cfg), ss().statuses
+    begun = {z.k for z in slots if auto_status(z.day, z.start, z.end, cfg, now) != "Scheduled"}
+    if len(begun) == len(slots):
+        begun = set()
+    past = {(z.day, z.start) for z in slots if z.k in begun}
+    ms = [Meeting(**m) for m in r["meetings"]]
+    stay = [m for m in ms if (m.day, m.start) in past or sts.get(m.mid) in LOCK_STATUSES]
+    kept = {m.mid for m in stay}
+    ps = [Polish(**p) for p in r.get("polish", [])]
+    ps_stay = [p for p in ps if (p.day, p.start) in past or sts.get(p.pid) in LOCK_STATUSES]
+    missed = {m.mid for m in (Meeting(**x) for x in r.get("parked", [])) if sts.get(m.mid) == "No-Show"}
+    return {"stay": stay, "pinned": [m for m in ms if m.lock and m.mid not in kept], "polish_stay": ps_stay, "closed": begun,
+            "never": missed}
+
+
+def catch_up() -> None:
+    """What was typed here is saved and what others changed is here: before the whole schedule is made again."""
+    S, eid = store(), ss().get("event_id")
+    if S and eid:
+        autosave()
+        if S.head(eid)["version"] > ss().ev_version or S.items(eid, ss().get("items_t", 0.0)):
+            open_event(eid)
+
+
+def make_schedule(cfg, slots, startups, hosts, last: bool) -> bool | None:
+    """A new schedule in place of the one so far, which stays at hand to go back to. False when nothing can be planned,
+    None when somebody changed the event meanwhile, for example on the floor: then it is worth another try (not `last`)."""
+    s, r = ss(), ss().result if ss().result and ss().result.get("meetings") else None
+    keep = settled(r, cfg, slots) if r else {}
+    old = [Meeting(**m) for m in r["meetings"]] if r else []
+    same = s.redo == "keep"
+    res = solve_schedule(cfg, slots, startups, hosts, s.packing_mode, s.more / 100, **keep, old=old if same else (),
+                         polish_old=[Polish(**p) for p in r.get("polish", [])] if r and same else ())
+    if not res.meetings:
+        return False
+    S = store()
+    if not last and S and s.get("event_id") and S.head(s.event_id)["version"] > s.ev_version:
+        return None
+    was, now = ({(m.mid, m.day, m.start) for m in ms} for ms in (old, res.meetings))
+    moved = {x[0] for x in was ^ now}
+    fresh = {x[0] for x in now - was}      # a mark from an earlier try does not belong to a meeting at a new time
+    s.before = {"event": s.get("event_id"), "result": r, "marks": {k: {i: v for i, v in held.items() if i in fresh}
+                                                                    for k, held in marks().items() if k != "note"}} if r else None
+    for k, held in marks().items():
+        for i in fresh if k != "note" else ():
+            held.pop(i, None)
+    s.result = {
+        "id": int(_time.time() * 1000), "meetings": [asdict(m) for m in res.meetings],
+        "polish": [asdict(p) for p in res.polish],
+        "parked": [m for m in r.get("parked", []) if f"{m['startup']}|{m['host']}" in keep["never"]] if r else [],
+        "cfg": asdict(cfg), "s_df": s.s_df.copy(), "h_df": s.h_df.copy(),
+        "packing": s.packing_mode, "status": "OPTIMAL" if res.sure else "FEASIBLE", "hash": frames_hash(cfg, s.s_df, s.h_df),
+        "issues": validate(cfg, slots, startups, hosts, res.meetings, s.packing_mode, res.polish),
+        "made": {"n": len(res.meetings), "polish": len(res.polish), "again": bool(r), "same": len(now & was),
+                 "who": [sorted({i.split("|", 1)[x] for i in moved}) for x in (0, 1)],
+                 "dropped": [f"{m.startup} · {m.host} ({day_text(cfg, min(m.day, len(cfg.days) - 1), True)} {fmt(m.start)})" for m in res.dropped]},
+    }
+    return True
+
+
+def cb_generate():
+    ss().go = 3
+
+
+def cb_schedule_back():
+    """The schedule before the last new one, or that new one again."""
     s = ss()
-    cfg = current_cfg()
+    back, s.result["id"] = s.before, int(_time.time() * 1000)
+    s.before = {"event": back["event"], "result": s.result, "marks": {}, "undone": not back.get("undone")}
+    s.result = {**back["result"], "id": int(_time.time() * 1000) + 1, "version": f"py-back-{int(_time.time() * 1000)}"}
+    s.result.pop("made", None)
+    for k, held in back["marks"].items():
+        marks()[k].update(held)
+    s.flash = ("success", T("gen_redone" if back.get("undone") else "gen_undone"))
+
+
+def cb_board():
+    """Open the live board: the tabs are drawn anew with it in front."""
+    ss().tab_first, ss().tab_n = "tab3", ss().get("tab_n", 0) + 1
+
+
+def why_none(p: Party, others: list[Party], slots: list[Slot]) -> str:
+    """Why somebody who comes has no meeting."""
+    if not any(p.available(z) for z in slots):
+        return T("why_time")
+    fits = any(compatible(p, x) if p.role == "startup" else compatible(x, p) for x in others)
+    return T("why_full" if fits else "why_rules")
+
+
+def schedule_card(r: dict, slots: list[Slot], coming: list[Party], there: list[Party], cfg: EventConfig) -> None:
+    """What the schedule gives everybody and, after a press, what it changed and the way back."""
+    s, made = ss(), r.get("made") or {}
+    n_of = Counter(m[f] for m in r["meetings"] for f in ("startup", "host"))
+
+    def span(ps: list[Party]) -> str:
+        ns = [n_of[p.name] for p in ps]
+        return T("gen_range", a=min(ns), b=max(ns)) if min(ns) != max(ns) else T("gen_one", a=ns[0])
+    pri, rest = [x for x in coming if x.priority], [x for x in coming if not x.priority]
+    with ui.card("plan"):
+        if made:
+            how = T("gen_same") if made["again"] and not any(made["who"]) else \
+                T("gen_diff", same=made["same"], s=len(made["who"][0]), h=len(made["who"][1])) if made["again"] else \
+                T("gen_pol", n=made["polish"]) if made["polish"] else ""
+            st.html(f'<div class="u-ok">{ui.dot(T("gen_done", n=made["n"]), "green")}<p>{esc(how)}</p></div>')
+            if made["dropped"]:
+                st.warning(T("dropped") + md_safe(", ".join(made["dropped"])))
+        else:
+            ui.head(T("gen_now"))
+        facts = [(T("m_meetings"), str(len(r["meetings"])))] if not made else []
+        if coming:
+            facts.append((T("gen_per_s"), " · ".join(([span(rest)] if rest else []) + ([T("gen_pri", r=span(pri))] if pri else []))))
+        if there:
+            facts.append((T("gen_per_h"), span(there)))
+        facts.append((T("gen_free"), f"{max(0, len(slots) * cfg.tables - len(r['meetings'])):,}"))
+        none = [f"{p.name} ({why_none(p, others, slots)})" for ps, others in ((coming, there), (there, coming)) for p in ps if not n_of[p.name]]
+        if none:
+            facts.append((T("gen_without"), ", ".join(none)))
+        ui.facts(facts)
+        row = st.container(horizontal=True, vertical_alignment="center", gap="small")
+        row.button(T("gen_board"), on_click=cb_board, key="plan_board")
+        back = s.get("before")
+        if back and back["event"] == s.get("event_id") and not viewer():
+            row.button(T("gen_redo" if back.get("undone") else "gen_undo"), type="tertiary", on_click=cb_schedule_back, key="plan_back")
+        if made and made["again"] and any(made["who"]):
+            with st.expander(T("gen_who")):
+                ui.facts([(T(k), ", ".join(names)) for k, names in zip(("startups", "hosts"), made["who"]) if names])
+
+
+def generate_tab():
+    s, cfg = ss(), current_cfg()
     slots = build_slots(cfg)
     startups, e1 = parse_parties(s.s_df, "startup", cfg.labels)
     hosts, e2 = parse_parties(s.h_df, "host", cfg.labels)
-    errors = e1 + e2
+    errors, coming, there = e1 + e2, [x for x in startups if not x.absent], [h for h in hosts if not h.absent]
+    r = s.result if s.result and s.result.get("meetings") else None
+
+    def away(all_: list, here: list) -> str:
+        return T("not_here", n=len(all_) - len(here)) if len(all_) > len(here) else ""
+    seats = len(slots) * cfg.tables
+    ui.stats([(T("m_attending"), len(coming), away(startups, coming)), (T("m_hosts"), len(there), away(hosts, there)),
+              (T("m_seats"), f"{seats:,}", T("m_seats_d", tables=cfg.tables, n=len(slots)))])
     if errors:
-        st.error(T("fix_errors") + "\n\n" + "\n".join(f"- {e}" for e in errors))
-
-    attending = [x for x in startups if not x.absent]
-    for h in hosts:
-        if h.only and not h.absent and not any(compatible(a, h) for a in attending):
+        st.error(T("fix_errors") + "\n\n" + "\n".join(f"- {md_safe(e)}" for e in errors))
+    for h in there:
+        if h.only and not any(compatible(a, h) for a in coming):
             st.warning(T("only_none", h=h.name, tags=h.only_text))
-    pairs = sum(compatible(a, b) for a in attending for b in hosts if not b.absent)
-    peak = max((sum(h.available(x) for h in hosts) for x in slots), default=0)
-    ui.stats([(T("m_attending"), len(attending),
-               T("not_here", n=len(startups) - len(attending)) if len(startups) > len(attending) else ""),
-              (T("m_hosts"), len(hosts)), (T("m_slots"), len(slots)), (T("m_pairs"), pairs),
-              (T("m_poldays"), len(cfg.pol_days) if cfg.pol_days else T("off"))])
 
-    default = "front" if peak <= cfg.tables else "block"
+    s.setdefault("redo", "keep")
+    s.setdefault("more", 20)
     if s.get("packing_mode") not in PACKING:
-        s.packing_mode = default
-    keep_live = False
-    with ui.card("rules"):
-        ui.head(T("rules"), T("always"))
-        a, b = st.columns([1.2, 1], gap="large")
-        with a:
-            st.radio(T("packing"), list(PACKING), format_func=lambda k: T("pack_" + k), **box("packing_mode"))
-            if s.packing_mode == "front" and peak > cfg.tables:
-                st.warning(T("warn_front", peak=peak, tables=cfg.tables))
-        with b:
-            for k_, v_ in (("pw", 3), ("tl", 20), ("hf", True), ("pe", True)):
-                ss().setdefault(k_, v_)
-            st.slider(T("pw"), 1, 5, **box("pw"), help=T("pw_help"))
-            st.slider(T("tl"), 5, 120, **box("tl"))
-        st.checkbox(T("hf"), **box("hf"))
-        st.checkbox(T("pe"), **box("pe"))
-        if s.result and s.result.get("meetings"):
-            ss().setdefault("keep_live", True)
-            keep_live = st.checkbox(T("keep_live"), **box("keep_live"))
-
-    row = st.container(horizontal=True, vertical_alignment="center", gap="medium")
-    go = row.button(T("generate"), type="primary", disabled=bool(errors) or not startups or not hosts or not slots)
-    last = row.empty()
-    if not startups or not hosts:
-        last.caption(T("gen_need"))
-    if go:
-        fixed, fixed_pol = [], []
-        if s.result and s.result.get("meetings"):
-            old_cfg = EventConfig(**s.result["cfg"])
-            now = now_for(old_cfg)
-            for md in s.result["meetings"]:
-                m = Meeting(**md)
-                # pinned meetings always stay; started / finished ones stay when the box is ticked
-                if m.lock or (keep_live and eff_status(m, old_cfg, s.statuses, now) in LOCK_STATUSES):
-                    fixed.append((m.startup, m.host, m.day, m.start))
-            for pd_ in (s.result.get("polish", []) if keep_live else []):
-                p_ = Polish(**pd_)
-                dd = old_cfg.day_date(p_.day)
-                if dd and (dd < now.date() or (dd == now.date() and p_.start <= now.hour * 60 + now.minute)):
-                    fixed_pol.append((p_.startup, p_.day, p_.start))
-        settings = SolverSettings(packing=s.packing_mode, time_limit=s.tl, priority_weight=s.pw,
-                                  host_fairness=s.hf, prefer_early=s.pe)
-        with st.spinner(T("spinner")):
-            res = solve_schedule(cfg, slots, startups, hosts, settings, fixed, fixed_pol)
-        if res.meetings:
-            pinned = {(md["startup"], md["host"]) for md in (s.result or {}).get("meetings", []) if md.get("lock")}
-            for m in res.meetings:
-                m.lock = (m.startup, m.host) in pinned
-            s.result = {
-                "id": int(_time.time() * 1000), "meetings": [asdict(m) for m in res.meetings],
-                "polish": [asdict(p_) for p_ in res.polish], "parked": [],
-                "cfg": asdict(cfg), "s_df": s.s_df.copy(), "h_df": s.h_df.copy(),
-                "packing": s.packing_mode, "status": res.status, "message": res.message,
-                "wall": res.wall, "n_vars": res.n_vars, "kept": res.kept,
-                "dropped": res.dropped_fixed, "hash": frames_hash(cfg, s.s_df, s.h_df),
-                "issues": validate(cfg, slots, startups, hosts, res.meetings, s.packing_mode, res.polish),
-            }
-            pol_txt = T("gen_pol", n=len(res.polish)) if res.polish else ""
-            st.success(T("gen_success", msg=T("solve_" + res.status), n=len(res.meetings), pol=pol_txt,
-                         sec=f"{res.wall:.1f}"))
-            if res.dropped_fixed:
-                st.warning(T("dropped") + "; ".join(res.dropped_fixed))
-        else:
-            st.error(f"{res.status}: " + (T("solve_" + res.status) if "solve_" + res.status in I18N_KEYS
-                                          else res.message))
-
-    if s.result:
-        last.caption(T("last_run", n=len(s.result["meetings"])))
+        s.packing_mode = "block"
+    if not viewer():
+        with ui.card("make"):
+            ui.head(T("generate"), T("always"))
+            if r:
+                st.radio(T("generate_again"), ["keep", "new"], format_func=lambda k: T("redo_" + k), **box("redo"),
+                         captions=[T("redo_keep_d"), T("redo_new_d")], label_visibility="collapsed")
+                keep = settled(r, cfg, slots)
+                if keep["stay"] or keep["pinned"]:
+                    st.caption(T("redo_stay", n=len(keep["stay"]) + len(keep["pinned"])))
+            row = st.container(horizontal=True, vertical_alignment="center", gap="medium")
+            ready = coming and there and slots and not errors
+            row.button(T("generate_again" if r else "generate"), type="primary", disabled=not ready, on_click=cb_generate, key="make_go")
+            busy = row.empty()
+            if not coming or not there:
+                busy.caption(T("gen_need"))
+            with st.expander(T("more_settings")):
+                a, b = st.columns([1.3, 1], gap="large")
+                a.radio(T("packing"), PACKING, format_func=lambda k: T("pack_" + k), **box("packing_mode"),
+                        captions=[T(f"pack_{k}_d") for k in PACKING])
+                b.radio(T("more"), MORE, format_func=lambda n: T("more_n", n=n) if n else T("more_0"), **box("more"))
+                peak = max((sum(h.available(z) for h in there) for z in slots), default=0)
+                if s.packing_mode == "front" and peak > cfg.tables:
+                    st.warning(T("warn_front", peak=peak, tables=cfg.tables))
+            tries = s.pop("go", 0)
+            if tries and ready:
+                with busy.container(), st.spinner(T("spinner")):
+                    done = make_schedule(cfg, slots, startups, hosts, tries == 1)
+                if done is None:
+                    s.go = tries - 1
+                    st.rerun()
+                if done:
+                    r = s.result
+                    autosave()
+                else:
+                    st.error(T("gen_none"))
+    if r:
+        schedule_card(r, slots, coming, there, cfg)
+    elif viewer():
+        with ui.card("no_plan"):
+            ui.empty(T("gen_first"), T("gen_view"))
 
 
 def results_tab():
@@ -3260,9 +3127,7 @@ def results_tab():
 
     if r.get("hash") and r["hash"] != frames_hash(current_cfg(), s.s_df, s.h_df):
         st.warning(T("setup_changed"))
-    issues = r.get("issues", [])
-    hard = [i for i in issues if not i.startswith(("Gap in", "Note:"))]
-    soft = [i for i in issues if i.startswith(("Gap in", "Note:"))]
+    hard, soft = ([text for kind, text in r.get("issues", []) if (kind == "clash") == bad] for bad in (True, False))
 
     counts = defaultdict(int)
     for m in meetings:
@@ -5668,10 +5533,13 @@ def ensure_event(floor: bool = False) -> None:
 def matching_page():
     S = store()
     ensure_event()
+    if ss().get("go"):
+        catch_up()
     workspace_bar()
     box = st.container()   # a fixed slot, so a message never moves the tabs (moving them resets the open tab)
     show_flash(box, ss().pop("flash", None))
-    t1, t2, t3, t4 = st.tabs([T("tab1"), T("tab2"), T("tab3"), T("tab4")])
+    t1, t2, t3, t4 = st.tabs([T("tab1"), T("tab2"), T("tab3"), T("tab4")], default=T(ss().get("tab_first", "tab1")),
+                             key=f"ev_tabs_{ss().get('tab_n', 0)}")
     with t1:
         setup_tab()
     with t2:
