@@ -111,7 +111,7 @@ def P():
 # ---------------------------------------------------------------- reading what people type
 _UNIT = {"억": 1e8, "천만": 1e7, "백만": 1e6, "만": 1e4, "천": 1e3, "k": 1e3, "m": 1e6}
 _AMT = r"\d[\d,]*(?:\.\d+)?\s*(?:억|천만|백만|만|천|k(?![a-z])|m(?![a-z]))?"
-_CUR = {"USD": r"us\s*\$|us\s*dollars?|usd|달러|불|dollars?|\$", "SGD": r"s\$|sgd|싱가포르\s*달러|싱달러", "KRW": r"₩|krw|won|원"}
+_CUR = {"USD": r"us\s*\$|us\s*dollars?|usd|달러|불|dollars?|\$", "SGD": r"s\$|sgd|싱가포르\s*달러|싱달러", "KRW": r"₩|krw|won|(?<!인)원"}
 
 
 def amount(v) -> float | None:
@@ -242,52 +242,76 @@ def _find_time(t: str) -> tuple[int, int | None, bool, str] | None:
     return None
 
 
-_SEP = r"\s*(?:->|→|=>|[:：=\-]|은|는|이|가|\bis\b)?\s*"
+_SEP = r"\s*(?:->|→|=>|[:：=\-]|(?:은|는|이|가)(?=\s)|\bis\b)?\s*"
 _FILL = r"^(?:(?:이미|일단)?\s*(?:정해졌어요?|정했어요?|정해짐|확정(?:됐어요?|됨)?|confirmed)[\s.,:]*)+"
+_ABBR = r"(?<!\bSt)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bNo)(?<!\.m)(?<!\.M)"
+# where one sentence, or one joined clause, of a paragraph ends
+_BREAK = rf"\n|(?<=[가-힣)])[.!?]+\s+|{_ABBR}(?<=[\w)])[.!?]+\s+(?=[A-Z가-힣])|이(?:고요?|구요|며)\b,?\s*"
+# a comma after which something else is told: a number, a date, another subject
+_NEXT = (r"\s*[,.;]\s*(?=~?\d|약\s|총\s|예상|예산|인원|참석|초대|장소|일시|날짜|시간|담당|(?:메인\s*)?스폰서|후원|(?:around|about|some|we|with|and|venue|"
+         rf"budget|contact|guests|main|sponsor)\b|(?:{_MONS})[a-z]*\.?\s+\d)")
+_TALK = r"(?:입니다|이에요|예요|이예요|으로\s*(?:해요|합니다)|로\s*(?:해요|합니다)|\s*(?:이미|일단)?\s*확정(?:됨|됐어요)?)$"
+_UNSET = r"^(?:미정|미확정|추후|TBD|TBC|to be (?:decided|confirmed))\b[\s,.]*"
+_PLACE = r"\d|호텔|홀|룸|타워|스위트|센터|레스토랑|식당|볼룸|라운지|클럽|빌딩|컨벤션|카지노|루프탑|카페"
+_KIND = r"만찬|디너|조찬|오찬|브런치|파티|리셉션|데모\s*데이|데모\s*나이트|밋업|해피\s*아워"
+_KIND_EN = r"dinner|breakfast|lunch|brunch|party|reception|demo\s+(?:day|night)|meet-?up|happy\s+hour"
 
 
-def _labelled(line: str, words: str) -> str | None:
+def _labelled(line: str, words: str, stop: str = "") -> tuple[str, str] | None:
+    """(what the line says after one of the words, the rest of the line). The value ends where the line goes on
+    to something else."""
     m = re.search(rf"(?:{words}){_SEP}(.*)$", line, re.I)
     if not m:
         return None
-    v = re.sub(_FILL, "", m[1].strip(), flags=re.I).strip(" .,:->→")
-    return v or None
+    v = re.sub(_FILL, "", m[1].strip(), flags=re.I)
+    cut = re.search(_NEXT + (f"|{stop}" if stop else ""), v, re.I)
+    v, after = (v[:cut.start()], v[cut.end():]) if cut else (v, "")
+    none = re.match(_UNSET, v, re.I)
+    v, after = ("", v[none.end():] + " " + after) if none else (v, after)
+    return re.sub(_TALK, "", re.sub(r"^the\s+(?=[A-Z])", "", v.strip(" .,:->→"))).strip(), (line[:m.start()] + " , " + after).strip(" ,")
+
+
+def _sponsor(v: str) -> tuple[str, str]:
+    """'ABC, Jane Kim' -> the company and the person. In 'ABC가 2만 달러를 지원하는 파티' only ABC is the name:
+    the rest is handed back."""
+    m = re.match(r"(.{2,40}?)(?:이|가|에서|께서)\s+(?=.*(?:지원|후원|협찬|부담|제공|맡))", v)
+    if m:
+        return m[1], v[m.end():]
+    m = re.match(r"([^(]+)\((?:담당자?|contact)\s*[:：]?\s*([^)]+)\)", v, re.I)
+    if m:
+        return m[1].strip(), m[2].strip()
+    name, _, more = (x.strip() for x in re.split(r"([,/])", v + ",", maxsplit=1))
+    return name, more.strip(" ,")
 
 
 def read_text(text: str, near: tuple) -> dict:
-    """What a pasted message says about an event. `near` is (program start, program end, today)."""
+    """What a pasted message says about an event, line by line or as one paragraph. `near` is (program start,
+    program end, today)."""
     out: dict = {}
     raw = str(text or "").replace("\r", "")
     rest_lines = []
-    for line in raw.split("\n"):
-        ln = line.strip()
-        if not ln:
-            continue
-        v = _labelled(ln, r"(?:main|title|메인|대표)?\s*(?:sponsors?|스폰서|후원사?)")
-        if v and "sponsor" not in out:
-            bits = [x.strip() for x in re.split(r"[,/]", v, maxsplit=1)]
-            out["sponsor"] = bits[0]
-            if len(bits) > 1 and bits[1]:
-                out["contact"] = bits[1]
-            continue
-        v = _labelled(ln, r"누구를?\s*(?:부르\S*|초대\S*)|초대\s*대상|참석\s*대상|대상|audience|who(?:'s| is)? invited|invitees?")
-        if v and "audience" not in out:
-            out["audience"] = v
-            continue
-        v = _labelled(ln, r"행사\s*(?:명|이름)|event(?:\s*name)?(?=\s*[:：=])|title(?=\s*[:：=])")
-        if v and "name" not in out:
-            out["name"] = v
-            continue
-        m = re.search(r"(?:장소|venue|location|place(?=\s*[:：=]))", ln, re.I)
-        v = _labelled(ln, r"장소|venue|location|place(?=\s*[:：=])") if m else None
-        if v and "venue" not in out:
-            # the rest of the line can carry the date or the head count: those are read below
-            cut = re.search(r"[,.]\s*(?=\d{1,2}\s*월|20\d\d|\d+\s*명|예상|예산|budget)", v)
-            out["venue"] = (v[:cut.start()] if cut else v).strip(" .,")
-            rest_lines.append(ln[:m.start()] + (v[cut.start():] if cut else ""))
-            continue
+    for ln in (x.strip() for x in re.split(_BREAK, raw)):
+        for f, words, stop in (
+                ("sponsor", r"(?:(?:main|title|메인|대표)\s*)?(?:sponsor(?:ed\s+by|s)?\b|스폰서|후원사?|협찬사?)", r"\s(?:on|at|for|with|who|which)\s"),
+                ("contact", r"담당자?(?=\s*(?:는|은|[:：=]))|\bcontact(?:\s+person)?\b", ""),
+                ("audience", r"누구를?\s*(?:부[르를]\S*|초대\S*)|초대\s*대상|참석\s*대상|대상|audience|who(?:'s| is)? invited|invitees?", ""),
+                ("name", r"행사\s*(?:명|이름)|event(?:\s*name)?(?=\s*[:：=])|title(?=\s*[:：=])", ""),
+                ("venue", r"장소|venue|location|place(?=\s*[:：=])", "")):
+            got = _labelled(ln, words, stop) if ln and f not in out else None
+            if not got:
+                continue
+            v, rest = got
+            if f == "sponsor" and v:
+                v, more = _sponsor(v)
+                if more and not re.search(r"\d", more) and len(more.split()) < 5 and "contact" not in out:
+                    out["contact"] = more
+                elif more:
+                    rest += " , " + more
+            if v:
+                out[f] = v
+            ln = rest
         rest_lines.append(ln)
-    t = "\n".join(rest_lines)
+    t = "\n".join(x for x in rest_lines if x)
 
     d, t = _find_date(t, near)
     if d:
@@ -315,8 +339,22 @@ def read_text(text: str, near: tuple) -> dict:
         if r[1] is not None:
             out["end"] = hhmm(r[1])
         out["_pm"] = r[2]
-    if "name" not in out and re.search(r"networking|네트워킹", raw, re.I):
-        out["name"] = T("party")
+        t = r[3]
+    if "venue" not in out:   # '마르코 폴로 706호에서', 'at Marco Polo 706'
+        m = re.search(r"([^,.\n]+?)에서(?=\s)", t)
+        v = re.split(r"(?:까지|부터|동안|기간|[가-힣]?에|중|날|저녁|오전|오후)\s+", m[1])[-1].strip() if m else ""
+        if not re.search(_PLACE, v):
+            m = re.search(r"\bat\s+(?:the\s+)?([A-Z][\w&'’-]*(?: +(?:[A-Z0-9][\w&'’/-]*|of|the|and))*)", t)
+            v = m[1] if m else ""
+        if v:
+            out["venue"] = v
+    if "name" not in out:
+        ko = re.search(rf"((?:[가-힣A-Za-z]+\s+)?(?:{_KIND}))", raw)
+        en = re.search(rf"\b((?:(?!the\b|an?\b|our\b|this\b|and\b)[a-z]+\s+)?(?:{_KIND_EN}))\b", raw, re.I)
+        if re.search(r"networking|네트워킹", raw, re.I):
+            out["name"] = T("party")
+        elif ko or en:
+            out["name"] = ko[1].strip() if ko else en[1][0].upper() + en[1][1:]
     return out
 
 

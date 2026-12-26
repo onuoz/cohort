@@ -237,7 +237,7 @@ STR = {
     "qt_cat": ("Category", "구분"), "qt_item": ("Item", "품명"), "qt_price": ("Unit price", "단가"),
     "qt_qty": ("Qty", "수량"), "qt_unit": ("Unit", "단위"), "qt_note": ("Notes", "비고"),
     "qt_sub": ("Subtotal", "소계"), "qt_vatv": ("VAT", "부가세"), "qt_total": ("Total", "합계"),
-    "rp_sections": ("Contents", "내용"), "rp_title": ("Title", "제목"), "rp_asof": ("As of", "기준일"), "rp_byline": ("Byline (under the title)", "제목 아래 줄"),
+    "rp_late": ("Late", "지연"), "rp_sections": ("Contents", "내용"), "rp_title": ("Title", "제목"), "rp_asof": ("As of", "기준일"), "rp_byline": ("Byline (under the title)", "제목 아래 줄"),
     "rp_fill_all": ("Refill every section from the data", "모든 섹션 데이터로 다시 채우기"),
     "rp_ai_all": ("Draft every section with AI", "모든 섹션 AI 초안"),
     "rp_fill": ("Refill from data", "데이터로 채우기"), "rp_ai": ("AI draft", "AI 초안"),
@@ -2126,7 +2126,8 @@ def report_context(pid: str, d: dict, kind: str, asof: date) -> dict:
     intakes = intake_map(pid)
     outs = [{**o, "startup_key": norm(o.get("startup")), "type_label": label_of(OUTCOMES, o.get("type", "other"))}
             for o in d.get("outcomes") or []]
-    stages = [{**s_, "status_label": label_of(STATUS, s_.get("status", "todo"))} for s_ in d.get("stages") or []]
+    stages = [{**s_, "status_label": T("rp_late") if docgen.late(s_, asof) else label_of(STATUS, s_.get("status", "todo"))}
+              for s_ in d.get("stages") or []]
     return {"lang": lang(), "asof": asof.isoformat(), "kind": kind, "program": d, "startups": startup_rows(d),
             "stages": stages, "kpis": kpi_values(d, match, intakes), "matching": match, "outcomes": outs,
             "intake": intakes}
