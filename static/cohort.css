@@ -203,6 +203,10 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 [class*="st-key-wide_"] iframe{display:block;border:0}
 .u-steps{display:flex;flex-wrap:wrap;gap:6px 20px} .u-steps .u-dot{font-size:15px} .u-steps .u-dot.blue{color:var(--ink);font-weight:600}
 .u-steps+.u-note{margin:8px 0 0}
+.u-order{display:grid;grid-template-columns:repeat(4,1fr);gap:0 28px;margin:4px 0 0 !important;padding:0 !important;list-style:none;counter-reset:n}
+.u-order li{counter-increment:n;font-size:13px;line-height:1.5;color:var(--ink-2);margin:0 !important;padding:0 !important}
+.u-order b{display:block;font-size:15px;font-weight:600;color:var(--ink);margin-bottom:2px}
+.u-order b::before{content:counter(n) " ";color:var(--ink-2);font-weight:400;margin-right:4px}
 .u-ok{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
 .u-ok .u-dot{color:var(--ink);font-size:14px;font-weight:500} .u-ok p{margin:0;font-size:13px;color:var(--ink-2)}
 /* a list to pick from, with what is open beside it */
@@ -278,6 +282,7 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 .u-stats span{display:block;font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u-stats b{display:block;font-size:26px;font-weight:600;letter-spacing:-.025em;line-height:1.3;color:var(--ink);margin-top:2px;
   overflow-wrap:anywhere}
+.door-n{display:none}
 .u-stats i{display:block;font-style:normal;font-size:13px;color:var(--ink-2)}
 [class*="st-key-card_"] .u-stats{background:none;padding:0;border-radius:0;margin:0 -24px}
 .u-empty{text-align:center;padding:36px 16px;color:var(--ink-2);font-size:15px;line-height:1.6}
@@ -362,8 +367,13 @@ body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";pos
   [class*="st-key-list_"] [class*="st-key-tap_"]{padding:0 16px}
   [class*="st-key-card_"] .u-stats{margin:0 -16px}
   .u-stats{grid-template-columns:repeat(2,1fr);row-gap:16px}
+  .u-order{grid-template-columns:1fr;row-gap:12px}
   .u-stats>div{padding:2px 16px}
   .u-stats b{font-size:20px;white-space:nowrap}
+  .u-stats b.long{font-size:16px;line-height:26px}
+  /* at the door the guests come first: the counts of the whole event wait on a wider screen */
+  .stMain:has(.st-key-door) :is(.st-key-sd_nums,.st-key-ed_side){display:none}
+  .stMain .door-n{display:block}
   [data-testid="stTabs"] [role="tablist"]{gap:22px}
 }
 /* the show floor fills the window under the top bar and scrolls by itself, so its sheets and notes stay in reach */

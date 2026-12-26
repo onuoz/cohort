@@ -73,7 +73,7 @@ STR = {
     "c_name": ("Name", "이름"), "c_org": ("Organisation", "소속"), "c_type": ("Type", "구분"), "c_email": ("Email", "이메일"),
     "c_rsvp": ("RSVP", "참석 여부"), "c_came": ("Here", "체크인"),
     "d_find": ("Find a guest", "게스트 찾기"), "d_find_ph": ("Name or organisation", "이름이나 소속"),
-    "d_in": ("Check in", "체크인"), "d_undo": ("Undo", "취소"), "d_none": ("Nobody by that name.", "그런 이름이 없어요."),
+    "d_count": ("{n} of {m} checked in", "{m}명 중 {n}명 체크인"), "d_in": ("Check in", "체크인"), "d_undo": ("Undo", "취소"), "d_none": ("Nobody by that name.", "그런 이름이 없어요."),
     "d_walk": ("Add “{x}” and check in", "“{x}” 추가하고 체크인"), "d_empty": ("The guest list is empty.", "아직 명단이 없어요."),
     "d_more": ("{n} more. Search to find them.", "{n}명 더 있어요. 검색해서 찾아보세요."),
     "t_done": ("Done", "완료"), "t_text": ("To-do", "할 일"), "t_due": ("Due", "마감"), "t_owner": ("Owner", "담당"),
@@ -779,7 +779,7 @@ def tab(pid: str, d: dict) -> None:
 
 def event_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     p = P()
-    top = st.empty()   # drawn last: the numbers count what was typed in this run
+    top = st.container(key="sd_nums")   # filled last: the numbers count what was typed in this run
     mem = ss().setdefault("sd_sec", {})
     sec = st.segmented_control("section", SECTIONS, default=mem.get(eid, SECTIONS[0]), format_func=T,
                                key=f"sd_sec_{eid}_{lang()}", required=True, label_visibility="collapsed") or SECTIONS[0]
@@ -910,7 +910,8 @@ def guests_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     mode = st.segmented_control("mode", ("g_list", "g_door"), format_func=T, key=f"sd_mode_{eid}",
                                 required=True, label_visibility="collapsed") or "g_list"
     if mode == "g_door":
-        door_view(eid, ev)
+        with st.container(key="door"):
+            door_view(eid, ev)
         return
     left = partners_left(ev)
     with st.container(key="ed_guests", horizontal=True, vertical_alignment="center"):
@@ -936,6 +937,7 @@ def guests_view(pid: str, d: dict, eid: str, ev: dict) -> None:
 def door_view(eid: str, ev: dict) -> None:
     """Checking guests in at the door, on a phone: search, one big button per guest, walk-ins too."""
     rows = [(k, r) for k, r in ordered(ev.get("people")) if r.get("rsvp") != "no" or r.get("came")]
+    st.html(f'<p class="u-note door-n">{ui.esc(T("d_count", n=sum(1 for _, r in rows if r.get("came")), m=len(rows)))}</p>')
     q = st.text_input(T("d_find"), key=f"sd_find_{eid}", placeholder=T("d_find_ph"), type="search",
                       label_visibility="collapsed").strip()
     if q:

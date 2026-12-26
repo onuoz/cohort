@@ -82,6 +82,14 @@ STR = {
     "past_head": ("Date passed, not marked done", "날짜가 지났는데 완료 표시가 안 된 단계"),
     "past_hint": ("If it already happened, mark it done. If it moved, change the date in the program.",
                   "이미 끝났다면 완료로, 일정이 바뀌었다면 프로그램에서 날짜를 고쳐 주세요."),
+    "hi_t": ("New here? The work goes in this order", "처음이라면 이 순서로 써요"), "hi_close": ("Close", "닫기"),
+    "hi_1": ("Make a program", "프로그램 만들기"), "hi_1n": ("Its steps, deadlines and startups in one place.", "단계와 마감, 참가사를 한곳에 모아요."),
+    "hi_2": ("Plan the meetings", "미팅 일정 짜기"),
+    "hi_2n": ("Matching builds the schedule from the two lists.", "비즈매칭에 참가사와 파트너 명단을 넣으면 자동으로 짜 줘요."),
+    "hi_3": ("Run the day", "현장에서 진행하기"),
+    "hi_3n": ("On a phone: done, no-show, and who takes the empty seat.", "휴대폰으로 완료와 노쇼를 누르고, 빈자리에 들어갈 팀을 골라요."),
+    "hi_4": ("Get the report", "보고서 받기"),
+    "hi_4n": ("The final report fills itself from what was recorded.", "쌓인 기록으로 채운 결과보고서를 한글 파일로 받아요."),
     "today_t": ("Today", "오늘"), "today_match": ("{day} · {n} meetings", "{day} · 미팅 {n}개"),
     "today_side": ("Guest check-in · {n} coming", "게스트 체크인 · 참석 확정 {n}명"),
     "undo_done": ("Undo", "되돌리기"), "undone": ("'{s}' is open again.", "'{s}' 완료 표시를 지웠어요."),
@@ -1460,6 +1468,21 @@ def today_list(progs: list[dict]) -> None:
                    where=box)
 
 
+def cb_hello():
+    ss()["hello_done"] = True       # app.py keeps it with this person's last place, for every device
+
+
+def hello() -> None:
+    """The order the work goes in, for someone who is here for the first time. Once closed it stays away."""
+    if ss().get("hello_done", True):
+        return
+    with ui.card("hello"):
+        with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+            ui.head(T("hi_t"))
+            st.button(T("hi_close"), key="hi_close", type="tertiary", on_click=cb_hello)
+        st.html('<ol class="u-order">' + "".join(f"<li><b>{ui.esc(T(f'hi_{i}'))}</b>{ui.esc(T(f'hi_{i}n'))}</li>" for i in range(1, 5)) + "</ol>")
+
+
 def hub():
     docs = Docs()
     progs = docs.list("program", with_data=True)
@@ -1478,6 +1501,7 @@ def hub():
         return bool(sm["n"]) and sm["done"] == sm["n"]
 
     today_list(progs)
+    hello()
     progs = sorted(progs, key=finished)   # what is still running first; otherwise the order stays
     per_row = min(3, len(progs))   # one or two programs use the whole width
     for i in range(0, len(progs), per_row):

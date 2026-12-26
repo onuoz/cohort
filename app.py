@@ -2082,7 +2082,7 @@ def cb_edit_lock():
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
 VIEW_SAFE = {"cb_more", "cb_dir_pick", "cb_pf_more", "cb_or_pick", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
-             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched", "cb_section", "cb_tab", "cb_floor", "cb_summary", "cb_door"}
+             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched", "cb_section", "cb_tab", "cb_floor", "cb_summary", "cb_door", "cb_hello"}
 VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths",
                   "ppl_q", "ppl_sender", "sd_find_", "fr_ck_")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
@@ -2308,7 +2308,7 @@ def place_restore(nav) -> None:
         place = json.loads(row["data"]) if row else {}
     except Exception:  # noqa: BLE001
         return
-    ss()._place_saved = canon(place)
+    ss()._place_saved, ss().hello_done = canon(place), bool(place.get("hello"))
     if _time.time() - (place.get("edit") or 0) < EDIT_KEEP and not edit_passcode():
         ss().edit_ok, ss().edit_at = True, place["edit"]
     if place.get("event"):
@@ -2338,6 +2338,8 @@ def place_save(nav) -> None:
     here = getattr(nav, "url_path", "") or "programs"
     place = {"page": here, "program": ss().get("pg_open") or "", "event": ss().get("event_id") or ss().get("ev_want") or "",
              "lang": lang(), "edit": int(ss().get("edit_at") or 0) if ss().get("edit_ok") else 0}
+    if ss().get("hello_done"):
+        place["hello"] = 1
     c = canon(place)
     if c == ss().get("_place_saved"):
         return

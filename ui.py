@@ -182,7 +182,7 @@ def facts(items, where=None) -> None:
 
 def stats(items, where=None) -> None:
     """Numbers side by side in one card: (label, value) or (label, value, note)."""
-    cells = "".join(f"<div><span>{esc(i[0])}</span><b>{esc(i[1])}</b>" + (f"<i>{esc(i[2])}</i>" if len(i) > 2 and i[2] else "")
+    cells = "".join(f"<div><span>{esc(i[0])}</span><b{' class=\"long\"' if len(str(i[1])) > 12 else ''}>{esc(i[1])}</b>" + (f"<i>{esc(i[2])}</i>" if len(i) > 2 and i[2] else "")
                     + "</div>" for i in items)
     (where or st).html(f'<div class="u-stats">{cells}</div>')
 
