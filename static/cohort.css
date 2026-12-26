@@ -360,7 +360,7 @@ body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";pos
 [data-testid="stMainBlockContainer"]:has(.st-key-floor)>[data-testid="stVerticalBlock"]{gap:0}
 [data-testid="stMainBlockContainer"]:has(.st-key-floor) .st-key-foot{display:none}
 .st-key-floor iframe{display:block;border:0;height:calc(100vh - 52px) !important;height:calc(100dvh - 52px) !important}
-@media (max-width:759px){[data-testid="stMainBlockContainer"]:has(.st-key-floor){padding-left:0;padding-right:0}}
+[data-testid="stMainBlockContainer"]:has(.st-key-floor){max-width:none;padding-left:0;padding-right:0}   /* the shade behind its windows covers the whole page */
 /* without a mouse a table's tools show once the table is touched, so they do not sit on the button above it */
 @media (hover:none){[data-testid="stDataFrame"]:not(:focus-within) [data-testid="stElementToolbar"]{display:none}}
 @media (prefers-reduced-motion:reduce){.stApp *{transition:none !important;animation:none !important}

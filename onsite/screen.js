@@ -47,7 +47,7 @@
     op.off = o.off || []; back.off = op.off.map((x) => x.slice(0, 4).concat(x[4] ? 0 : 1));
     const e = { text: o.text, back: back, tell: (o.tell || R.tell(D, was, next, o.missing)).map((t) => Object.assign({}, t, { told: false })), at: Date.now() };
     e.id = step(op); log = [e].concat(log).slice(0, 40); keep();
-    toast = { id: e.id, text: e.text, until: Date.now() + 12000 };
+    toast = { id: e.id, text: e.text, until: Date.now() + 9000 };
     return e;
   }
   function undo(id) {
@@ -89,13 +89,13 @@
   function row(n, sl, next) {
     const m = S.meetings.find((x) => x.k === sl.k && x.table === n), nx = next && S.meetings.find((x) => x.k === next.k && x.table === n), can = live() && phase(sl) !== "past";
     const sub = m && !gone(m, "startup") && !gone(m, "host") && S.parked.some((p) => p.end && p.day === sl.day && p.start === sl.start && p.table === n);
-    return '<li class="row"><span class="n">' + n + "</span>" + (m ? btn(pair(m, { more: sub ? '<span class="new">' + T("교체", "changed") + "</span>" : "" }), "open", { c: "pair", d: { type: "meet", id: m.id } }) : '<div class="pair"><small>' + T("비어 있음", "Open") + "</small></div>")
+    return '<li class="row"><span class="n">' + n + "</span>" + (m ? btn(pair(m, { more: sub ? '<span class="new">' + T("교체", "new") + "</span>" : "" }), "open", { c: "pair", d: { type: "meet", id: m.id } }) : '<div class="pair"><small>' + T("비어 있음", "Open") + "</small></div>")
       + '<div class="pair nx">' + (nx ? pair(nx) : "") + '</div><div class="acts">' + (m ? acts(m) : can ? btn(T("채우기", "Fill"), "open", { c: "b go", d: { type: "seat", k: sl.k, t: n } }) : "") + "</div></li>";
   }
 
   // ---------------- the top: the clock, what needs a look, the round ----------------
   function bars() {
-    const ps = practice && [T("아무 테이블이나 <b>노쇼</b>를 눌러 보세요.", "Press <b>No-show</b> on any table."), T("잘했어요. 이제 위 검색창에 회사 이름과 '오늘 못 와요'를 적어 보세요.", "Well done. Now type a company's name and \"can't come\" in the search field."),
+    const ps = practice && [T("아무 테이블이나 <b>노쇼</b>를 눌러 보세요.", "Press <b>No-show</b> on any table."), T("잘했어요. 이제 검색창에 회사 이름과 '오늘 못 와요'를 적어 보세요.", "Well done. Now type a company's name and \"can't come\" in the search field."),
       T("다 해 봤어요. 현장에서도 똑같이 하면 돼요.", "That was all. It works the same on the day.")][Math.min(2, practice.step)];
     const late = queue.length && (Date.now() - queue[0].at > 9000 || navigator.onLine === false);
     return (practice ? '<div class="tellbar blue"><span><b>' + T("연습", "Practice") + "</b> " + ps + "</span>" + (practice.step ? btn(T("다음 라운드", "Next round"), "later") : "") + btn(T("끝내기", "End"), "stop") + "</div>" : "")
@@ -106,7 +106,7 @@
     const now = clock(), ph = phase(f), open = live() ? openings().filter((x) => D.slots[x.k].day === f.day) : [], here = open.filter((x) => x.k === f.k && ph === "now"), title = (D.days[f.day] || {}).title || "";
     if (here.length) {
       const l = here.map((x) => x.table).join(", ");
-      return { hot: true, b: T(jo(D.names.table + " " + l, "이", "가") + " 비었어요", D.names.table + " " + l + (here.length > 1 ? " are open" : " is open")), s: T("눌러서 대신 들어갈 곳 고르기", "Press to pick who steps in"), open: here };
+      return { hot: true, b: T(jo(D.names.table + " " + l, "이", "가") + " 비었어요", D.names.table + " " + l + (here.length > 1 ? " are open" : " is open")), s: T("눌러서 채우기", "Press to fill"), open: here };
     }
     if (open.length) return { hot: true, b: T("빈자리 " + open.length + "개", open.length + " open seats"), s: T("눌러서 채우기", "Press to fill them"), open: open };
     if (ph === "now") return { b: T(fmt(f.start) + " 미팅 중", fmt(f.start) + " round is on"), s: T(Math.ceil(f.end - now.min) + "분 남았어요", Math.ceil(f.end - now.min) + " min left") };
@@ -131,7 +131,7 @@
     for (let t = 1; t <= n; t++) rows.push(row(t, sl, next));
     return '<div class="table"><div class="meter' + (here ? "" : " no") + '"><i style="width:' + (here ? Math.round((now.min - sl.start) / (sl.end - sl.start) * 100) : 0) + '%"></i></div>'
       + '<ul class="rows"><li class="row th" aria-hidden="true"><span class="n">#</span><span>' + fmt(sl.start) + "</span><span>" + (next ? T("다음 ", "Next ") + fmt(next.start) : "") + "</span><span></span></li>" + rows.join("") + "</ul>"
-      + '<p class="foot" role="status">' + (practice ? T("연습 중이라 아무것도 저장되지 않아요.", "Practice: nothing is saved.") : D.ro ? "" : queue.length ? T("저장하는 중이에요.", "Saving.") : T("모두 저장됐어요. ", "Everything is saved. ")) + (queue.length ? "" : T("이름을 누르면 연락처와 하루 일정이 나와요.", "Press a name for contacts and the day's meetings.")) + "</p></div>";
+      + '<p class="foot" role="status">' + (practice ? T("연습 중이라 아무것도 저장되지 않아요. ", "Practice: nothing is saved. ") : D.ro ? "" : queue.length ? T("저장하는 중이에요.", "Saving.") : T("모두 저장됐어요. ", "Everything is saved. ")) + (queue.length ? "" : T("이름을 누르면 연락처와 하루 일정이 나와요.", "Press a name for contacts and the day's meetings.")) + "</p></div>";
   }
 
   // ---------------- finding somebody ----------------
@@ -144,9 +144,11 @@
     const r = R.find(D, q), out = [], top = r.hits[0], sure = top && (r.hits.length === 1 || top.score > r.hits[1].score || r.want), w = top && where(top.side, top.name), name = top && nick(top.side, top.name);
     let quick = "";
     if (r.want && sure && live()) {
-      const m = w.now, act = r.want === "away" ? [T(jo(name, "은", "는") + " 오늘 더 못 와요", name + " can't come any more today"), T("남은 미팅과 빈자리를 정리해요", "Sort out the meetings left"), T("정리하기", "Go on"), { type: "away", sd: top.side, n: top.name, day: focus().day }]
-        : !m ? null : r.want === "miss" ? [T(jo(name, "이", "가") + " 안 왔어요", name + " did not come"), fmt(D.slots[m.k].start) + " " + tb(m.table) + " · " + esc(nick(R.other(top.side), m[R.other(top.side)])), T("대신할 곳 찾기", "Find a stand-in"), { v: m.id, sd: top.side }, "missing"]
-          : [T(name + " 미팅이 끝났어요", name + " is done"), fmt(D.slots[m.k].start) + " " + tb(m.table), T("완료", "Done"), { id: m.id }, "done"];
+      const m = w.now || (r.want === "miss" && w.next), at = m && fmt(D.slots[m.k].start), v = m && at + " " + tb(m.table) + " · " + esc(nick(R.other(top.side), m[R.other(top.side)])), day = focus().day;
+      const more = D.slots.some((x) => x.day === day && phase(x) !== "past" && (S.av[top.side][top.name] || "")[x.k] === "1");       // it has not been taken out already
+      const act = r.want === "away" ? more && [T(jo(name, "은", "는") + " 오늘 더 못 와요", name + " can't come any more today"), T("남은 미팅과 빈자리를 정리해요", "Sort out the meetings left"), T("정리하기", "Go on"), { type: "away", sd: top.side, n: top.name, day: day }]
+        : !m ? null : r.want === "miss" ? [w.now ? T(jo(name, "이", "가") + " 안 왔어요", name + " did not come") : T(jo(name, "이", "가") + " " + at + "에 못 와요", name + " can't come at " + at), v, T("대신할 곳 찾기", "Find a stand-in"), { v: m.id, sd: top.side }, "missing"]
+          : [T(name + " 미팅이 끝났어요", name + " is done"), v, T("완료", "Done"), { id: m.id }, "done"];
       if (act) quick = '<div class="quick"><div><b>' + esc(act[0]) + "</b><small>" + act[1] + "</small></div>" + btn(act[2], act[4] || "open", { c: "b pri", d: act[3] }) + "</div>";
     }
     if (r.table) { const m = S.meetings.find((x) => x.k === round().k && x.table === r.table); if (m) out.push("<li>" + btn('<div class="pair">' + pair(m, { more: fmt(round().start) + " " + tb(r.table) }) + '</div><i class="chev"></i>', "open", { c: "hit", d: { type: "meet", id: m.id } }) + "</li>"); }
@@ -163,7 +165,7 @@
   const seatOf = (v) => { const k = +v.k, t = +v.t; return openings().find((x) => x.k === k && x.table === t) || { k: k, table: t, keep: {} }; };
   function why(c, more) {
     const l = [];
-    if (c.pull) l.push(T(when(D.slots[c.pull.k]) + " 미팅을 당겨 와요", "Moves up from " + when(D.slots[c.pull.k])));
+    if (c.pull) { const w = when(D.slots[c.pull.k]); l.push(c.back ? T(w + " 미팅과 시간을 바꿔요", "Trades times with " + w) : T(w + " 미팅을 당겨 와요. 그 자리는 비어요", "Moves up from " + w + ", which opens that seat")); }
     if (c.shy) l.push(T("오늘 안 온 적이 있어요", "Missed a meeting today"));
     if (c.pref) l.push(T("선호 분야가 맞아요", "Fits what they look for"));
     if (c.wait) l.push(T("만나기로 했던 사이예요", "They were meant to meet"));
@@ -185,7 +187,7 @@
       const seat = seatOf(v), sl = D.slots[seat.k], l = v.list = R.cands(D, S, seat), m = seat.mid && (meet(seat.mid) || S.parked.find((p) => p.id === seat.mid)), sd = m && (S.absent[m.id] === "h" ? "host" : S.absent[m.id] === "s" ? "startup" : ""), kept = Object.keys(seat.keep || {})[0];
       const rest = sd && sl.day === focus().day ? R.of(S, sd, m[sd]).filter((x) => x.k > sl.k && D.slots[x.k].day === sl.day && S.statuses[x.id] !== NS).length : 0, max = v.all ? 40 : 3;
       return head(m && kept ? T(esc(nick(sd, m[sd])) + " 대신 누가 들어갈까요?", "Who steps in for " + esc(m[sd]) + "?") : T("누가 앉을까요?", "Who sits here?"), when(sl) + " " + tb(seat.table) + (kept ? " · " + T(esc(jo(nick(kept, seat.keep[kept]), "과", "와")) + " 만나요", "meets " + esc(seat.keep[kept])) : ""))
-        + (l.length ? "<div>" + l.slice(0, max).map((c, i) => (c.pull && !(l[i - 1] || {}).pull ? '<p class="cap">' + T((i ? "나중" : "새로 만날 수 있는 곳이 없어 나중") + " 미팅을 당겨 올 수 있어요. 당긴 자리는 비어요.", (i ? "L" : "Nobody new is free, but l") + "ater meetings can move up. Their own seats open then.") + "</p>" : "")
+        + (l.length ? "<div>" + l.slice(0, max).map((c, i) => (c.pull && !(l[i - 1] || {}).pull ? '<p class="cap">' + T((i ? "나중" : "새로 만날 곳이 없어서, 나중") + " 미팅과 시간을 바꾸는 방법이에요.", i ? "Or trade times with a later meeting." : "Nobody new is free, so these trade times with a later meeting.") + "</p>" : "")
             + '<div class="cand"><div class="pair"><b>' + nameOf(c) + "</b><small>" + why(c, true) + "</small></div>" + btn(T("넣기", "Put in"), "put", { c: i ? "b go" : "b pri", d: { i: i }, l: c.who + " " + T("넣기", "Put in") }) + "</div>").join("") + "</div>"
           : '<div class="none"><b>' + T("지금 들어갈 수 있는 곳이 없어요", "Nobody is free right now") + "</b>" + T("비워 두고 다음 라운드를 준비하세요.", "Leave it open and get the next round ready.") + "</div>")
         + '<div class="ends">' + (l.length > max ? btn(T((l.length - max) + "곳 더 보기", (l.length - max) + " more"), "all", { c: "link" }) : "") + btn(T("비워 두기", "Leave it open"), "leave", { c: "link dim", d: { k: seat.k, t: seat.table } }) + "</div>"
@@ -242,10 +244,10 @@
     },
     // what was changed here, and who has to hear about it
     tell: () => {
-      const now = clock(), T_ = { new: (t) => T("새 미팅", "New meeting"), swap: (t) => T("상대가 " + nick(R.other(t.side), t.was.other) + "에서 바뀌었어요", "Was " + t.was.other), moved: (t) => T(fmt(D.slots[t.was.k].start) + "에서 옮겼어요", "Moved from " + fmt(D.slots[t.was.k].start)), cancel: () => T("취소됐어요", "Cancelled") };
-      const item = (e, t, i) => { const other = R.split(t.id)[R.other(t.side)];
-        return '<div class="co"><div class="pair"><b>' + full(t.side, t.name) + "</b><small>" + esc(when(D.slots[t.k]) + (t.type === "cancel" ? "" : " " + tb(t.table)) + " · " + nick(R.other(t.side), other) + " · " + T_[t.type](t)) + "</small></div>"
-          + (t.told ? '<div class="pills">' + '<span class="dot" style="--c:#34A562">' + T("알렸어요", "Told") + "</span>" + btn(T("다시", "Again"), "retell", { c: "link", d: { e: e.id, i: i } }) + "</div>" : window.BizContact ? BizContact.small(tellCtx(t, now), t.side, { e: e.id, i: i }) : "") + "</div>"; };
+      const now = clock(), how = (t) => { const w = t.was || {}; return { new: T("새 미팅", "New"), cancel: T("취소", "Cancelled") }[t.type] || [w.other ? T("전에는 " + nick(R.other(t.side), w.other), "was " + w.other) : "", w.k === undefined ? "" : T(when(D.slots[w.k]) + "에서 옮김", "moved from " + when(D.slots[w.k]))].filter(Boolean).join(", "); };
+      const line = (t, x) => "<small>" + esc([when(D.slots[x.k]) + (x.type === "cancel" ? "" : " " + tb(x.table)), nick(R.other(t.side), R.split(x.id)[R.other(t.side)]), how(Object.assign({ side: t.side }, x))].join(" · ")) + "</small>";
+      const item = (e, t, i) => '<div class="co"><div class="pair"><b>' + full(t.side, t.name) + "</b>" + t.items.map((x) => line(t, x)).join("") + "</div>"
+          + (t.told ? '<div class="pills">' + '<span class="dot" style="--c:#34A562">' + T("알렸어요", "Told") + "</span>" + btn(T("다시", "Again"), "retell", { c: "link", d: { e: e.id, i: i } }) + "</div>" : window.BizContact ? BizContact.small(tellCtx(t, now), t.side, { e: e.id, i: i }) : "") + "</div>";
       const ago = (e) => { const m = Math.round((Date.now() - e.at) / 60000); return m < 1 ? T("방금", "just now") : m < 60 ? T(m + "분 전", m + " min ago") : T(Math.round(m / 60) + "시간 전", Math.round(m / 60) + " h ago"); };
       return head(T("바꾼 미팅", "Changes"), pending() ? T("아직 알리지 않은 곳이 " + pending() + "곳 있어요.", pending() + " still have to be told.") : T("이 기기에서 바꾼 미팅이에요.", "Made on this device."))
         + (log.length ? log.map((e, j) => '<div' + (j ? ' class="sec"' : "") + '><div class="cand"><div class="pair"><b>' + esc(e.text) + "</b><small>" + ago(e) + "</small></div>" + (live() ? btn(T("되돌리기", "Undo"), "undo", { d: { v: e.id } }) : "") + "</div>" + e.tell.map((t, i) => item(e, t, i)).join("") + "</div>").join("")
@@ -267,15 +269,17 @@
     const mid = "<b>" + (stay ? esc(nick(R.other(sd), stay)) : m ? esc(nick("startup", m.startup) + ", " + nick("host", m.host)) : tb(x.seat.table)) + "</b>" + to + (x.c && why(x.c) ? "<small>" + why(x.c) + "</small>" : "");
     return "<li><time>" + fmt(sl.start) + "</time>" + (tap ? btn(mid, "open", { c: "pair", d: { type: tap, k: x.seat.k, t: x.seat.table } }) : '<div class="pair">' + mid + "</div>") + '<span class="r">' + (extra || esc(tb(x.seat.table))) + "</span></li>";
   }
-  const dated = (sl) => Object.assign({}, D, { day: sl.day, date: (D.days[sl.day] || {}).date });
-  const ctx = (m) => ({ m: m, slot: D.slots[m.k], data: dated(D.slots[m.k]), dry: !!practice });
-  function tellCtx(t, now) {
-    const sl = D.slots[t.k], w = t.was || {}, soon = (D.days[sl.day] || {}).date === now.date && sl.start - now.min < 15;
-    return { m: Object.assign({ id: t.id, k: t.k, table: t.table }, R.split(t.id)), slot: sl, data: dated(sl), dry: !!practice, soon: soon, change: { type: t.type, was: { other: w.other, slot: w.k === undefined ? null : D.slots[w.k] } } };
+  const dated = (k) => Object.assign({ date: (D.days[D.slots[k].day] || {}).date }, D.slots[k]);
+  const ctx = (m) => ({ m: m, slot: dated(m.k), data: D, dry: !!practice });
+  function tellCtx(t, now) {               // what has changed for one company: one change, or several in one text
+    const one = (x) => ({ m: Object.assign({ id: x.id, k: x.k, table: x.table }, R.split(x.id)), slot: dated(x.k), soon: dated(x.k).date === now.date && D.slots[x.k].start - now.min < 15,
+      change: { type: x.type, was: { other: (x.was || {}).other, slot: (x.was || {}).k === undefined ? null : dated(x.was.k) } } });
+    const l = t.items.map(one);
+    return Object.assign({ data: D, dry: !!practice }, l[0], l.length > 1 ? { group: l } : {});
   }
   function wallView() {
     const f = focus(), next = D.slots[f.k + 1] && D.slots[f.k + 1].day === f.day ? D.slots[f.k + 1] : null, h = headline(f);
-    const cell = (sl, t, c) => { const m = sl && S.meetings.find((x) => x.k === sl.k && x.table === t && S.statuses[x.id] !== NS); return "<div" + (c ? ' class="' + c + '"' : "") + ">" + (m ? "<b>" + esc(nick("startup", m.startup)) + "</b><span>" + esc(m.host) + "</span>" : "") + "</div>"; };
+    const cell = (sl, t, c) => { const m = sl && S.meetings.find((x) => x.k === sl.k && x.table === t && S.statuses[x.id] !== NS); return '<div class="' + (c || "") + '">' + (m ? "<b>" + esc(nick("startup", m.startup)) + "</b><span>" + esc(m.host) + "</span>" : "") + "</div>"; };
     let out = '<div class="h"><time>' + fmt(clock().min) + "</time><div><b>" + esc(D.eventName) + "</b><br><small>" + esc(h.hot ? (D.days[f.day] || {}).title : h.s) + "</small></div>" + btn(T("닫기", "Close"), "wall") + '</div><div class="w th"><span>' + esc(D.names.table) + "</span><span>" + (phase(f) === "now" ? T("지금 ", "Now ") : T("다음 ", "Next ")) + fmt(f.start) + "</span><span>" + (next ? T("다음 ", "Next ") + fmt(next.start) : "") + "</span></div>";
     for (let t = 1; t <= D.tables; t++) out += '<div class="w"><span class="no">' + t + "</span>" + cell(f, t) + cell(next, t, "nxt") + "</div>";
     return out;
@@ -298,19 +302,19 @@
     put("say", "<b>" + esc(h.b) + "</b><small>" + esc(h.s) + "</small>"); $("say").className = h.hot ? "hot" : ""; $("say").disabled = !h.hot; $("say").style.opacity = 1; $("say").style.gridColumn = today ? "" : "1/3";
     put("links", (n ? btn(T("알릴 곳 " + n, "Tell " + n), "open", { c: "b go", d: { type: "tell" } }) : "") + (!today && !practice ? btn(T("현장 연습", "Practice"), "practice") : "") + icon("f m", "open", T("더 보기", "More"), { d: { type: "more" } }));
     put("nav", nav(sl, f));
-    $("q").placeholder = T("회사나 사람, 또는 \"메디키 안 옴\"", 'Company or person, or "MediKey no-show"'); $("clear").hidden = !q; $("clear").setAttribute("aria-label", T("지우기", "Clear"));
+    $("q").placeholder = T("회사나 사람, 또는 \"메디키 안 옴\"", 'Name, or "MediKey no-show"'); $("clear").hidden = !q; $("clear").setAttribute("aria-label", T("지우기", "Clear"));
     if (put("main", q ? hits(q) : table(sl)) && shown.at !== sl.k + "|" + !!q) { $("main").scrollTop = 0; shown.at = sl.k + "|" + !!q; }
     const top = stack[stack.length - 1], html = top ? SHEET[top.type](top) : "", key = top ? stack.length + top.type + (top.id || "") + (top.n || "") + (top.k || "") : "";
     if (top && !html) { stack = []; draw(); return; }       // the meeting it was about has gone
     if (!(BizContact_typing() && key === sheetKey)) {
-      const el = $("sheet"), y = key === sheetKey ? el.scrollTop : 0;
-      put("sheet", html); el.scrollTop = y;
+      const el = $("sheet"), page = $("page"), y = key === sheetKey ? page.scrollTop : 0;
+      document.body.classList.toggle("on", !!key); put("page", html); page.scrollTop = y;
       if (key !== sheetKey) { el.classList.remove("in"); void el.offsetWidth; if (key && !sheetKey) el.classList.add("in"); if (key) el.focus({ preventScroll: true }); }
-      sheetKey = key; document.body.classList.toggle("on", !!key);
+      sheetKey = key;
     }
     if (toast && Date.now() > toast.until) toast = null;
     const e = toast && toast.id && log.find((x) => x.id === toast.id), u = e ? e.tell.filter((t) => !t.told).length : 0;
-    put("toast", toast ? "<span>" + esc(toast.text) + "</span>" + (u && !(top && top.type === "tell") ? btn(T("알리기 " + u, "Tell " + u), "open", { c: "", d: { type: "tell" } }) : "") + (e ? btn(T("되돌리기", "Undo"), "undo", { c: "", d: { v: e.id } }) : "") : "");
+    put("toast", toast ? '<span data-act="hush">' + esc(toast.text) + "</span>" + (u && !(top && top.type === "tell") ? btn(T("알리기 " + u, "Tell " + u), "open", { c: "", d: { type: "tell" } }) : "") + (e ? btn(T("되돌리기", "Undo"), "undo", { c: "", d: { v: e.id } }) : "") : "");
     put("wall", wall ? wallView() : "");
   }
   const BizContact_typing = () => !!(window.BizContact && BizContact.typing());
@@ -336,7 +340,7 @@
     day: (v) => { const d = +v.v, f = focus(); at = f.day === d ? null : (D.slots.find((x) => x.day === d) || {}).k; },
     timeday: (v) => { stack[stack.length - 1].day = +v.v; },
     open: (v) => { stack.push(Object.assign({}, v)); toast = null; },
-    back: () => { stack.pop(); }, close: close,
+    back: () => { stack.pop(); }, close: close, hush: () => { toast = null; },
     all: () => { stack[stack.length - 1].all = true; },
     clear: () => { $("q").value = ""; $("q").focus(); },
     hot: () => { const o = headline(focus()).open || [], m = o.length === 1 && o[0].mid; if (o.length) stack = [o.length > 1 ? { type: "fill" } : { type: o[0].asked ? "seat" : "who", id: m, k: o[0].k, t: o[0].table }]; },
@@ -358,10 +362,12 @@
     },
     put: (v) => {
       const top = stack[stack.length - 1], c = (top.list || [])[+v.i], seat = seatOf(top), st = R.copy(S); if (!c) return;
-      R.put(D, st, seat, c); const name = c.side ? nick(c.side, c.who) : nick("startup", c.startup), hole = c.pull;
-      commit(st, { text: T(seatText(seat) + "에 " + jo(name, "을", "를") + " 넣었어요", name + " is in at " + seatText(seat)) }); close();
+      R.put(D, st, seat, c); const name = c.side ? nick(c.side, c.who) : nick("startup", c.startup), hole = c.pull && D.slots[c.pull.k], lost = c.back && nick(c.side, R.split(seat.mid)[c.side]);
+      commit(st, { text: c.back ? T(jo(name, "을", "를") + " 넣고, " + jo(lost, "은", "는") + " " + when(hole) + "로 옮겼어요", name + " is in, and " + lost + " moved to " + when(hole))
+        : hole ? T(jo(name, "을", "를") + " 넣었어요. " + when(hole) + " 자리가 비었어요", name + " is in. The seat at " + when(hole) + " is open now")
+        : T(seatText(seat) + "에 " + jo(name, "을", "를") + " 넣었어요", name + " is in at " + seatText(seat)) }); close();
       if (practice && !practice.step) practice.step = 1;
-      if (hole) { stack = [{ type: "seat", k: hole.k, t: hole.table }]; toast.text = T(jo(name, "을", "를") + " 당겼어요. 비게 된 " + fmt(D.slots[hole.k].start) + " 자리도 채울 수 있어요", name + " moved up. Their " + fmt(D.slots[hole.k].start) + " seat is open now"); }
+      if (hole && !c.back && hole.day === D.slots[seat.k].day) stack = [{ type: "seat", k: hole.k, t: c.pull.table }];   // its own seat is the next question
     },
     leave: (v) => {                         // a seat stays empty: a cancelled one for everybody, a no-show only until its round is over
       const seat = seatOf(v), p = seat.out && S.parked.find((x) => x.id === seat.mid);
@@ -404,7 +410,7 @@
       practice = { now: { date: D.days[x.day].date || "2000-01-01", min: x.start + 2 }, step: 0, keep: [log, left, redo] }; log = []; left = {}; redo = {}; at = toast = null; S = R.copy(REAL); S.parked = S.parked.map((p) => Object.assign({}, p, { end: 0 }));
       S.meetings.forEach((m) => { if (m.k >= x.k) { delete S.statuses[m.id]; delete S.absent[m.id]; } });
     },
-    later: () => { const f = focus(), n = D.slots[f.k + 1]; if (n) practice.now = { date: D.days[n.day].date || practice.now.date, min: n.start + 2 }; at = null; close(); },
+    later: () => { const f = focus(), n = D.slots[f.k + 1]; if (n) practice.now = { date: D.days[n.day].date || practice.now.date, min: n.start + 2 }; at = toast = null; close(); },
     stop: () => { [log, left, redo] = practice.keep; practice = at = toast = null; close(); rebuild(); },
     wall: () => {
       wall = !wall; close(); const el = document.documentElement;
@@ -432,7 +438,7 @@
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && wall) { wall = false; draw(); } });
   // pull the sheet down to close it
   let y0 = null; const sheet = $("sheet");
-  sheet.addEventListener("touchstart", (e) => { y0 = sheet.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  sheet.addEventListener("touchstart", (e) => { y0 = $("page").scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
   sheet.addEventListener("touchmove", (e) => { if (y0 != null) sheet.style.transform = "translateY(" + Math.max(0, e.touches[0].clientY - y0) + "px)"; }, { passive: true });
   sheet.addEventListener("touchend", (e) => { const d = y0 == null ? 0 : e.changedTouches[0].clientY - y0; y0 = null; sheet.style.transform = ""; if (d > 90) { close(); draw(); } });
   window.addEventListener("online", () => { if (D) { push(); draw(); } }); window.addEventListener("offline", () => { if (D) draw(); });
@@ -444,7 +450,7 @@
     const first = !D || D.ev !== d.ev, got = R.read(d), known = new Set(d.done || []), bad = new Set(d.refused || []);
     if (first) {                             // the event was opened: what was still on its way when the page closed goes on
       D = got.D; queue = []; log = []; left = {}; redo = {}; practice = at = toast = null; stack = []; $("q").value = "";
-      try { const k = JSON.parse(localStorage.getItem(store()) || "{}"); queue = d.ro ? [] : (k.queue || []).filter((q) => Date.now() - q.at < 864e5); log = (k.log || []).filter((x) => Date.now() - x.at < 5 * 864e5); left = k.left || {}; } catch (x) { /* private window */ }
+      try { const k = JSON.parse(localStorage.getItem(store()) || "{}"); queue = d.ro ? [] : (k.queue || []).filter((q) => Date.now() - q.at < 864e5); log = (k.log || []).filter((x) => Date.now() - x.at < 5 * 864e5 && x.tell.every((t) => t.items)); left = k.left || {}; } catch (x) { /* private window */ }
     }
     const lang = D.lang; D = got.D; REAL = got.st;
     queue = queue.filter((q) => !known.has(q.op.id));
@@ -455,7 +461,7 @@
   });
   // writing to the two sides of a meeting: the board's window, from the board's folder
   const sc = document.createElement("script");
-  sc.src = location.pathname.replace("bizmatch_onsite", "bizmatch_board").replace(/[^/]*$/, "") + "contact.js?v=2";
+  sc.src = location.pathname.replace("bizmatch_onsite", "bizmatch_board").replace(/[^/]*$/, "") + "contact.js?v=3";
   sc.onload = draw; document.head.appendChild(sc);
   send("streamlit:componentReady", { apiVersion: 1 });
   send("streamlit:setFrameHeight", { height: 700 });

@@ -40,8 +40,9 @@
   R.status = (D, st, m, now) => { const s = st.statuses[m.id]; return s && s !== "Scheduled" && s !== "Ongoing" ? s : { past: "Done", now: "Ongoing", next: "Scheduled" }[R.phase(D, D.slots[m.k], now)]; };
 
   // ---------------- who can take a seat ----------------
-  // seat: {k, table, keep: {startup or host that stays}}. The rules are those of the schedule: free in that round, there that
-  // day, a partner's limits, never the same pair twice. Best first; tier 1 leaves another round empty, tier 2 was missing today.
+  // seat: {k, table, keep: {startup or host that stays}, mid: the meeting it had}. The rules are those of the schedule: free in that
+  // round, there that day, a partner's limits, never the same pair twice. Best first; tier 1 takes a later meeting of the one that
+  // stays, and gives its time to the meeting that did not happen where that fits (back); tier 2 was missing today.
   R.cands = function (D, st, seat) {
     const k = seat.k, day = D.slots[k].day, keep = seat.keep || {}, busy = { startup: new Set(), host: new Set() }, n = {}, placed = {}, miss = {}, came = {}, next = {}, near = new Set(), here = new Set(), wait = {};
     const cur = st.meetings.find((m) => m.k === k && m.table === seat.table), late = (o, x, v) => { if (!(o[x] >= v)) o[x] = v; };
@@ -65,16 +66,18 @@
     const free = (sd) => (keep[sd] ? [keep[sd]] : D[sd + "s"].map((x) => x.name)).filter((x) => D.co[sd][x] && (st.av[sd][x] || "")[k] === "1" && !busy[sd].has(x)
       && !(sd === "host" && D.co.host[x].max != null && (n[x] || 0) >= D.co.host[x].max && !keep.host));
     const S_ = free("startup"), H_ = free("host"), mean = D.startups.reduce((a, x) => a + (n[x.name] || 0), 0) / (D.startups.length || 1), out = [];
-    const side = keep.host ? "startup" : keep.startup ? "host" : "";
+    const side = keep.host ? "startup" : keep.startup ? "host" : "", lost = side && seat.mid && split(seat.mid)[side];
+    const later = (m) => lost && (st.av[side][lost] || "")[m.k] === "1" && !st.meetings.some((x) => x.k === m.k && x.id !== seat.mid && x[side] === lost) && !(side === "startup" && st.polish.some((p) => p.k === m.k && p.startup === lost));
     S_.forEach((s) => H_.forEach((h) => {
       const id = s + "|" + h, c = D.co.startup[s], was = placed[id];
       if ((cur && cur.id === id) || st.statuses[id] === NS || c.no.has(h)) return;
       if (was && (was.k <= k || was.lock || st.statuses[id])) return;                                    // met already, or fixed by hand
       if (!was && c.max != null && (n[s] || 0) >= c.max) return;
-      const who = side === "host" ? h : s, gone = side ? shy(who) : shy(s) || shy(h);
-      out.push({ id: id, startup: s, host: h, who: who, side: side, pull: was || null, pref: c.pref.has(h), pri: !!c.pri && side !== "host", wait: !!wait[id],
+      const who = side === "host" ? h : s, gone = side ? shy(who) : shy(s) || shy(h), back = !!was && later(was);
+      out.push({ id: id, startup: s, host: h, who: who, side: side, pull: was || null, back: back, pref: c.pref.has(h), pri: !!c.pri && side !== "host", wait: !!wait[id],
         n: n[who] || 0, few: side !== "host" && (n[s] || 0) <= mean - 2, next: next[who], shy: gone, tier: gone ? 2 : was ? 1 : 0,
-        score: (c.pref.has(h) ? 70 : 0) + (wait[id] ? 40 : 0) + (c.pri && side !== "host" ? 18 : 0) + (mean - (n[s] || 0)) * 7 - (n[h] || 0) * 0.6 + (near.has(who) ? 5 : 0) + (here.has(who) ? 25 : 0) });   // whoever has other meetings today is around
+        score: (c.pref.has(h) ? 70 : 0) + (wait[id] ? 40 : 0) + (c.pri && side !== "host" ? 18 : 0) + (mean - (n[s] || 0)) * 7 - (n[h] || 0) * 0.6 + (near.has(who) ? 5 : 0) + (here.has(who) ? 25 : 0)      // whoever has other meetings today is around
+          + (back ? 60 + (D.slots[was.k].day !== day ? 15 : 0) : 0) });
     }));
     return out.sort((a, b) => a.tier - b.tier || b.score - a.score || a.id.localeCompare(b.id));
   };
@@ -106,6 +109,7 @@
     st.meetings = st.meetings.filter((m) => m.id !== c.id).concat(meeting(c.id, seat.k, seat.table, false));
     st.parked = st.parked.filter((p) => p.id !== c.id);
     delete st.statuses[c.id]; delete st.absent[c.id];
+    if (c.back) { st.meetings.push(meeting(seat.mid, c.pull.k, c.pull.table, false)); st.parked = st.parked.filter((p) => p.id !== seat.mid); delete st.statuses[seat.mid]; delete st.absent[seat.mid]; }
   };
   // cannot come any more: from = first round it misses today; null = a whole day, told in advance
   R.leave = function (D, st, sd, name, day, from, skip) {
@@ -121,7 +125,8 @@
   // the best way to fill several seats, each choice aware of the ones before it. Changes st; returns [{seat, c}]
   R.plan = function (D, st, seats) {
     return seats.map((seat) => {
-      const free = (x) => R.cands(D, st, x).find((c) => c.tier === 0), c = free(seat) || (Object.keys(seat.keep || {}).length ? free(Object.assign({}, seat, { keep: {} })) : null);
+      const l = R.cands(D, st, seat), free = (x) => x.tier === 0;
+      const c = l.find(free) || l.find((x) => x.tier === 1 && x.back) || (Object.keys(seat.keep || {}).length ? R.cands(D, st, Object.assign({}, seat, { keep: {} })).find(free) : null);
       if (c) R.put(D, st, seat, c);
       return { seat: seat, c: c || null };
     });
@@ -155,19 +160,21 @@
     return st;
   };
 
-  // ---------------- who has to hear about a change: [{side, name, type, id, k, table, was}] ----------------
+  // ---------------- who has to hear about a change: one entry per company, [{side, name, items: [{type, id, k, table, was}]}] ----------------
   R.tell = function (D, a, b, missing) {
-    const out = [], A = new Map(a.meetings.map((m) => [m.id, m])), B = new Map(b.meetings.map((m) => [m.id, m]));
+    const out = new Map(), A = new Map(a.meetings.map((m) => [m.id, m])), B = new Map(b.meetings.map((m) => [m.id, m]));
     const at = (st, sd, n, k) => st.meetings.find((m) => m.k === k && m[sd] === n), skip = (m, sd) => (missing || {})[m[sd]] || b.absent[m.id] === sd[0] || a.absent[m.id] === sd[0] || b.absent[m.id] === "b";
+    const say = (sd, m, type, was) => { const i = sd + "|" + m[sd]; if (!out.has(i)) out.set(i, { side: sd, name: m[sd], items: [] }); out.get(i).items.push({ type: type, id: m.id, k: m.k, table: m.table, was: was }); };
     B.forEach((m, id) => {
       const o = A.get(id); if (o && o.k === m.k && o.table === m.table) return;
       SIDES.forEach((sd) => {
-        const x = { side: sd, name: m[sd], id: id, k: m.k, table: m.table }, p = !o && at(a, sd, m[sd], m.k);
-        out.push(Object.assign(x, o ? { type: "moved", was: { k: o.k, table: o.table } } : p ? { type: "swap", was: { other: p[away(sd)], table: p.table } } : { type: "new" }));
+        const p = (!o || o.k !== m.k) && at(a, sd, m[sd], m.k), was = p ? { other: p[away(sd)] } : {}, kept = o && at(b, sd, m[sd], o.k);     // whom it met at that time before; its own old time
+        say(sd, m, o && !(p && kept) ? "moved" : p ? "swap" : "new", o && !(p && kept) ? Object.assign(was, { k: o.k }) : was);
       });
     });
-    A.forEach((m, id) => { if (!B.has(id)) SIDES.forEach((sd) => { if (!skip(m, sd) && !at(b, sd, m[sd], m.k)) out.push({ side: sd, name: m[sd], id: id, k: m.k, table: m.table, type: "cancel" }); }); });
-    return out.sort((x, y) => x.k - y.k || x.table - y.table || (x.side < y.side ? 1 : -1));
+    A.forEach((m, id) => { if (!B.has(id)) SIDES.forEach((sd) => { if (!skip(m, sd) && !at(b, sd, m[sd], m.k)) say(sd, m, "cancel", {}); }); });
+    out.forEach((x) => x.items.sort((p, q) => p.k - q.k));
+    return Array.from(out.values()).sort((x, y) => x.items[0].k - y.items[0].k || x.items[0].table - y.items[0].table || (x.side < y.side ? 1 : -1));
   };
 
   // ---------------- finding somebody: a name, a person, a table, first consonants (ㅁㄷㅋ), and what is wanted ("메디키 안옴") ----------------

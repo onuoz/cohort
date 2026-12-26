@@ -41,7 +41,7 @@ ul{list-style:none;margin:0;padding:0}
 
 /* ---------------- the frame: what is going on, finding somebody, the round, and every table under it ---------------- */
 #app{height:100%;display:flex;flex-direction:column;padding:0 16px}
-#bars:empty,#wall:empty,#sheet:empty,#toast:empty{display:none}
+#bars:empty,#wall:empty,#toast:empty{display:none}
 .tellbar{display:flex;align-items:center;gap:12px;border-radius:12px;padding:8px 8px 8px 14px;margin-top:8px;background:#FDF2E3;font-size:14px;line-height:1.35}
 .tellbar.blue{background:#EAF0FC}
 .tellbar span{flex:1}.tellbar b{font-weight:600}
@@ -104,7 +104,9 @@ main::-webkit-scrollbar{display:none}
 /* ---------------- a sheet from the bottom on a phone, a window in the middle on a computer ---------------- */
 #dim{position:fixed;inset:0;background:rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .2s;z-index:5}
 .on #dim{opacity:1;pointer-events:auto}
-#sheet{position:fixed;left:0;right:0;bottom:0;max-height:min(90%,760px);background:var(--panel);border-radius:20px 20px 0 0;z-index:6;overflow-y:auto;overscroll-behavior:contain;padding:0 20px 22px;box-shadow:0 -8px 40px rgba(0,0,0,.12)}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:min(90%,760px);background:var(--panel);border-radius:20px 20px 0 0;z-index:6;overflow:hidden;box-shadow:0 -8px 40px rgba(0,0,0,.12);display:none;outline:none}
+.on #sheet{display:flex}
+#page{flex:1;min-width:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 20px 22px}
 #sheet.in{animation:up .26s var(--ease)}
 @keyframes up{from{transform:translateY(46px);opacity:.4}}
 .sh{position:sticky;top:0;background:var(--panel);display:flex;align-items:flex-start;gap:8px;padding:18px 0 10px;margin-right:-8px;z-index:2}
@@ -123,13 +125,13 @@ main::-webkit-scrollbar{display:none}
 .pills{display:flex;flex-wrap:wrap;gap:8px}
 .cand{display:flex;align-items:center;gap:12px;min-height:58px;padding:7px 0}
 .cand+.cand{border-top:1px solid var(--line)}
-.cand .pair{flex:1}.cand .pair small{white-space:normal}
+.cand .pair{flex:1}:is(.cand,.co) .pair :is(b,small){white-space:normal}
 .cap{color:var(--mut);font-size:13px;padding:6px 0 2px}.cand+.cap{border-top:1px solid var(--line);padding-top:12px}
 .ends{display:flex;flex-wrap:wrap;gap:0 20px;margin-top:8px}
 .co{display:block;width:100%;background:var(--bg);border-radius:14px;padding:12px 14px}
 .co+.co{margin-top:8px}
 .co>button{display:flex;align-items:center;gap:12px;width:100%;min-height:40px}
-.co .pills{margin-top:8px}
+.co *+.pills{margin-top:8px}
 .lines li{display:flex;gap:12px;align-items:baseline;padding:8px 0;font-size:14px}
 .lines li+li{border-top:1px solid var(--line)}
 .lines time{font-variant-numeric:tabular-nums;color:var(--mut);width:40px;flex:none}
@@ -171,9 +173,14 @@ main::-webkit-scrollbar{display:none}
 #wall .w .no{font-size:3.6vh;font-weight:600;color:var(--cob);margin:0;font-variant-numeric:tabular-nums}
 #wall .w .nxt b{font-size:2.7vh;font-weight:500;color:var(--mut)}#wall .w .nxt span{font-size:2.2vh}
 #wall .w.th{flex:none;border:0;padding:.6vh 0}#wall .w.th>*{font-size:2.1vh;font-weight:500;color:var(--mut)}
+@media (orientation:portrait){       /* on a phone or a standing screen the two names go under each other */
+ #wall .h time{font-size:13vw}#wall .h{align-items:center;gap:4vw}#wall .h b{font-size:4.2vw}#wall .h small{font-size:3.4vw}
+ #wall .w{grid-template-columns:11vw 1.1fr 1fr}#wall .w .no{font-size:6vw}#wall .w b{font-size:4.6vw}#wall .w span{font-size:3.4vw}#wall .w .nxt b{font-size:4vw}#wall .w .nxt span{font-size:3.2vw}
+ #wall .w>div>*{display:block;margin:0;overflow:hidden;text-overflow:ellipsis}#wall .w.th>*{font-size:3.2vw;margin:0}
+}
 
 @media (min-width:760px){
- #app{padding:0}
+ #app{padding:0 max(32px,calc(50% - 600px))}
  header{grid-template-columns:auto minmax(0,1fr) minmax(240px,340px) auto;padding-top:22px}
  #clock{font-size:34px;line-height:48px}#say b{font-size:17px}
  #find{grid-column:3;grid-row:1;margin:0}#links{grid-column:4}
@@ -192,7 +199,7 @@ main::-webkit-scrollbar{display:none}
  .acts{justify-content:flex-end}.acts .b{max-width:110px}
  .foot{padding:12px 22px 0}
  .hits,.quick{border-radius:18px;padding-left:22px;padding-right:22px}
- #sheet{left:50%;right:auto;bottom:auto;top:6%;width:min(560px,92%);margin-left:max(-280px,-46%);max-height:88%;border-radius:20px;padding:0 26px 26px;box-shadow:0 24px 80px rgba(0,0,0,.22)}
+ #sheet{left:50%;right:auto;bottom:auto;top:6%;width:min(560px,92%);margin-left:max(-280px,-46%);max-height:88%;border-radius:20px;box-shadow:0 24px 80px rgba(0,0,0,.22)}#page{padding:0 26px 26px}
  .big{grid-template-columns:1fr 1fr}.big .full{grid-column:1/-1}
  #toast{bottom:26px}.on #toast{top:14px}
 }
@@ -207,7 +214,7 @@ main::-webkit-scrollbar{display:none}
  <main id="main"></main>
 </div>
 <div id="dim" data-act="close"></div>
-<section id="sheet" role="dialog" aria-modal="true" tabindex="-1"></section>
+<section id="sheet" role="dialog" aria-modal="true" tabindex="-1"><div id="page"></div></section>
 <div id="toast" role="status"></div>
 <div id="wall"></div>
 <script src="rules.js?v=1"></script>
