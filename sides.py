@@ -790,8 +790,7 @@ def info_view(pid: str, d: dict, eid: str, ev: dict) -> None:
         _paste_box(pid, eid)
     c = st.columns([3, 1.5, 1, 1])
     box(c[0], "name")
-    v = c[1].date_input(T("f_date"), value=p.pdate(ev.get("date")), key=p.wkey("pg_w", f"sd_{eid}_date"))
-    ev["date"] = v.isoformat() if isinstance(v, date) else ""
+    p.date_box("pg_w", c[1], T("f_date"), f"side/{eid}/date")
     a, b = box(c[2], "start", placeholder="17:30", help=T("h_time")), box(c[3], "end", placeholder="18:30")
     c = st.columns([3, 1.5, 1.2, 0.8])
     box(c[0], "venue")
@@ -807,8 +806,7 @@ def info_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     box(c[0], "host")
     box(c[1], "sponsor")
     box(c[2], "contact")
-    v = c[3].date_input(T("f_rsvp"), value=p.pdate(ev.get("rsvp")), key=p.wkey("pg_w", f"sd_{eid}_rsvp"))
-    ev["rsvp"] = v.isoformat() if isinstance(v, date) else ""
+    p.date_box("pg_w", c[3], T("f_rsvp"), f"side/{eid}/rsvp")
     box(st, "audience")
     box(st, "note", area=True, height=90)
 

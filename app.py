@@ -2313,16 +2313,21 @@ def place_restore(nav) -> None:
         ss().edit_ok, ss().edit_at = True, place["edit"]
     if place.get("event"):
         ss().ev_want = place["event"]
-    if st.query_params.get("program") or (getattr(nav, "url_path", "") or "programs") != "programs":
-        return
-    if place.get("lang") in LANGS and not st.query_params.get("lang"):
+    other = place.get("lang") in LANGS and not st.query_params.get("lang") and place["lang"] != lang()
+    if other:       # whatever page the link names, as after a reload of the on-site page
         ss().lang = place["lang"]
+    if st.query_params.get("program") or (getattr(nav, "url_path", "") or "programs") != "programs":
+        if other:   # the menu is drawn already, in the other language
+            st.rerun()
+        return
     if place.get("program"):
         ss().pg_open, ss().pg_closed = place["program"], False
         st.query_params["program"] = place["program"]
     page = place.get("page")
     if page in ("companies", "matching", "onsite") and page in PAGES:
         st.switch_page(PAGES[page])
+    if other:
+        st.rerun()
 
 
 def place_save(nav) -> None:

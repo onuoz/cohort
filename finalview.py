@@ -256,7 +256,7 @@ def _cover_boxes(d: dict, w, where, full: bool) -> None:
     v = b.date_input(p.T("gv_date"), value=p.pdate(front.get("date") or base.get("date")), key=p.wkey("rp_w", "f_date"))
     if v and v.isoformat() != (front.get("date") or base.get("date")):
         front["date"] = v.isoformat()
-    p.date_box("rp_w", c, T("asof"), "asof", r)
+    p.date_box("rp_w", c, T("asof"), "asof")
     row = where.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
     if full:
         front["letter"] = row.checkbox(T("letter"), value=bool(front.get("letter")), key=p.wkey("rp_w", "f_letter"))

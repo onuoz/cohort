@@ -717,10 +717,25 @@ def text_box(slot: str, where, label: str, f: str, area: bool = False, **kw) -> 
     return v
 
 
-def date_box(slot: str, where, label: str, f: str, data: dict) -> str:
-    v = where.date_input(label, value=pdate(data.get(f)), key=wkey(slot, f))
-    data[f] = v.isoformat() if isinstance(v, date) else ""
-    return data[f]
+def bind(slot: str, key: str, put) -> None:
+    """For a box that holds no text: put(document, value) also keeps what was typed right before a click elsewhere,
+    which cuts the run of the box short (see capture)."""
+    w = ss()[slot]
+    w.reg[key] = {"kind": "set", "put": put, "gen": w.gen}
+
+
+def date_box(slot: str, where, label: str, f: str) -> str:
+    """A date bound to field `f` of the working copy, or to a field of a side event (side/<event id>/<field>)."""
+    def put(data: dict, v) -> None:
+        if "/" in f:
+            _put(slot, data, f, iso(v))
+        else:
+            data[f] = iso(v)
+    data, key = ss()[slot].data, wkey(slot, f)
+    v = where.date_input(label, value=pdate(_get(slot, data, f) if "/" in f else data.get(f)), key=key)
+    put(data, v)
+    bind(slot, key, put)
+    return iso(v)
 
 
 def drop_if_invalid(key: str, ok) -> None:
@@ -874,6 +889,8 @@ def capture(slots=SLOTS) -> None:
             if e["kind"] == "text":
                 if isinstance(v, str):
                     _put(slot, w.data, e["f"], v)
+            elif e["kind"] == "set":
+                e["put"](w.data, v)
             elif isinstance(v, dict):
                 cur = _delta(v)
                 try:
@@ -1593,8 +1610,8 @@ def tab_overview(pid: str, d: dict):
         text_box("pg_w", c1, T("p_name"), "name")
         text_box("pg_w", c2, T("p_client"), "client")
         c3, c4, c5, c6 = st.columns(4)
-        date_box("pg_w", c3, T("p_start"), "start", d)
-        date_box("pg_w", c4, T("p_end"), "end", d)
+        date_box("pg_w", c3, T("p_start"), "start")
+        date_box("pg_w", c4, T("p_end"), "end")
         text_box("pg_w", c5, T("p_pm"), "pm")
         text_box("pg_w", c6, T("p_team"), "team")
         text_box("pg_w", st, T("p_summary"), "summary", area=True, height=110)
@@ -1864,7 +1881,7 @@ def tab_intake(pid: str, d: dict, g: int):
     r, rg = w.data, w.gen
     with ui.card("ik_form"):
         a1, a2, a3, a4 = st.columns([1, 1.2, 2, 1])
-        date_box("ik_w", a1, T("ik_date"), "date", r)
+        date_box("ik_w", a1, T("ik_date"), "date")
         text_box("ik_w", a2, T("ik_by"), "by")
         text_box("ik_w", a3, T("ik_with"), "with")
         stl = {"todo": T("ik_todo"), "done": T("ik_done")}
@@ -2349,9 +2366,11 @@ def quote_fields(q: dict) -> None:
         q["no"] = f"PNP-{today():%Y%m%d}-01"
     box(c2, T("qt_no"), "no")
     v = c3.date_input(T("qt_date"), value=pdate(q.get("date")) or today(), key=wkey("pg_w", "q_date"))
-    q["date"] = v.isoformat() if isinstance(v, date) else today().isoformat()
+    q["date"] = iso(v) or today().isoformat()
+    bind("pg_w", wkey("pg_w", "q_date"), lambda doc, x: doc.setdefault("quote", {}).update(date=iso(x) or today().isoformat()))
     q["valid_days"] = int(c4.number_input(T("qt_valid"), min_value=1, max_value=365, step=1,
                                           value=int(q.get("valid_days") or 30), key=wkey("pg_w", "q_valid")))
+    bind("pg_w", wkey("pg_w", "q_valid"), lambda doc, x: doc.setdefault("quote", {}).update(valid_days=int(x or 30)))
     c1, c2, c3 = st.columns([3, 2, 2])
     box(c1, T("qt_titlef"), "title")
     box(c2, T("qt_period"), "period")
@@ -2479,17 +2498,15 @@ def gov_front_box(r: dict, d: dict) -> dict:
     for k_, v in base.items():
         if not str(fr.get(k_) or "").strip():
             fr[k_] = v
-    g = ss()["rp_w"].gen
     with st.expander(T("gv_front")):
         st.caption(T("gv_front_cap"))
         c1, c2 = st.columns([3, 2])
-        fr["title"] = c1.text_input(T("gv_title"), value=fr.get("title", ""), key=f"gv_{g}_title")
-        fr["to"] = c2.text_input(T("gv_to"), value=fr.get("to", ""), key=f"gv_{g}_to", placeholder=T("gv_to_ph"))
+        text_box("rp_w", c1, T("gv_title"), "front/title")
+        text_box("rp_w", c2, T("gv_to"), "front/to", placeholder=T("gv_to_ph"))
         c1, c2, c3 = st.columns([2, 2, 1.3])
-        fr["org"] = c1.text_input(T("gv_org"), value=fr.get("org", ""), key=f"gv_{g}_org")
-        fr["ceo"] = c2.text_input(T("gv_ceo"), value=fr.get("ceo", ""), key=f"gv_{g}_ceo")
-        v = c3.date_input(T("gv_date"), value=pdate(fr.get("date")) or today(), key=f"gv_{g}_date")
-        fr["date"] = v.isoformat() if isinstance(v, date) else fr.get("date")
+        text_box("rp_w", c1, T("gv_org"), "front/org")
+        text_box("rp_w", c2, T("gv_ceo"), "front/ceo")
+        date_box("rp_w", c3, T("gv_date"), "front/date")
     return {**fr, "doc_name": T("rp_doc_final"), "toc": True, "letter": True}
 
 
@@ -2562,13 +2579,13 @@ def sections_view(pid: str, d: dict, kind: str) -> None:
             front = None
             a1, a2 = st.columns([4, 1])
             text_box("rp_w", a1, T("rp_title"), "title")
-            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
+            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof")) or today()
             front = gov_front_box(r, d)
         else:
             front = None
             a1, a2, a3 = st.columns([3, 1, 2])
             text_box("rp_w", a1, T("rp_title"), "title")
-            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
+            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof")) or today()
             text_box("rp_w", a3, T("rp_byline"), "byline")
     c = context(asof)
 
