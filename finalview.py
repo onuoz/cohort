@@ -254,8 +254,12 @@ def _cover_boxes(d: dict, w, where, full: bool) -> None:
     p.text_box("rp_w", a, T("doc_name"), "front/doc_name", placeholder=T("doc_ph") if full else p.T("rp_doc_final"))
     front = r.setdefault("front", {})
     v = b.date_input(p.T("gv_date"), value=p.pdate(front.get("date") or base.get("date")), key=p.wkey("rp_w", "f_date"))
-    if v and v.isoformat() != (front.get("date") or base.get("date")):
-        front["date"] = v.isoformat()
+
+    def keep_date(data: dict, v) -> None:
+        if v and v.isoformat() != ((data.get("front") or {}).get("date") or base.get("date")):
+            data.setdefault("front", {})["date"] = v.isoformat()
+    keep_date(r, v)
+    p.bind("rp_w", p.wkey("rp_w", "f_date"), keep_date)
     p.date_box("rp_w", c, T("asof"), "asof")
     row = where.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
     if full:
@@ -305,16 +309,18 @@ def settle(pid: str, d: dict, w, x: fr.Data | None) -> None:
             if new != rows_words(data):
                 data.setdefault("setup", {})["words"] = new
         p.table_box("rp_w", st, "words", rows_words, ["id", "ok", "alt"], keep_words, num_rows="dynamic", hide_index=True, width="stretch",
-                    height=250, placeholder="", column_config={"id": None, "ok": st.column_config.TextColumn(T("w_ok"), width="medium"),
+                    height=250, column_config={"id": None, "ok": st.column_config.TextColumn(T("w_ok"), width="medium"),
                                                "alt": st.column_config.TextColumn(T("w_alt"), width="large")})
     if not looking or setup.get("goal_inv") or setup.get("goal_biz"):
         with ui.card("fr_goals", right):
             ui.head(T("goals"), p.how(T("goals_cap")))
             for col, f in zip(st.columns(2), ("goal_inv", "goal_biz")):
-                v = col.number_input(T("g_inv" if f == "goal_inv" else "g_biz"), min_value=0, step=1, value=int(p.num(setup.get(f)) or 0),
-                                     key=p.wkey("rp_w", f))
-                if int(v or 0) != int(p.num(setup.get(f)) or 0):
-                    r.setdefault("setup", {})[f] = int(v or 0)
+                def keep_goal(data: dict, v, f=f) -> None:
+                    if int(v or 0) != int(p.num((data.get("setup") or {}).get(f)) or 0):
+                        data.setdefault("setup", {})[f] = int(v or 0)
+                keep_goal(r, col.number_input(T("g_inv" if f == "goal_inv" else "g_biz"), min_value=0, step=1,
+                                              value=int(p.num(setup.get(f)) or 0), key=p.wkey("rp_w", f)))
+                p.bind("rp_w", p.wkey("rp_w", f), keep_goal)
     with ui.card("fr_outline", left):
         ui.head(T("outline"), p.how(T("outline_cap")))
         names = {**fr.CHAPTERS, **fr.CHAPTERS_FOR.get(x.tpl, {})}
@@ -344,7 +350,7 @@ def settle(pid: str, d: dict, w, x: fr.Data | None) -> None:
                 if v != (s.get(f) or {}):
                     data.setdefault("setup", {})[f] = v
         p.table_box("rp_w", st, "outline", rows_outline, ["id", "on", "title", "chapter"], keep_outline, num_rows="fixed", hide_index=True,
-                    width="stretch", height=420, placeholder="", column_config={
+                    width="stretch", height=420, column_config={
                         "id": None, "on": st.column_config.CheckboxColumn(T("o_on"), width=76),
                         "title": st.column_config.TextColumn(T("o_title"), width="medium"),
                         "chapter": st.column_config.TextColumn(T("o_ch"), disabled=True, width="medium")})
@@ -359,7 +365,7 @@ def settle(pid: str, d: dict, w, x: fr.Data | None) -> None:
             if new != fr.annexes(data.get("setup") or {}, x.tpl, lg):
                 data.setdefault("setup", {})["annexes"] = new
         shown = p.table_box("rp_w", st, "annexes", rows_annex, ["id", "no", "title"], keep_annex, num_rows="dynamic", hide_index=True,
-                            width="stretch", height="content", placeholder="", column_config={
+                            width="stretch", height="content", column_config={
                                 "id": None, "no": st.column_config.NumberColumn(T("a_no"), disabled=True, width=60),
                                 "title": st.column_config.TextColumn(T("a_title"), width="large")})
         numbered = [p.num(y.get("no")) for y in shown if p.txt(y.get("title"))]
@@ -401,13 +407,14 @@ def _counts_box(r: dict, x: fr.Data, what: str) -> None:
 
     def rows_of(data: dict) -> list[dict]:
         v = (data.get("counts") or {}).get(what) or {}
-        return [{"id": k, "name": n, **{c[0]: (v.get(k) or {}).get(c[0]) for c in cols}} for k, n in startups]
+        return [{"id": k, "name": n, **{c[0]: (p.num_text if c[0] in fr.MONEY else lambda x: x)((v.get(k) or {}).get(c[0])) for c in cols}}
+                for k, n in startups]
 
     def to_doc(data: dict, recs: list[dict]) -> None:
         old = (data.get("counts") or {}).get(what) or {}
         new = {}
         for y in recs:
-            v = {c[0]: p.txt(y.get(c[0])) if c[0] in fr.TYPED else p.num(y.get(c[0])) for c in cols}
+            v = {c[0]: (p.txt if c[0] in fr.TYPED else p.amount)(y.get(c[0])) for c in cols}
             v = {a: b for a, b in v.items() if b not in (None, "")}
             if y.get("id") and v:
                 new[y["id"]] = v
@@ -421,11 +428,14 @@ def _counts_box(r: dict, x: fr.Data, what: str) -> None:
             label, unit = re.fullmatch(r"([^()]+?)\s*(?:\((.+)\))?", L(c[1:][::-1])).groups()   # 상담액(USD): the unit waits in the tooltip
             if c[0] in fr.TYPED:
                 return st.column_config.TextColumn(label, width=150 if c[0] == "item" else "medium")
+            if c[0] in fr.MONEY:
+                return p.amount_col(label, width=94, help=unit)
             return st.column_config.NumberColumn(label, min_value=0, width=94, help=unit)
-        p.table_box("rp_w", st, f"counts_{what}", rows_of, ["id", "name"] + [c[0] for c in cols], to_doc, num_rows="fixed", hide_index=True,
-                    width="stretch", height=min(420, 40 + 35 * max(1, len(startups))), placeholder="", column_config={
-                        "id": None, "name": st.column_config.TextColumn(T("c_startup"), disabled=True, width=150),
-                        **{c[0]: column(c) for c in cols}})
+        recs = p.table_box("rp_w", st, f"counts_{what}", rows_of, ["id", "name"] + [c[0] for c in cols], to_doc, num_rows="fixed",
+                           hide_index=True, width="stretch", height=min(420, 40 + 35 * max(1, len(startups))), column_config={
+                               "id": None, "name": st.column_config.TextColumn(T("c_startup"), disabled=True, width=150),
+                               **{c[0]: column(c) for c in cols}})
+        p.unread(recs, *[c[0] for c in cols if c[0] in fr.MONEY])
 
 
 def _shown(text: str) -> str:

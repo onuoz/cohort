@@ -158,6 +158,7 @@ STR = {
                                                         "후속 미팅, MOU, PoC, 투자 등을 한 줄씩 적어요."),
     "o_date": ("Date", "일자"), "o_startup": ("Startup", "스타트업"), "o_partner": ("Partner", "파트너"),
     "o_type": ("Type", "유형"), "o_amount": ("Amount", "금액"), "o_note": ("Notes", "메모"),
+    "amount_bad": ("Not read as an amount, so it is left out of the total: {x}", "금액으로 읽지 못해서 합계에서 뺐어요: {x}"),
     "m_pick": ("Pick this program's matching event in Overview and its meetings are counted here.",
                "개요 탭에서 비즈매칭 일정을 고르면 미팅 수가 여기에 나와요."),
     "m_title": ("Business matching", "비즈매칭"), "m_total": ("Meetings", "전체 미팅"), "m_done": ("Done", "완료"),
@@ -634,6 +635,27 @@ def num(v):
     return int(f) if f == int(f) else f
 
 
+def amount(v):
+    """An amount typed in a table ('1,200.50', '$25k', '3천만', '-500') as a number; None when it says none."""
+    if not isinstance(v, str):
+        return num(v)
+    n = sides.amount(v)
+    return None if n is None else num(-n if re.match(r"\s*[-−△▲]", v) else n)
+
+
+def amount_col(label: str, **kw):
+    """A column for amounts. It takes them the way people write them: Streamlit's number column leaves a cell
+    empty when it is given a comma. Rows are shown with num_text and read with amount."""
+    return st.column_config.TextColumn(label, alignment="right", **kw)
+
+
+def unread(recs: list[dict], *cols: str) -> None:
+    """Names the amounts of a table that say no number, since they are left out of every total."""
+    bad = [txt(r.get(c)) for r in recs for c in cols if txt(r.get(c)) and amount(r.get(c)) is None]
+    if bad:
+        st.html(f'<p class="u-note u-red">{ui.esc(T("amount_bad", x=", ".join(bad[:4])))}</p>')
+
+
 def num_text(v) -> str:
     """A number shown in a text cell: '' when empty, thousands separated."""
     n = num(v)
@@ -806,7 +828,7 @@ def table_box(slot: str, where, f: str, rows_of, cols: list[str], to_doc, **kw) 
         w.epochs[f] = w.epochs.get(f, 0) + 1
         key, e = f"{wkey(slot, f)}_{w.epochs[f]}", None
     rows = e["rows"] if e and key in ss() else rows_of(w.data)
-    ed = where.data_editor(pd.DataFrame(rows, columns=cols), key=key, **kw)
+    ed = where.data_editor(pd.DataFrame(rows, columns=cols), key=key, **{"placeholder": "", **kw})
     recs = ed.to_dict("records")
     to_doc(w.data, recs)
     w.reg[key] = {"kind": "table", "to_doc": to_doc, "rows": rows, "cols": cols, "rows_of": rows_of, "gen": w.gen,
@@ -1215,7 +1237,7 @@ def outcomes_to_doc(g: int, oinv: dict):
         data["outcomes"] = [{"id": _rid(r, "o", g, i), "date": iso(r.get("date")), "startup": txt(r.get("startup")),
                              "partner": txt(r.get("partner")),
                              "type": oinv.get(txt(r.get("type")), txt(r.get("type")) or "other"),
-                             "amount": num(r.get("amount")), "note": txt(r.get("note"))}
+                             "amount": amount(r.get("amount")), "note": txt(r.get("note"))}
                             for i, r in enumerate(recs) if txt(r.get("startup")) or txt(r.get("partner"))]
     return conv
 
@@ -1224,7 +1246,7 @@ def quote_to_doc(g: int):
     def conv(data: dict, recs: list[dict]) -> None:
         q = data.setdefault("quote", {"currency": "KRW", "vat": True, "items": []})
         q["items"] = [{"id": _rid(r, "i", g, i), "cat": txt(r.get("cat")), "item": txt(r.get("item")),
-                       "spec": txt(r.get("spec")), "price": num(r.get("price")), "qty": num(r.get("qty")),
+                       "spec": txt(r.get("spec")), "price": amount(r.get("price")), "qty": num(r.get("qty")),
                        "unit": txt(r.get("unit")), "note": txt(r.get("note"))}
                       for i, r in enumerate(recs) if txt(r.get("item")) or txt(r.get("cat"))]
     return conv
@@ -2087,14 +2109,15 @@ def tab_kpi(pid: str, d: dict, g: int):
     ui.section(T("out_title"), how(T("out_help")))
     olab = {k: L2(v) for k, v in OUTCOMES.items()}
     oinv = {v: k for k, v in olab.items()}
-    table_box("pg_w", st, "outcomes", outcome_rows(olab), ["id", "date", "startup", "partner", "type", "amount", "note"],
-              outcomes_to_doc(g, oinv), num_rows="dynamic", hide_index=True, width="stretch", height="content",
-              column_config={"id": None, "date": st.column_config.DateColumn(T("o_date"), format="YYYY-MM-DD"),
-                             "startup": st.column_config.SelectboxColumn(T("o_startup"), options=d.get("startups") or []),
-                             "partner": st.column_config.TextColumn(T("o_partner")),
-                             "type": st.column_config.SelectboxColumn(T("o_type"), options=list(olab.values())),
-                             "amount": st.column_config.TextColumn(T("o_amount")),
-                             "note": st.column_config.TextColumn(T("o_note"), width="large")})
+    recs = table_box("pg_w", st, "outcomes", outcome_rows(olab), ["id", "date", "startup", "partner", "type", "amount", "note"],
+                     outcomes_to_doc(g, oinv), num_rows="dynamic", hide_index=True, width="stretch", height="content",
+                     column_config={"id": None, "date": st.column_config.DateColumn(T("o_date"), format="YYYY-MM-DD"),
+                                    "startup": st.column_config.SelectboxColumn(T("o_startup"), options=d.get("startups") or []),
+                                    "partner": st.column_config.TextColumn(T("o_partner")),
+                                    "type": st.column_config.SelectboxColumn(T("o_type"), options=list(olab.values())),
+                                    "amount": amount_col(T("o_amount")),
+                                    "note": st.column_config.TextColumn(T("o_note"), width="large")})
+    unread(recs, "amount")
 
 
 # ---------------------------------------------------------------- reports
@@ -2388,16 +2411,17 @@ def quote_items(d: dict, g: int) -> None:
     q["currency"] = c1.selectbox(T("qt_currency"), curs, index=curs.index(q.get("currency")) if q.get("currency") in curs else 0,
                                  key=k, label_visibility="collapsed")
     q["vat"] = c2.toggle(T("qt_vat"), value=bool(q.get("vat", True)), key=wkey("pg_w", "qvat"))
-    table_box("pg_w", st, "quote", lambda data: (data.get("quote") or {}).get("items") or [],
-              ["id", "cat", "item", "spec", "qty", "unit", "price", "note"], quote_to_doc(g),
-              num_rows="dynamic", hide_index=True, width="stretch",
-              column_config={"id": None, "cat": st.column_config.TextColumn(T("qt_cat"), width="small"),
-                             "item": st.column_config.TextColumn(T("qt_item"), width="large"),
-                             "spec": st.column_config.TextColumn(T("qt_spec"), width="small"),
-                             "qty": st.column_config.NumberColumn(T("qt_qty"), width="small"),
-                             "unit": st.column_config.TextColumn(T("qt_unit"), width="small"),
-                             "price": st.column_config.NumberColumn(T("qt_price"), format="localized"),
-                             "note": st.column_config.TextColumn(T("qt_note"), width="medium")})
+    recs = table_box("pg_w", st, "quote", lambda data: [{**x, "price": num_text(x.get("price"))} for x in (data.get("quote") or {}).get("items") or []],
+                     ["id", "cat", "item", "spec", "qty", "unit", "price", "note"], quote_to_doc(g),
+                     num_rows="dynamic", hide_index=True, width="stretch",
+                     column_config={"id": None, "cat": st.column_config.TextColumn(T("qt_cat"), width="small"),
+                                    "item": st.column_config.TextColumn(T("qt_item"), width="large"),
+                                    "spec": st.column_config.TextColumn(T("qt_spec"), width="small"),
+                                    "qty": st.column_config.NumberColumn(T("qt_qty"), width="small"),
+                                    "unit": st.column_config.TextColumn(T("qt_unit"), width="small"),
+                                    "price": amount_col(T("qt_price"), width=130),
+                                    "note": st.column_config.TextColumn(T("qt_note"), width="medium")})
+    unread(recs, "price")
     sub, vat, tot = docgen.quote_totals(q)
     cur = q["currency"]
     unit = docgen.CURRENCY.get(cur, ("", ""))[0 if lang() == "ko" else 1]
@@ -2513,24 +2537,24 @@ def gov_front_box(r: dict, d: dict) -> dict:
 def spend_rows(d: dict):
     def rows_of(data: dict) -> list[dict]:
         spend = data.get("spend") or {}
-        return [{"id": it.get("id"), "item": it.get("item") or it.get("cat") or "", "budget": it["amount"],
-                 "spent": spend.get(it.get("id"))} for it in docgen.quote_lines(d.get("quote") or {})]
+        return [{"id": it.get("id"), "item": it.get("item") or it.get("cat") or "", "budget": num_text(it["amount"]),
+                 "spent": num_text(spend.get(it.get("id")))} for it in docgen.quote_lines(d.get("quote") or {})]
     return rows_of
 
 
 def spend_to_doc(data: dict, recs: list[dict]) -> None:
-    data["spend"] = {r_["id"]: num(r_.get("spent")) for r_ in recs if r_.get("id") and num(r_.get("spent")) is not None}
+    data["spend"] = {r_["id"]: amount(r_.get("spent")) for r_ in recs if r_.get("id") and amount(r_.get("spent")) is not None}
 
 
 def spend_box(d: dict) -> None:
     if not docgen.quote_lines(d.get("quote") or {}):
         return
     ui.head(T("gv_spend"), T("gv_spend_cap"))
-    table_box("rp_w", st, "spend", spend_rows(d), ["id", "item", "budget", "spent"], spend_to_doc,
-              num_rows="fixed", hide_index=True, width="stretch",
-              column_config={"id": None, "item": st.column_config.TextColumn(T("qt_item"), disabled=True, width="large"),
-                             "budget": st.column_config.NumberColumn(T("gv_budget"), disabled=True, format="localized"),
-                             "spent": st.column_config.NumberColumn(T("gv_spent"), format="localized", min_value=0)})
+    recs = table_box("rp_w", st, "spend", spend_rows(d), ["id", "item", "budget", "spent"], spend_to_doc,
+                     num_rows="fixed", hide_index=True, width="stretch",
+                     column_config={"id": None, "item": st.column_config.TextColumn(T("qt_item"), disabled=True, width="large"),
+                                    "budget": amount_col(T("gv_budget"), disabled=True), "spent": amount_col(T("gv_spent"))})
+    unread(recs, "spent")
 
 
 def tab_report(pid: str, d: dict, g: int):

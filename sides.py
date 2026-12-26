@@ -673,7 +673,7 @@ def partners_left(ev: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- screen
-def _rows_table(eid: str, f: str, cols: list[str], show, keep, config: dict, need: str) -> None:
+def _rows_table(eid: str, f: str, cols: list[str], show, keep, config: dict, need: str) -> list[dict]:
     """A table over the {id: row} dict `f` of an event. show(row) -> cells, keep(cells) -> row fields; a row
     without its `need` cell is dropped."""
     p, g = P(), ss()["pg_w"].gen
@@ -699,8 +699,8 @@ def _rows_table(eid: str, f: str, cols: list[str], show, keep, config: dict, nee
                 o = top
             out[rid] = {**(old.get(rid) or {}), **new, "o": o}
         ev[f] = out
-    p.table_box("pg_w", st, f"side_{eid}_{f}", rows_of, ["id"] + cols, to_doc, num_rows="dynamic", hide_index=True,
-                width="stretch", placeholder="", column_config={"id": None, **config})
+    return p.table_box("pg_w", st, f"side_{eid}_{f}", rows_of, ["id"] + cols, to_doc, num_rows="dynamic", hide_index=True,
+                       width="stretch", column_config={"id": None, **config})
 
 
 def _paste_box(pid: str, eid: str | None) -> None:
@@ -823,17 +823,21 @@ def budget_view(pid: str, d: dict, eid: str, ev: dict) -> None:
         _starter(eid, "costs", "b_fill_cap")
     lab = {k: p.L2(v) for k, v in COST.items()}
     inv = {v: k for k, v in lab.items()}
-    _rows_table(eid, "costs", ["item", "est", "act", "status", "vendor", "note"],
-                lambda r: {"item": r.get("item"), "est": r.get("est"), "act": r.get("act"),
-                           "status": lab.get(r.get("status") or "", ""), "vendor": r.get("vendor"), "note": r.get("note")},
-                lambda r: {"item": p.txt(r.get("item")), "est": p.num(r.get("est")), "act": p.num(r.get("act")),
-                           "status": inv.get(p.txt(r.get("status")), ""), "vendor": p.txt(r.get("vendor")), "note": p.txt(r.get("note"))},
-                {"item": st.column_config.TextColumn(T("c_item"), width="medium"),
-                 "est": st.column_config.NumberColumn(f"{T('c_est')} ({cur})", format="localized", min_value=0),
-                 "act": st.column_config.NumberColumn(f"{T('c_act')} ({cur})", format="localized", min_value=0),
-                 "status": st.column_config.SelectboxColumn(T("c_status"), options=[v for v in lab.values() if v], width="small"),
-                 "vendor": st.column_config.TextColumn(T("c_vendor"), width="medium"), "note": st.column_config.TextColumn(T("c_note"), width="medium")},
-                "item|est|act")
+
+    def show(r: dict) -> dict:
+        return {"item": r.get("item"), "est": p.num_text(r.get("est")), "act": p.num_text(r.get("act")),
+                "status": lab.get(r.get("status") or "", ""), "vendor": r.get("vendor"), "note": r.get("note")}
+
+    def keep(r: dict) -> dict:
+        return {"item": p.txt(r.get("item")), "est": p.amount(r.get("est")), "act": p.amount(r.get("act")),
+                "status": inv.get(p.txt(r.get("status")), ""), "vendor": p.txt(r.get("vendor")), "note": p.txt(r.get("note"))}
+    recs = _rows_table(eid, "costs", ["item", "est", "act", "status", "vendor", "note"], show, keep,
+                       {"item": st.column_config.TextColumn(T("c_item"), width="medium"),
+                        "est": p.amount_col(f"{T('c_est')} ({cur})"), "act": p.amount_col(f"{T('c_act')} ({cur})"),
+                        "status": st.column_config.SelectboxColumn(T("c_status"), options=[v for v in lab.values() if v], width="small"),
+                        "vendor": st.column_config.TextColumn(T("c_vendor"), width="medium"),
+                        "note": st.column_config.TextColumn(T("c_note"), width="medium")}, "item|est|act")
+    p.unread(recs, "est", "act")
     st.caption(T("b_help"))
     b = budget_of(ev)
     c = st.columns([1, 2.6], vertical_alignment="center")

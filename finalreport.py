@@ -162,6 +162,7 @@ COUNTS = {
               ("deals", "계약 추진액(USD)", "Deals under way (USD)"), ("note", "비고", "Notes")],
 }
 TYPED = ("item", "note")                      # the columns that hold words, not numbers
+MONEY = ("value", "deals")                    # the ones that hold amounts
 COUNTS_IN = {"f_mentoring": "mentoring", "f_attendance": "attendance", "f_booth": "booth"}
 
 WORKSHOP = re.compile(r"워크숍|워크샵|교육|세미나|특강|클리닉|강연|패널|workshop|seminar|clinic|lecture|panel|bootcamp", re.I)
