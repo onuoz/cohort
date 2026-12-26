@@ -3053,10 +3053,10 @@ def make_schedule(cfg, slots, startups, hosts, last: bool) -> bool | None:
         "born": int(_time.time()), "cfg": asdict(cfg), "s_df": s.s_df.copy(), "h_df": s.h_df.copy(),
         "packing": s.packing_mode, "status": "OPTIMAL" if res.sure else "FEASIBLE", "hash": frames_hash(cfg, s.s_df, s.h_df),
         "issues": validate(cfg, slots, startups, hosts, res.meetings, s.packing_mode, res.polish),
-        "made": {"n": len(res.meetings), "polish": len(res.polish), "again": bool(r), "same": len(now & was),
-                 "who": [sorted({i.split("|", 1)[x] for i in moved}) for x in (0, 1)],
-                 "dropped": [f"{m.startup} · {m.host} ({day_text(cfg, min(m.day, len(cfg.days) - 1), True)} {fmt(m.start)})" for m in res.dropped]},
     }
+    s.made = {"of": (s.get("event_id"), s.result["born"]), "n": len(res.meetings), "polish": len(res.polish), "again": bool(r),
+              "same": len(now & was), "who": [sorted({i.split("|", 1)[x] for i in moved}) for x in (0, 1)],
+              "dropped": [f"{m.startup} · {m.host} ({day_text(cfg, min(m.day, len(cfg.days) - 1), True)} {fmt(m.start)})" for m in res.dropped]}
     return True
 
 
@@ -3070,7 +3070,6 @@ def cb_schedule_back():
     back, s.result["id"] = s.before, int(_time.time() * 1000)
     s.before = {"event": back["event"], "result": s.result, "marks": {}, "undone": not back.get("undone")}
     s.result = {**back["result"], "id": int(_time.time() * 1000) + 1, "version": f"py-back-{int(_time.time() * 1000)}"}
-    s.result.pop("made", None)
     for k, held in back["marks"].items():
         marks()[k].update(held)
     s.flash = ("success", T("gen_redone" if back.get("undone") else "gen_undone"))
@@ -3150,7 +3149,8 @@ def outdated(r: dict) -> bool:
 
 def schedule_card(r: dict, slots: list[Slot], coming: list[Party], there: list[Party], cfg: EventConfig) -> None:
     """What the schedule gives everybody and, after a press, what it changed and the way back."""
-    s, made = ss(), r.get("made") or {}
+    s = ss()
+    made = s.made if s.get("made") and s.made["of"] == (s.get("event_id"), r.get("born")) else {}   # also after a look at another page
     n_of = Counter(m[f] for m in r["meetings"] for f in ("startup", "host"))
 
     def span(ps: list[Party]) -> str:
@@ -5327,7 +5327,7 @@ def trouble(e: Exception) -> None:
 
 def cb_fresh():
     """Read the open event and the lists from the database again."""
-    for k in ("event_id", "result", "pending_reload", "go", "before", "dir_df", "dir_base"):
+    for k in ("event_id", "result", "pending_reload", "go", "before", "made", "dir_df", "dir_base"):
         ss().pop(k, None)
 
 
