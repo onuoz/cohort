@@ -282,13 +282,6 @@ S = {
     "on_pick": ("Event on this screen", "이 화면에 띄울 행사"),
     "on_first": ("The meetings of the day show up here once the event has a schedule.", "일정을 만들면 그날의 미팅이 여기에 나와요."),
     "on_open": ("Open Business matching", "비즈매칭 열기"),
-    "on_taken": ("{who} was just taken by another table. Please pick someone else.",
-                 "{who}은(는) 방금 다른 테이블에 들어갔어요. 다른 팀을 골라 주세요."),
-    "on_gone": ("That meeting was already changed on another device.", "그 미팅은 다른 기기에서 이미 바뀌었어요."),
-    "on_noprog": ("Link this event to a program first (Programs, Overview tab).",
-                  "먼저 프로그램의 개요 탭에서 이 행사를 연결해 주세요."),
-    "on_keep": ("That result has a note or an amount. Delete it in the program.",
-                "메모나 금액이 적힌 성과라 프로그램 화면에서 지워 주세요."),
     "dir_title": ("Companies", "회사 정보"),
     "dir_cap": ("One place for every startup and partner. Programs, reports and business matching all use what is "
                 "here, so you only type it once.",

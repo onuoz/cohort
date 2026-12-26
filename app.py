@@ -2438,7 +2438,9 @@ def autosave(settings: bool = True):
         v = S.save(eid, d["config"]["name"], txt, ss().ev_version, me())
         if v:
             ss().ev_version, ss().saved_hash, ss().ev_by, ss().ev_at = v, h, me(), _time.time()
-            ss().ev_base = json.loads(txt)
+            ss().ev_base, ss().on_tries = json.loads(txt), 0
+        elif not settings and floor_again():
+            st.rerun()
         else:
             again = merge_save(S, eid, json.loads(txt), h)
     cur, old = items_map(), ss().get("items_synced", {})
@@ -2449,6 +2451,20 @@ def autosave(settings: bool = True):
         ss().items_synced = cur
     if again:   # after the statuses are saved: opening the event again reads them back
         st.rerun()
+
+
+def floor_again() -> bool:
+    """On the floor, when somebody else saved first: the steps of this run are taken back and done again on the new version,
+    where each one fits or is refused as a whole. After three tries in a row the two versions are merged instead."""
+    s = ss()
+    batch, s.on_batch = s.get("on_batch") or [], []
+    s.on_tries = s.get("on_tries", 0) + 1
+    if not batch or s.on_tries > 3:
+        s.on_tries = 0
+        return False
+    s.on_done, s.on_refused = [i for i in s.on_done if i not in batch], [x for x in s.on_refused if x[0] not in batch]
+    s.pending_reload = ("again", "")
+    return True
 
 
 def merge_save(S: Store, eid: str, mine: dict, h: str) -> bool:
@@ -5333,15 +5349,15 @@ def onsite_program(eid: str, startup: str = "") -> str | None:
 
 
 def onsite_outcome(eid: str, op: dict, cfg: EventConfig) -> str | None:
-    """Add or take back one line of the program's outcome log. Returns a message key when it could not."""
+    """Add or take back one line of the program's outcome log. Returns why when it could not."""
     docs, (startup, host) = programs.Docs(), op["mid"].split("|", 1)
     pid = onsite_program(eid, startup)
     if not pid:
-        return "on_noprog"
+        return "noprog"
     for _ in range(4):   # somebody may be saving the same program right now: read again and retry
         d, v, _m = docs.get("program", pid)
         if not d:
-            return "on_noprog"
+            return "noprog"
         outs = d.get("outcomes") or []
         same = [o for o in outs if norm(o.get("startup")) == norm(startup) and norm(o.get("partner")) == norm(host)
                 and o.get("type") == op["type"]]
@@ -5351,13 +5367,13 @@ def onsite_outcome(eid: str, op: dict, cfg: EventConfig) -> str | None:
             outs = outs + [{"id": programs.new_id("o"), "date": now_for(cfg).date().isoformat(), "startup": startup,
                             "partner": host, "type": op["type"], "amount": None, "note": ""}]
         elif any(o.get("note") or o.get("amount") for o in same):
-            return "on_keep"
+            return "keep"
         else:
             outs = [o for o in outs if o not in same]
         d["outcomes"] = outs
         if docs.put("program", pid, d, v, name=d.get("name", "")) is not None:
             return None
-    return "on_gone"
+    return "gone"
 
 
 def day_word(labels: list[str], day: int) -> str:
@@ -5404,7 +5420,7 @@ def onsite_away(r: dict, cfg: EventConfig, side: str, name: str, day: int, frm: 
 
 def onsite_edit(r: dict, op: dict, cfg: EventConfig, slots: list[Slot]) -> tuple[str, str] | None:
     """One change from the floor, all of it or nothing: meetings taken out, moved or put in, statuses, who cannot come.
-    Returns (message key, name) when the schedule has moved on meanwhile and the change does not fit any more."""
+    Returns (why, name) when the schedule has moved on meanwhile and the change does not fit any more."""
     def mid(m: dict) -> str:
         return f"{m['startup']}|{m['host']}"
 
@@ -5415,19 +5431,19 @@ def onsite_edit(r: dict, op: dict, cfg: EventConfig, slots: list[Slot]) -> tuple
         not any(i in here for i in out if i not in {a[0] for a in add})   # the answer to an earlier send got lost on the way
     if not sent_before:
         if any((here.get(i) or {}).get("k") != k for i, k in out.items()):
-            return "on_gone", ""
+            return "gone", ""
         rest = [m for i, m in here.items() if i not in out]
         polish = [p for p in r.get("polish", []) if [p["startup"], p["k"]] not in (op.get("polDel") or [])]
         for i, k, table, lock in add:
             if k not in rounds:
-                return "on_gone", ""
+                return "gone", ""
             startup, host = i.split("|", 1)
             for x in rest:
                 if mid(x) == i or (x["k"] == k and (x["startup"] == startup or x["host"] == host or x["table"] == table)):
-                    who = startup if x["startup"] == startup else host if x["host"] == host else f"{T('nm_table')} {table}"
-                    return "on_taken", who
+                    who = startup if x["startup"] == startup else host if x["host"] == host else ""
+                    return ("taken", who) if who else ("full", str(table))
             if any(p["k"] == k and p["startup"] == startup for p in polish):
-                return "on_taken", startup
+                return "taken", startup
             z = rounds[k]
             rest.append(asdict(Meeting(z.day, k, z.start, z.end, startup, host, int(table), bool(lock))))
         for startup, k in op.get("polAdd") or []:
@@ -5452,6 +5468,7 @@ def onsite_edit(r: dict, op: dict, cfg: EventConfig, slots: list[Slot]) -> tuple
 def onsite_apply(r: dict, cfg: EventConfig, slots, val) -> bool:
     """Do the steps the phone sent that are not done yet. True when the schedule may have changed."""
     done, refused, moved = ss().setdefault("on_done", []), ss().setdefault("on_refused", []), False
+    batch = ss().on_batch = []   # the changes to the schedule in this run, see floor_again
     for op in (val or {}).get("ops", []) if isinstance(val, dict) else []:
         if op.get("id") in done or op.get("ev") != str(ss().get("event_id") or "current"):
             continue
@@ -5463,9 +5480,9 @@ def onsite_apply(r: dict, cfg: EventConfig, slots, val) -> bool:
             bad = bad and (bad, "")
         else:
             bad, moved = onsite_edit(r, op, cfg, slots), True
+            batch.append(op["id"])
         if bad:
-            refused.append(op["id"])
-            ss().flash = ("warning", T(bad[0], who=bad[1]) if bad[0] == "on_taken" else T(bad[0]))
+            refused.append([op["id"], *bad])   # the screen takes it back and says why
     del done[:-400], refused[:-100]
     if moved:
         r["meetings"].sort(key=lambda m: (m["k"], m["table"]))
@@ -5638,7 +5655,7 @@ def ensure_event(floor: bool = False) -> None:
                 ss().flash = ("warning", msg)
             elif pend[0] == "merged":
                 st.toast(T("ws_merged"))
-            elif pend[1] != me():
+            elif pend[0] == "remote" and pend[1] != me():
                 st.toast(msg)
         if not ss().get("event_id"):
             evs = S.list_events()

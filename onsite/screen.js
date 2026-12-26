@@ -18,7 +18,7 @@
   const nick = (sd, n) => (D.lang === "ko" && contact(sd, n).kr) || n;                      // the name people here call it by
   const full = (sd, n) => { const k = nick(sd, n); return esc(k) + (k !== n ? "<i>" + esc(n) + "</i>" : ""); };
   const tb = (n) => D.names.table + " " + n, dayOf = (d) => (D.days[d] || {}).short || "", meet = (id) => S.meetings.find((m) => m.id === id);
-  const live = () => !D.ro || !!practice;
+  const live = () => !D.ro || !!practice, openSeats = (n) => n + (n > 1 ? " open seats" : " open seat");
 
   function clock() {
     if (practice) return practice.now;
@@ -61,6 +61,14 @@
     else { step(e.back); keep(); note(T("되돌렸어요", "Undone")); }
   }
   const note = (text) => { toast = { text: text, until: Date.now() + 5000 }; };
+  // why the server did not take a step: it is gone from the screen then
+  const WHY = {
+    taken: (w) => { const n = D.co.host[w] ? nick("host", w) : nick("startup", w); return T(jo(n, "이", "가") + " 방금 다른 테이블에 들어가서 저장하지 않았어요. 다시 골라 주세요.", n + " was just taken by another table, so this was not saved. Please pick again."); },
+    full: (t) => T(jo(tb(t), "은", "는") + " 방금 다른 기기에서 먼저 채웠어요.", tb(t) + " was just filled on another device."),
+    gone: () => T("다른 기기에서 먼저 바꾼 미팅이라 저장하지 않았어요. 다시 해 주세요.", "Another device changed that meeting first, so this was not saved. Please do it again."),
+    noprog: () => T("성과를 적으려면 먼저 프로그램의 개요 탭에서 이 행사를 연결해 주세요.", "Link this event to a program first (Programs, Overview tab)."),
+    keep: () => T("메모나 금액이 적힌 성과라 프로그램 화면에서 지워 주세요.", "That result has a note or an amount. Delete it in the program."),
+  };
   const pending = () => log.reduce((n, e) => n + e.tell.filter((t) => !t.told).length, 0);
 
   // ---------------- small parts ----------------
@@ -109,7 +117,7 @@
       const l = here.map((x) => x.table).join(", ");
       return { hot: true, b: T(jo(D.names.table + " " + l, "이", "가") + " 비었어요", D.names.table + " " + l + (here.length > 1 ? " are open" : " is open")), s: T("눌러서 채우기", "Press to fill"), open: here };
     }
-    if (open.length) return { hot: true, b: T("빈자리 " + open.length + "개", open.length + " open seats"), s: T("눌러서 채우기", "Press to fill them"), open: open };
+    if (open.length) return { hot: true, b: T("빈자리 " + open.length + "개", openSeats(open.length)), s: T("눌러서 채우기", "Press to fill"), open: open };
     if (ph === "now") return { b: T(fmt(f.start) + " 미팅 중", fmt(f.start) + " round is on"), s: T(Math.ceil(f.end - now.min) + "분 남았어요", Math.ceil(f.end - now.min) + " min left") };
     if (ph === "past") return { b: T("행사가 끝났어요", "The event is over"), s: title };
     const today = (D.days[f.day] || {}).date === now.date, first = !D.slots.some((x) => x.day === f.day && x.k < f.k);
@@ -198,7 +206,7 @@
     fill: (v) => {
       const l = openings().filter((x) => D.slots[x.k].day === focus().day); v.plan = R.plan(D, R.copy(S), l);
       const n = v.plan.filter((x) => x.c).length;
-      return head(T("빈자리 " + l.length + "개", l.length + " open seats"), n ? T("이렇게 채우면 어떨까요? 한 줄을 누르면 다른 곳도 고를 수 있어요.", "A suggestion. Press a line to pick somebody else.") : T("지금은 들어갈 수 있는 곳이 없어요.", "Nobody is free for these."))
+      return head(T("빈자리 " + l.length + "개", openSeats(l.length)), n ? T("이렇게 채우면 어떨까요? 한 줄을 누르면 다른 곳도 고를 수 있어요.", "A suggestion. Press a line to pick somebody else.") : T("지금은 들어갈 수 있는 곳이 없어요.", "Nobody is free for these."))
         + '<ul class="lines">' + v.plan.map((x) => plan(x, "seat")).join("") + "</ul>" + (n ? "<br>" + btn(T(n + "자리 모두 채우기", "Fill " + n), "fillall", { c: "b pri wide" }) : "")
         + '<div class="ends">' + btn(T("모두 비워 두기", "Leave them open"), "leaveall", { c: "link dim" }) + "</div>";
     },
@@ -455,14 +463,16 @@
 
   window.addEventListener("message", (e) => {
     const msg = e.data, d = msg && msg.type === "streamlit:render" && msg.args && msg.args.data; if (!d) return;
-    lost = false; const first = !D || D.ev !== d.ev, got = R.read(d), known = new Set(d.done || []), bad = new Set(d.refused || []);
+    lost = false; const first = !D || D.ev !== d.ev, got = R.read(d), known = new Set(d.done || []), no = new Map((d.refused || []).map((x) => [x[0], x])), bad = queue.map((q) => no.get(q.op.id)).filter(Boolean);
     if (first) {                             // the event was opened: what was still on its way when the page closed goes on
       D = got.D; queue = []; log = []; left = {}; redo = {}; practice = at = toast = null; stack = []; $("q").value = "";
       try { const k = JSON.parse(localStorage.getItem(store()) || "{}"); queue = d.ro ? [] : (k.queue || []).filter((q) => Date.now() - q.at < 864e5); log = (k.log || []).filter((x) => Date.now() - x.at < 5 * 864e5 && x.tell.every((t) => t.items)); left = k.left || {}; } catch (x) { /* private window */ }
     }
     const lang = D.lang; D = got.D; REAL = got.st;
     queue = queue.filter((q) => !known.has(q.op.id));
-    if (!practice) { if (bad.size) log = log.filter((x) => !bad.has(x.id)); keep(); rebuild(); }
+    log = log.filter((x) => !no.has(x.id));
+    if (bad.length) note(WHY[bad[0][1]](bad[0][2]));
+    if (!practice) { keep(); rebuild(); }
     if (first && queue.length) push();
     document.documentElement.lang = D.lang; if (lang !== D.lang) shown = {};
     if (d.drill && d.drill !== drill) { drill = d.drill; if (!practice) A.practice(); }   // "practice" was pressed on another page
