@@ -163,6 +163,10 @@ Speed: the company list and profile rerun on their own, a program draws only its
 browser keeps, and nothing greys out while the page updates (a thin line at the top shows anything slower than half
 a second).
 
+Settings that are saved never live in a Streamlit box: Streamlit forgets what a box held once its page is left, and a
+background refresh can then bring back an older value. `box("name")` in `app.py` ties a box to the event's own value and
+writes back only what somebody typed or pressed. Use it for every new event setting.
+
 ## Companies and business matching
 
 The other two pages in the top bar.
@@ -238,6 +242,7 @@ becomes a new field.
   - **Soft**: gaps are allowed but penalised.
 - Objective, in this order: total meetings, then priority startups, then fairness (concave reward, so every startup gets its 2nd meeting before anyone gets a 5th), then earlier slots.
 - **Re-plan mode**: in the middle of an event, keeps every meeting that is already Ongoing, Done or No-Show, and reschedules the rest.
+- When the times of the day are changed after a schedule was made, the schedule stays on screen as it was made, with a note, until it is generated again.
 
 **Tab 3. Results & Live Board**
 - **Drag-and-drop board.** Drag any meeting to another table or time. It snaps onto the cell under the pointer, and a preview tells you what will happen before you let go:
