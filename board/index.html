@@ -89,14 +89,15 @@ table.g{border-collapse:separate;border-spacing:0;width:100%;min-width:var(--w,0
  transition:transform .16s cubic-bezier(.2,.8,.2,1),box-shadow .16s,opacity .16s}
 .chip::before{content:"";position:absolute;left:4px;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--c,#C7C7CC)}
 .chip:hover{box-shadow:0 2px 10px rgba(0,0,0,.12)}
-.chip b,.chip .h{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip b,.chip .h,.chip .st{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip b{font-size:13px;font-weight:600;line-height:1.2}
 .cell .chip b,.cell .chip.short .h{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
 .cell .chip.short .h{line-height:1.22}
 .cell .chip:has(.st) :is(b,.h){-webkit-line-clamp:1}
+.nb{white-space:nowrap}
 .pri{font-style:normal;font-weight:400;font-size:10px;color:var(--dim);margin-left:4px;vertical-align:1px}
 .chip .h{font-size:12px;color:var(--mut)}
-.chip .st{font-size:11px;font-weight:600;color:var(--cob);white-space:nowrap}
+.chip .st{font-size:11px;font-weight:600;color:var(--cob)}
 .chip .st.No-Show{color:var(--red)}
 .chip.done{opacity:.5}
 .chip.ns{background:#F4F4F6}
@@ -255,7 +256,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
       "Scheduled": "예정", "Ongoing": "진행 중", "Done": "완료", "No-Show": "노쇼",
       "Undo": "되돌리기", "Undone": "되돌렸어요", "{0} clash": "충돌 {0}건", "{0} clashes": "충돌 {0}건",
       "Show attendance notes": "참석 메모 보기", "Hide attendance notes": "참석 메모 숨기기", "Now {0}": "지금 {0}",
-      "{0} can step in": "대신 {0}곳", "{0} more": "외 {0}곳", "Show less": "접기", "note": "메모",
+      "{0} can step in": "노쇼 · 대신 {0}곳", "{0} more": "외 {0}곳", "Show less": "접기", "note": "메모",
       "Unplaced": "미배정", "Earlier rounds, {0} to {1}": "지난 시간 보기 ({0}~{1})", "Hide earlier rounds": "지난 시간 접기",
       "Press Edit at the top to change the schedule": "일정을 바꾸려면 위의 편집을 눌러 주세요",
       "Drag a meeting here to unschedule it": "미팅을 여기로 끌어오면 일정에서 빠져요",
@@ -594,23 +595,24 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
 
   // ---------------- render ----------------
   const ruler = document.createElement("canvas").getContext("2d"), wide = {};
-  function oneLine(name, less) {     // the name takes one line of its cell (less: what a sign beside it needs), so its partner may have two
-    const s = nick(name);
-    if (!wide[s]) { ruler.font = "600 13px " + getComputedStyle(document.body).fontFamily; wide[s] = ruler.measureText(s + ((D.startups[name] || {}).priority ? " ★" : "")).width + 3; }
-    return wide[s] <= room - less;
+  function oneLine(s, less) {        // the size at which a name takes one line of its cell, so its partner may have two (0: it needs two itself; less: what the signs beside it take)
+    if (!wide[s]) { ruler.font = "600 13px " + getComputedStyle(document.body).fontFamily; wide[s] = ruler.measureText(s).width + 3; }
+    const r = (room - less) / wide[s];
+    return r >= 1 ? 13 : r >= .8 && !/\s/.test(s) ? Math.floor(130 * r) / 10 : 0;      // a single word that is a letter too long gets smaller, it does not break in the middle
   }
   let room = 80;
   function stateHTML(s, more) {      // only what is out of the ordinary gets words
-    return s === "Ongoing" || s === "No-Show" ? '<span class="st ' + s + '">' + stName(s) + (more ? " · " + more : "") + "</span>" : "";
+    return s === "Ongoing" || s === "No-Show" ? '<span class="st ' + s + '">' + (more || stName(s)) + "</span>" : "";
   }
   function chipHTML(m, st, clashSet, hit, now) {
     const H_ = D.hosts[m.host] || { c: "#C7C7CC", t: "#F2F2F5", contact: "" };
-    const s = statusOf(m), bad = clashSet.has(m.id);
-    const cls = ["chip", oneLine(m.startup, m.lock || s === "Done" ? 12 : 0) ? "short" : "", hit ? "hit" : "", m.lock ? "pinned" : "", s === "No-Show" ? "ns" : "", s === "Done" ? "done" : "", s === "Ongoing" ? "ongoing" : "", bad ? "bad" : ""].join(" ");
+    const s = statusOf(m), bad = clashSet.has(m.id), star = s === "Done" ? "" : prio(m.startup);      // once it is over, only the check mark
+    const who = nick(m.startup), size = m.k == null ? 0 : oneLine(who, (star ? 15 : 0) + (m.lock || s === "Done" ? 12 : 0));
+    const cls = ["chip", size ? "short" : "", hit ? "hit" : "", m.lock ? "pinned" : "", s === "No-Show" ? "ns" : "", s === "Done" ? "done" : "", s === "Ongoing" ? "ongoing" : "", bad ? "bad" : ""].join(" ");
     const subs = s === "No-Show" && m.k != null ? startupSubs(st, m).filter((r) => !r.miss).length : 0;
     const title = [both(m.startup), [H_.contact, m.host].filter(Boolean).join(" · "), stName(s)].concat(bad ? meetingClash(st, m) : []).join("\n");
     return '<div class="' + cls + '" data-drag="m" data-id="' + esc(m.id) + '" style="--t:' + H_.t + ";--c:" + H_.c + '" title="' + esc(title) + '">'
-      + (m.lock ? PIN : s === "Done" ? CHECK : "") + "<b>" + esc(nick(m.startup)) + prio(m.startup) + '</b><span class="h">' + esc(m.host) + "</span>"
+      + (m.lock ? PIN : s === "Done" ? CHECK : "") + (size && size < 13 ? '<b style="font-size:' + size + 'px">' : "<b>") + (star ? esc(who.slice(0, -2)) + '<span class="nb">' + esc(who.slice(-2)) + star + "</span>" : esc(who)) + '</b><span class="h">' + esc(m.host) + "</span>"
       + ((now && s === "Ongoing") || (m.k == null && s === "No-Show") ? "" : stateHTML(s, subs ? tr("{0} can step in", subs) : "")) + "</div>";
   }
   function polHTML(p, clashSet, hit) {
