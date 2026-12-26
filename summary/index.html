@@ -159,6 +159,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     "no-show": "노쇼", "practices": "회 연습", "round": "차", "{0} meetings": "미팅 {0}개", "Table ": "테이블 ",
   };
   const tr = (s) => (D && D.lang === "ko" && KO[s]) || s;
+  const nick = (n) => (D.lang === "ko" && (((D.contacts || {}).startup || {})[n] || {}).kr) || n;      // the name people here call it by, as on the floor
   const trf = (s, v) => tr(s).replace("{0}", v);
   const fmt = (m) => { const t = Math.round(m * 60), h = Math.floor(t / 3600), mi = Math.floor((t % 3600) / 60), s = t % 60;
     return String(h).padStart(2, "0") + ":" + String(mi).padStart(2, "0") + (s ? ":" + String(s).padStart(2, "0") : ""); };
@@ -223,7 +224,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     const total = M.meetings.length, c = M.cnt;
     const pct = total ? Math.round(100 * (c.Done + c["No-Show"]) / total) : 0;
     const cell = (lab, num, dot, sub, st) => `<${st ? `button data-st="${st}" aria-pressed="${ui.only === st}" class="${ui.only === st ? "on" : ""}"` : "div"}><div class="lab">${dot ? `<i style="background:${dot}"></i>` : ""}${esc(lab)}</div><div class="num">${num}${sub ? `<small>${sub}</small>` : ""}</div></${st ? "button" : "div"}>`;
-    const share = (k) => total ? Math.round(100 * c[k] / total) + "%" : "";
+    const share = (k) => { const x = total ? 100 * c[k] / total : 0; return !total ? "" : (x >= 1 || !x ? Math.round(x) : Math.max(x, 0.1).toFixed(1)) + "%"; };      // a few of many are not 0%
     document.getElementById("kpis").innerHTML =
       `<div class="main"><div class="lab">${esc(tr("Meetings"))}</div><div class="num">${total}<small>${pct}% ${esc(tr("complete"))}</small></div>${bar(c, total)}</div>` +
       cell(tr("Done"), c.Done, DOT.Done, share("Done"), "Done") + cell(tr("Ongoing"), c.Ongoing, DOT.Ongoing, "", "Ongoing") +
@@ -246,7 +247,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     const note = (ends != null ? [trf("until {0}", fmt(ends))] : []).concat(nextT != null ? [`${tr("Next")} ${fmt(nextT)} ${trf("{0} meetings", nextN)}`] : []).join(" · ");
     el.innerHTML = `<div class="h">${esc(tr("Now"))}<small>${esc(note)}</small></div>` + (on.length ? `<div class="list">` + on.map((m) => {
       const h = H[m.host] || {};
-      return `<div class="on1" style="--c:${tone(h.color)}"><b>${esc(m.startup)}</b><span>${esc([m.host, h.contact].filter(Boolean).join(" · "))}</span><small>${esc(tr("Table "))}${m.table}</small></div>`;
+      return `<div class="on1" style="--c:${tone(h.color)}"><b>${esc(nick(m.startup))}</b><span>${esc([m.host, h.contact].filter(Boolean).join(" · "))}</span><small>${esc(tr("Table "))}${m.table}</small></div>`;
     }).join("") + `</div>` : `<div class="sub">${esc(tr("No meeting running right now."))}</div>`);
   }
 
@@ -285,7 +286,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
       return true;
     });
     const prog = (r) => r.ms.length ? (r.c.Done + r.c["No-Show"]) / r.ms.length : 1;
-    const byName = (a, b) => a.p.name.localeCompare(b.p.name);
+    const byName = (a, b) => nick(a.p.name).localeCompare(nick(b.p.name));
     const nextAt = (r) => { const u = r.ms.filter((m) => m.st === "Ongoing" || m.st === "Scheduled"); return u.length ? Math.min.apply(null, u.map((m) => m.day * 100000 + m.start)) : Infinity; };
     const sorters = {
       next: (a, b) => { const x = nextAt(a), y = nextAt(b); return x === y ? byName(a, b) : x < y ? -1 : 1; },
@@ -312,8 +313,8 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
       const p = r.p, n = r.ms.length;
       let name;
       if (S) {
-        name = `<div class="nm">${esc(p.name)}${p.priority ? `<span class="star" title="${esc(tr("Priority"))}">★</span>` : ""}</div>` +
-          (p.presenter ? `<div class="sub">${esc(p.presenter)}</div>` : "") + attendance(p.days);
+        name = `<div class="nm">${esc(nick(p.name))}${p.priority ? `<span class="star" title="${esc(tr("Priority"))}">★</span>` : ""}</div>` +
+          ((x) => (x ? `<div class="sub">${esc(x)}</div>` : ""))([nick(p.name) === p.name ? "" : p.name, p.presenter].filter(Boolean).join(" · ")) + attendance(p.days);
       } else {
         name = `<div class="nm"><span class="hc" style="background:${tone(p.color)}"></span>${esc(p.name)}</div>` +
           `<div class="sub">${esc([p.contact, p.kind].filter(Boolean).join(" · "))}</div>` +
@@ -325,7 +326,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
         const ms = r.ms.filter((m) => m.day === d && (!ui.only || m.st === ui.only)).sort(byLive);
         if (!ms.length) return `<div class="td" data-l="${esc(D.days[d].title)}"><span class="empty">${ui.only ? "" : p.days.indexOf(d) < 0 ? "–" : esc(tr("No meetings"))}</span></div>`;
         return `<div class="td" data-l="${esc(D.days[d].title)}"><div class="chips">` + ms.map((m) => {
-          if (!S) return chip(m, m.startup, "", R.match(m));
+          if (!S) return chip(m, nick(m.startup), "", R.match(m));
           const hh = D.hostsBy[m.host] || {};
           return chip(m, m.host, hh.contact || "", R.match(m));
         }).join("") + `</div></div>`;
@@ -375,8 +376,8 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     const it = D.byId[id]; if (!it) return;
     const cur = statuses[id];
     const head = it.kind === "p"
-      ? `<b>${esc(it.startup)}</b><span>${esc(tr("Practice"))} · ${esc(D.days[it.day].short)} ${fmt(it.start)}</span>`
-      : `<b>${esc(it.startup)} × ${esc(it.host)}</b><span>${esc(D.days[it.day].short)} ${fmt(it.start)} – ${fmt(it.end)} · ${esc(tr("Table "))}${it.table}</span>`;
+      ? `<b>${esc(nick(it.startup))}</b><span>${esc(tr("Practice"))} · ${esc(D.days[it.day].short)} ${fmt(it.start)}</span>`
+      : `<b>${esc(nick(it.startup))} × ${esc(it.host)}</b><span>${esc(D.days[it.day].short)} ${fmt(it.start)} – ${fmt(it.end)} · ${esc(tr("Table "))}${it.table}</span>`;
     menu.innerHTML = `<div class="mh">${head}${it.out ? `<span>${esc(tr("Somebody else has this seat now."))}</span>` : ""}</div>` + (it.out || D.ro ? "" :
       `<button data-s="" class="${cur ? "" : "cur"}"><i style="background:#D1D1D6"></i>${esc(tr("Auto (follows the clock)"))}</button>` +
       STATUSES.map((s) => `<button data-s="${s}" class="${cur === s ? "cur" : ""}"><i style="background:${DOT[s]}"></i>${esc(tr(s))}</button>`).join(""));

@@ -340,6 +340,8 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     const h = Math.round(!d ? 220 : mx === r ? 60 * (((g - b) / d + 6) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4));
     return { t: "hsl(" + h + " 62% 95%)", c: "hsl(" + h + " 52% " + Math.round(40 + ((mx + mn) / 2 - 0.75) * 110) + "%)" };
   }
+  const nick = (n) => (D.lang === "ko" && (((D.contacts || {}).startup || {})[n] || {}).kr) || n;      // the name people here call it by, as on the floor
+  const both = (n) => (nick(n) !== n ? nick(n) + " (" + n + ")" : n);
   const prio = (s) => ((D.startups[s] || {}).priority ? '<i class="pri" title="' + esc(tr("priority startup")) + '">★</i>' : "");
   function pairAt(st, s, h) {
     const m = st.meetings.find((x) => x.startup === s && x.host === h);
@@ -503,7 +505,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
       st.parked = st.parked.filter((m) => m.id !== A.id);
       if (target.type === "tray") {
         st.parked.push(Object.assign({}, A, { k: null, table: 0, lock: false }));
-        return { st: st, moved: moved, kind: "fit", reasons: [], text: tr("Unschedule {0} with {1}", A.startup, A.host) };
+        return { st: st, moved: moved, kind: "fit", reasons: [], text: tr("Unschedule {0} with {1}", nick(A.startup), A.host) };
       }
       const k = target.k, t = target.t;
       const a = Object.assign({}, A, { k: k, table: t, lock: !!A.lock });
@@ -529,7 +531,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
       });
       const reasons = meetingClash(st, a);
       const kind = reasons.length ? "clash" : moved.length ? "push" : "fit";
-      let text = tr("{0} with {1}", A.startup, A.host) + " → " + fmt(slotOf(k).start) + ", " + ((D.names && D.names.table) || "Table") + " " + t;
+      let text = tr("{0} with {1}", nick(A.startup), A.host) + " → " + fmt(slotOf(k).start) + ", " + ((D.names && D.names.table) || "Table") + " " + t;
       if (moved.length) text += "\n" + moved.map(movedText).join("\n");
       if (reasons.length) text += "\n" + reasons.join("\n");
       return { st: st, moved: moved, kind: kind, reasons: reasons, text: text, focus: a.id };
@@ -562,7 +564,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     });
     const reasons = polishClash(st, p2);
     const kind = reasons.length ? "clash" : moved.length ? "push" : "fit";
-    let text = tr("{0} pitch polishing → {1}", P.startup, fmt(slotOf(k).start));
+    let text = tr("{0} pitch polishing → {1}", nick(P.startup), fmt(slotOf(k).start));
     if (moved.length) text += "\n" + moved.map(movedText).join("\n");
     if (reasons.length) text += "\n" + reasons.join("\n");
     return { st: st, moved: moved, kind: kind, reasons: reasons, text: text, focus: p2.id };
@@ -593,8 +595,9 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
   // ---------------- render ----------------
   const ruler = document.createElement("canvas").getContext("2d"), wide = {};
   function oneLine(name, less) {     // the name takes one line of its cell (less: what a sign beside it needs), so its partner may have two
-    if (!wide[name]) { ruler.font = "600 13px " + getComputedStyle(document.body).fontFamily; wide[name] = ruler.measureText(name + ((D.startups[name] || {}).priority ? " ★" : "")).width + 3; }
-    return wide[name] <= room - less;
+    const s = nick(name);
+    if (!wide[s]) { ruler.font = "600 13px " + getComputedStyle(document.body).fontFamily; wide[s] = ruler.measureText(s + ((D.startups[name] || {}).priority ? " ★" : "")).width + 3; }
+    return wide[s] <= room - less;
   }
   let room = 80;
   function stateHTML(s, more) {      // only what is out of the ordinary gets words
@@ -605,16 +608,16 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     const s = statusOf(m), bad = clashSet.has(m.id);
     const cls = ["chip", oneLine(m.startup, m.lock || s === "Done" ? 12 : 0) ? "short" : "", hit ? "hit" : "", m.lock ? "pinned" : "", s === "No-Show" ? "ns" : "", s === "Done" ? "done" : "", s === "Ongoing" ? "ongoing" : "", bad ? "bad" : ""].join(" ");
     const subs = s === "No-Show" && m.k != null ? startupSubs(st, m).filter((r) => !r.miss).length : 0;
-    const title = [m.startup, [H_.contact, m.host].filter(Boolean).join(" · "), stName(s)].concat(bad ? meetingClash(st, m) : []).join("\n");
+    const title = [both(m.startup), [H_.contact, m.host].filter(Boolean).join(" · "), stName(s)].concat(bad ? meetingClash(st, m) : []).join("\n");
     return '<div class="' + cls + '" data-drag="m" data-id="' + esc(m.id) + '" style="--t:' + H_.t + ";--c:" + H_.c + '" title="' + esc(title) + '">'
-      + (m.lock ? PIN : s === "Done" ? CHECK : "") + "<b>" + esc(m.startup) + prio(m.startup) + '</b><span class="h">' + esc(m.host) + "</span>"
+      + (m.lock ? PIN : s === "Done" ? CHECK : "") + "<b>" + esc(nick(m.startup)) + prio(m.startup) + '</b><span class="h">' + esc(m.host) + "</span>"
       + ((now && s === "Ongoing") || (m.k == null && s === "No-Show") ? "" : stateHTML(s, subs ? tr("{0} can step in", subs) : "")) + "</div>";
   }
   function polHTML(p, clashSet, hit) {
     const n = (D.polPrior[p.startup] || 0) + 1, s = statusOf(p), who = (D.startups[p.startup] || {}).presenter;
     const cls = ["chip pol", hit ? "hit" : "", clashSet.has(p.id) ? "bad" : "", s === "No-Show" ? "ns" : "", s === "Done" ? "done" : "", s === "Ongoing" ? "ongoing" : ""].join(" ");
-    const tip = [p.startup, stName(s), p.note ? tr("Focus: {0}", p.note) : ""].concat(clashSet.has(p.id) ? polishClash(S, p) : []).filter(Boolean).join("\n");
-    return '<div class="' + cls + '" data-drag="p" data-id="' + esc(p.id) + '" title="' + esc(tip) + '">' + (s === "Done" ? CHECK : "") + "<b>" + esc(p.startup) + '</b><span class="h">'
+    const tip = [both(p.startup), stName(s), p.note ? tr("Focus: {0}", p.note) : ""].concat(clashSet.has(p.id) ? polishClash(S, p) : []).filter(Boolean).join("\n");
+    return '<div class="' + cls + '" data-drag="p" data-id="' + esc(p.id) + '" title="' + esc(tip) + '">' + (s === "Done" ? CHECK : "") + "<b>" + esc(nick(p.startup)) + '</b><span class="h">'
       + [n === 1 ? tr("1st") : n === 2 ? tr("2nd") : tr("{0}th", n), esc(who), p.note ? tr("note") : ""].filter(Boolean).join(" · ") + "</span>" + stateHTML(s) + "</div>";
   }
   function render() {
@@ -671,7 +674,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
       const waiting = waitingAt(st, r.k), offW = waiting.off, wopen = openWait.has(r.k), ws = few(waiting, (w) => w.s, 2, wopen);
       const stagH = (w, off) => '<span class="stag' + (off ? " off" : "") + (F && F.has(w.s) ? " hit" : "") + '" data-stag="' + esc(w.s) + '" data-k="' + r.k + '" title="'
         + esc(off ? (w.hosts.length ? tr("Outside the rules of: {0}", w.hosts.map((h) => h + " (" + whyNot(w.s, h) + ")").join(", ")) : tr("Already met or booked with every partner here"))
-                  : tr("Has not met: {0}", w.hosts.join(", "))) + '">' + esc(w.s) + (!off && w.hosts.length ? "<sup>" + w.hosts.length + "</sup>" : "") + "</span>";
+                  : tr("Has not met: {0}", w.hosts.join(", "))) + '">' + esc(nick(w.s)) + (!off && w.hosts.length ? "<sup>" + w.hosts.length + "</sup>" : "") + "</span>";
       const rest = waiting.length - ws.length + offW.length;
       row += '<td class="wait"><div class="stags">' + (waiting.length ? ws.map((w) => stagH(w)).join("")
         : '<span class="quiet">' + tr(Object.keys(D.startups).some((s) => D.startups[s].avail[r.k] && !b.s.has(s)) ? "No one new for the partners here" : "None (all in sessions)") + "</span>")
@@ -900,20 +903,20 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     let h = "";
     if (type === "m") {
       const why = item.k != null ? meetingClash(S, item) : [], who = (D.hosts[item.host] || {}).contact;
-      h += '<div class="t">' + esc(item.startup) + "<small>" + esc([item.host, who].filter(Boolean).join(" · ")) + "<br>"
+      h += '<div class="t">' + esc(both(item.startup)) + "<small>" + esc([item.host, who].filter(Boolean).join(" · ")) + "<br>"
         + (item.k != null ? fmt(slotOf(item.k).start) + " · " + esc((D.names && D.names.table) || "Table") + " " + item.table : tr("unplaced")) + "</small></div>";
       why.forEach((w) => (h += '<div class="why">' + esc(w) + "</div>"));
       if (item.k != null) {
         h += '<hr><button class="go1" data-mact="contact">' + tr("Contact both sides") + "</button>";
         if (!D.ro) h += '<button class="go1" data-mact="subs">' + tr("Find who steps in") + "</button><hr>" + states() + "<hr>";
-        h += '<button data-mact="focus">' + tr("Highlight {0}", esc(item.startup)) + "</button>";
+        h += '<button data-mact="focus">' + tr("Highlight {0}", esc(nick(item.startup))) + "</button>";
         if (!D.ro) h += '<button data-mact="partner">' + tr("Recommend startups for {0}", esc(item.host)) + "</button>"
           + '<button data-mact="pin">' + tr(item.lock ? "Unpin" : "Pin here") + "</button>"
           + '<button class="del" data-mact="park">' + tr("Unschedule") + "</button>";
       } else h += '<div class="why note">' + tr("Drag it onto a table to schedule it") + "</div>";
     } else {
       const who = (D.startups[item.startup] || {}).presenter;
-      h += '<div class="t">' + esc(item.startup) + "<small>" + tr("pitch polishing") + " · " + fmt(slotOf(item.k).start) + (who ? " · " + esc(who) : "") + "</small></div>";
+      h += '<div class="t">' + esc(both(item.startup)) + "<small>" + tr("pitch polishing") + " · " + fmt(slotOf(item.k).start) + (who ? " · " + esc(who) : "") + "</small></div>";
       if (item.note) h += '<div class="why note">' + esc(tr("Focus: {0}", item.note)) + "</div>";
       polishClash(S, item).forEach((w) => (h += '<div class="why">' + esc(w) + "</div>"));
       if (!D.ro) h += "<hr>" + states() + '<hr><button class="del" data-mact="delpol">' + tr("Remove this polishing slot") + "</button>";
@@ -1011,18 +1014,18 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     menuFor = { type: "subs", id: m.id, side: side };
     const box = document.createElement("div"); box.className = "menu pcard rcard"; box.id = "menu";
     const H_ = D.hosts[m.host] || {};
-    let x = '<div class="ph"><i style="background:' + (H_.c || "#C7C7CC") + '"></i><div><b>' + tr("Who steps in?") + "</b><small>" + esc(m.startup) + " × " + esc(m.host)
+    let x = '<div class="ph"><i style="background:' + (H_.c || "#C7C7CC") + '"></i><div><b>' + tr("Who steps in?") + "</b><small>" + esc(nick(m.startup)) + " × " + esc(m.host)
       + " · " + fmt(slotOf(m.k).start) + " · " + esc((D.names && D.names.table) || "Table") + " " + m.table + '</small></div><button class="x" data-pact="close" aria-label="' + tr("Close") + '"></button></div>';
-    x += '<div class="tabs"><button data-side="s" class="' + (side === "s" ? "on" : "") + '">' + '<span>' + tr("{0} cancelled", esc(m.startup)) + '</span></button>'
+    x += '<div class="tabs"><button data-side="s" class="' + (side === "s" ? "on" : "") + '">' + '<span>' + tr("{0} cancelled", esc(nick(m.startup))) + '</span></button>'
       + '<button data-side="h" class="' + (side === "h" ? "on" : "") + '">' + '<span>' + tr("{0} cancelled", esc(m.host)) + "</span></button></div>";
     const rowH_ = (name, left, why, r) => '<div class="row"><div><div class="nm">' + left + '</div><div class="why">' + why + '</div></div><button class="go" data-sub="' + esc(name) + '">' + tr(r.miss ? "Put in anyway" : "Put in") + "</button></div>";
-    const rowS = (r) => rowH_(r.s, esc(r.s), subTags(r, "s", m), r);
+    const rowS = (r) => rowH_(r.s, esc(both(r.s)), subTags(r, "s", m), r);
     const rowH = (r) => { const G = D.hosts[r.h]; return rowH_(r.h, '<span class="hd" style="background:' + G.c + '"></span>' + esc(r.h) + (G.contact ? "<small>" + esc(G.contact) + "</small>" : ""), subTags(r, "h", m), r); };
     const list = side === "s" ? subsS : subsH, rowF = side === "s" ? rowS : rowH;
     const ok = list.filter((r) => !r.miss), off = list.filter((r) => r.miss);
-    x += '<div class="lead">' + (side === "s" ? tr("Startups free now who have not met {0}. Best fit first.", esc(m.host)) : tr("Partners free now who have not met {0}. Best fit first.", esc(m.startup))) + "</div>";
+    x += '<div class="lead">' + (side === "s" ? tr("Startups free now who have not met {0}. Best fit first.", esc(m.host)) : tr("Partners free now who have not met {0}. Best fit first.", esc(nick(m.startup)))) + "</div>";
     x += '<div class="list">' + (ok.length ? ok.slice(0, 12).map(rowF).join("")
-      : '<div class="empty">' + (side === "s" ? tr("Nobody free right now has not met {0}.", esc(m.host)) : tr("No free partner right now has not met {0}.", esc(m.startup))) + "</div>") + "</div>";
+      : '<div class="empty">' + (side === "s" ? tr("Nobody free right now has not met {0}.", esc(m.host)) : tr("No free partner right now has not met {0}.", esc(nick(m.startup)))) + "</div>") + "</div>";
     if (off.length) x += fold(tr("Time works, rules do not"), off.length,
       '<div class="lead">' + tr("Free now and never met, but outside the partner's domain rules. Check with the partner before putting them in.") + "</div>"
       + '<div class="list">' + off.slice(0, 12).map(rowF).join("") + "</div>");
@@ -1115,7 +1118,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     if (want.length) x += '<div class="want">' + want.join("<br>") + "</div>";
     x += '</div><button class="x" data-pact="close" aria-label="' + tr("Close") + '"></button></div>';
     x += '<div class="stats"><span>' + tr("today") + " <b>" + P.todayN + "</b></span><span>" + tr("met") + " <b>" + P.met.length + "</b></span><span>" + tr("left") + " <b>" + P.left.length + "</b></span></div>";
-    const rowH = (r) => '<div class="row"><div><div class="nm">' + esc(r.s) + '</div><div class="why">' + whyTags(r, h) + "</div></div>"
+    const rowH = (r) => '<div class="row"><div><div class="nm">' + esc(both(r.s)) + '</div><div class="why">' + whyTags(r, h) + "</div></div>"
       + (D.ro ? "" : '<button class="go" data-padd="' + esc(r.s) + '"' + (r.spot.best ? "" : " disabled") + ">"
       + (r.spot.best ? fmt(slotOf(r.spot.best.k).start) + " " : "") + tr("Add") + "</button>") + "</div>";
     const rec = P.left.filter((r) => r.spot.n).slice(0, 5), rest = P.left.filter((r) => rec.indexOf(r) < 0);
@@ -1126,7 +1129,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
       '<div class="lead">' + tr("Free now and never met, but outside the partner's domain rules. Check with the partner before putting them in.") + "</div>"
       + '<div class="list">' + P.off.map(rowH).join("") + "</div>");
     if (P.met.length) x += fold(tr("Already meeting"), P.met.length,
-      '<div class="met">' + P.met.map((mm) => "<span>" + esc(mm.s) + " <small>" + esc(mm.when) + "</small></span>").join("") + "</div>");
+      '<div class="met">' + P.met.map((mm) => "<span>" + esc(nick(mm.s)) + " <small>" + esc(mm.when) + "</small></span>").join("") + "</div>");
     x += '<div class="pad"></div>';
     m.innerHTML = x;
     placeMenu(m, el);
@@ -1138,7 +1141,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     if (!sp.best) { toast(tr("No free time today"), true); return true; }
     // (startups outside the partner's rules can still be added by hand from the separate list)
     commit(addMeeting(S, s, h, sp.best.k, sp.best.t), { snap: [s + "|" + h] });
-    toast(tr("Added {0} at {1}", tr("{0} with {1}", s, h), fmt(slotOf(sp.best.k).start)));
+    toast(tr("Added {0} at {1}", tr("{0} with {1}", nick(s), h), fmt(slotOf(sp.best.k).start)));
     const anchor = document.querySelector('.tag[data-id="' + CSS.escape(h) + '"]') || document.getElementById("q");
     openPartner(h, anchor);
     return true;
@@ -1170,7 +1173,7 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     let h = '<div class="t">' + tr("New meeting · {0}", esc(pk.host)) + "<small>" + fmt(slotOf(pk.k).start) + " · " + esc((D.names && D.names.table) || "Table") + " " + pk.t
       + (H_.contact ? " · " + esc(H_.contact) : "") + "</small></div><div class=\"why note\">" + tr("Who meets {0}?", esc(pk.host)) + '</div><div class="pick">';
     pk.cands.forEach((c) => {
-      h += '<button data-pick="' + esc(c.name) + '">' + esc(c.name) + prio(c.name) + "<small>" + (c.pref ? tr("preferred") + " · " : "") + tr(c.n === 1 ? "{0} meeting" : "{0} meetings", c.n) + "</small></button>";
+      h += '<button data-pick="' + esc(c.name) + '">' + esc(both(c.name)) + prio(c.name) + "<small>" + (c.pref ? tr("preferred") + " · " : "") + tr(c.n === 1 ? "{0} meeting" : "{0} meetings", c.n) + "</small></button>";
     });
     m.innerHTML = h + "</div>";
     placeMenu(m, el);
@@ -1228,14 +1231,14 @@ details.fold[open]>summary .sec span:last-child::after{transform:rotate(45deg);v
     if (!F) { info.innerHTML = ""; return; }
     if (F.table) { info.innerHTML = "<b>" + tr("Table {0}", F.table) + "</b> · " + tr("{0} meetings", S.meetings.filter((m) => m.table === F.table).length); return; }
     if (!F.size) { info.textContent = tr("No match"); return; }
-    if (F.size > 1) { info.innerHTML = Array.from(F).slice(0, 6).map(esc).join(", ") + (F.size > 6 ? " …" : ""); return; }
+    if (F.size > 1) { info.innerHTML = Array.from(F).slice(0, 6).map((n) => esc(nick(n))).join(", ") + (F.size > 6 ? " …" : ""); return; }
     const name = Array.from(F)[0];
     const ms = S.meetings.filter((m) => m.startup === name || m.host === name).sort((a, b) => a.k - b.k);
     const ps = S.polish.filter((p) => p.startup === name);
     const n = nowInfo(), nxt = ms.find((m) => statusOf(m) === "Scheduled" && (n.cmp !== 0 || slotOf(m.k).start >= n.m));
-    info.innerHTML = "<b>" + esc(name) + "</b> · " + tr(ms.length === 1 ? "{0} meeting" : "{0} meetings", ms.length)
+    info.innerHTML = "<b>" + esc(both(name)) + "</b> · " + tr(ms.length === 1 ? "{0} meeting" : "{0} meetings", ms.length)
       + (ps.length ? " · " + tr("pitch polishing") + " " + ps.map((p) => fmt(slotOf(p.k).start)).join(", ") : "")
-      + (nxt ? " · " + tr("next {0}", fmt(slotOf(nxt.k).start) + " " + esc(nxt.startup === name ? nxt.host : nxt.startup)) : "");
+      + (nxt ? " · " + tr("next {0}", fmt(slotOf(nxt.k).start) + " " + esc(nxt.startup === name ? nxt.host : nick(nxt.startup))) : "");
     if (D.hosts[name]) info.innerHTML += ' <button class="btn" data-pcard="' + esc(name) + '">' + tr("Recommend startups for {0}", esc(name)) + "</button>";
   }
   qEl.addEventListener("input", () => { focusQ = qEl.value; render(); });
