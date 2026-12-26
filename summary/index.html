@@ -77,7 +77,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
 .prog .stack{margin-top:4px}
 
 /* a person's meetings, one line each: when, with whom */
-.chips{columns:250px;column-gap:10px;margin:-3px -8px}   /* in order of time, down and then across */
+.chips{columns:250px;column-gap:10px;margin:-3px 0 -3px -8px}   /* in order of time, down and then across */
 .chips.one{columns:auto}
 .chip{display:flex;align-items:baseline;gap:9px;min-width:0;border:0;background:none;border-radius:8px;padding:4px 8px;cursor:pointer;text-align:left;line-height:1.4}
 .chip:hover{background:var(--zone)}
@@ -147,7 +147,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
   };
   const STATUSES = ["Scheduled", "Ongoing", "Done", "No-Show"];
   const KO = {
-    "All days": "전체 일정", "Startups": "스타트업", "Partners": "파트너", "Search": "회사, 사람, 테이블 번호로 찾기",
+    "All days": "전체 일정", "Startups": "스타트업", "Partners": "파트너", "Find a company, person or table": "회사, 사람, 테이블 번호로 찾기",
     "Meetings": "미팅", "complete": "완료율", "Done": "완료", "Ongoing": "진행 중", "Upcoming": "예정",
     "No-Show": "노쇼", "Scheduled": "예정", "Pitch practice": "피칭 연습", "now": "지금", "Live": "실시간",
     "Now": "지금", "Next": "다음", "until {0}": "{0}까지", "Table": "테이블", "No meeting running right now.": "지금 진행 중인 미팅이 없어요.",
@@ -352,7 +352,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     so.innerHTML = opts.map((o) => `<option value="${o[0]}" ${ui.sort === o[0] ? "selected" : ""}>${esc(o[1])}</option>`).join("");
     document.getElementById("only").innerHTML = ui.only ? `<span>${esc(trf("Only {0}", tr(ui.only)))}</span><button>${esc(tr("Show all"))}</button>` : "";
     const q = document.getElementById("q");
-    q.placeholder = tr("Search");
+    q.placeholder = tr("Find a company, person or table");
     if (document.activeElement !== q) q.value = ui.q;
   }
 
