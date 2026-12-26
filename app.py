@@ -19,7 +19,7 @@ import uuid
 import re
 import time as _time
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -2074,6 +2074,19 @@ def paste_box(role: str):
         b.button(T("import_n", n=len(df)), key=f"pbtn_{role}", type="primary", on_click=cb_paste, args=(role,))
 
 
+def made_with(old: dict | None, cfg: EventConfig) -> EventConfig:
+    """The settings to read a saved schedule with. Its meetings sit on the rounds of the day it was made for, so when
+    the times were changed afterwards the old ones count until the schedule is made again."""
+    try:
+        was = EventConfig(**(old or {}))
+    except TypeError:   # saved by an older version
+        return cfg
+
+    def rounds(c: EventConfig) -> tuple:
+        return len(c.days), c.start, c.end, c.interval, c.buffer, c.lunch_start, c.lunch_end
+    return cfg if not old or rounds(was) == rounds(cfg) else replace(was, name=cfg.name, tz=cfg.tz, names=cfg.names)
+
+
 def load_project(data: dict, live: bool = True) -> None:
     """Restore an event from project_dict() output (a project file or the team workspace)."""
     days = pd.DataFrame({"Label": [d["label"] for d in data["days"]],
@@ -2084,7 +2097,7 @@ def load_project(data: dict, live: bool = True) -> None:
     res = data.get("result")
     if res and res.get("meetings"):
         res = dict(res)
-        cfg = current_cfg()
+        cfg = made_with(res.get("cfg"), current_cfg())
         res["cfg"] = asdict(cfg)
         res["s_df"], res["h_df"] = ss().s_df, ss().h_df
         res["hash"] = frames_hash(cfg, ss().s_df, ss().h_df)
@@ -2092,6 +2105,13 @@ def load_project(data: dict, live: bool = True) -> None:
         res.setdefault("message", "")
         res.setdefault("wall", 0.0)
         slots_ = build_slots(cfg)
+        rounds = {x.k for x in slots_}
+        lost = [m for m in res["meetings"] if m["k"] not in rounds]
+        if lost:   # no round to sit on: they wait under Unplaced instead of stopping the page
+            res["meetings"] = [m for m in res["meetings"] if m["k"] in rounds]
+            res["parked"] = list(res.get("parked") or []) + [
+                asdict(Meeting(min(m["day"], len(cfg.days) - 1), -1, 0, 0, m["startup"], m["host"])) for m in lost]
+        res["polish"] = [p for p in res.get("polish") or [] if p["k"] in rounds]
         st_, _ = parse_parties(ss().s_df, "startup", cfg.labels)
         ho_, _ = parse_parties(ss().h_df, "host", cfg.labels)
         res["issues"] = validate(cfg, slots_, st_, ho_, [Meeting(**m) for m in res["meetings"]],
@@ -2603,12 +2623,15 @@ def workspace_bar():
             st.button(T("ws_delete"), key="red_ev", on_click=cb_archive, disabled=not s.get("del_confirm"))
 
 
-def autosave():
-    """Runs at the end of every rerun: saves the event if it changed, then pushes status / note changes."""
+def autosave(settings: bool = True):
+    """Runs at the end of every rerun: saves the event if it changed, then pushes status / note changes.
+    settings=False saves the schedule alone, for a screen that shows no settings and so cannot have changed them."""
     S, eid = store(), ss().get("event_id")
     if not S or not eid or viewer():
         return
     d = project_dict(live=False)
+    if not settings and ss().get("ev_base"):
+        d = {**ss().ev_base, "result": d["result"]}
     txt = canon(d)
     h = hashlib.sha1(txt.encode()).hexdigest()
     again = False
@@ -2654,6 +2677,7 @@ def merge_save(S: Store, eid: str, mine: dict, h: str) -> bool:
 @st.fragment(run_every=10)
 def live_sync():
     """Every 10 s: pick up other people's saves and status changes."""
+    keep_widget_state()
     S, eid = store(), ss().get("event_id")
     if not S or not eid:
         return
@@ -2955,6 +2979,18 @@ def cb_lang():
         st.query_params["lang"] = pick
 
 
+def box(k: str) -> dict:
+    """Key and callback of a settings box. The event's value stays under its own name and the box only shows it:
+    Streamlit forgets what a box held once its page is left, and then answers with an older value, so a value that
+    is saved must not live in the box. Pressing or typing writes it back."""
+    ss()[f"box_{k}"] = ss()[k]
+    return {"key": f"box_{k}", "on_change": cb_box, "args": (k,)}
+
+
+def cb_box(k: str) -> None:
+    ss()[k] = ss()[f"box_{k}"]
+
+
 def cb_gap():
     """One gap field in minutes (0.5 steps) kept in the two values the schedule uses."""
     v = max(0.0, float(ss().get("gap_f") or 0))
@@ -2979,7 +3015,7 @@ def people_table(role: str) -> None:
         if not viewer():
             ui.head(T("rename"), T("rename_cap"))
             for c in STARTUP_COLS if startup else HOST_COLS:
-                st.text_input(default_label(role, c), key=f"lbl_{role}_{c}", placeholder=default_label(role, c))
+                st.text_input(default_label(role, c), **box(f"lbl_{role}_{c}"), placeholder=default_label(role, c))
     if not viewer():
         with ui.card(f"folds_{role}"):
             paste_box(role)
@@ -3017,8 +3053,8 @@ def setup_tab():
     with ui.card("ev"):
         ui.head(T("event"))
         n1, n2 = st.columns([2, 1], gap="medium")
-        n1.text_input(T("event_name"), key="ev_name")
-        n2.selectbox(T("tz"), TIMEZONES, key="tz", help=T("tz_help"), format_func=lambda z: TZ_HINT.get(z, z))
+        n1.text_input(T("event_name"), **box("ev_name"))
+        n2.selectbox(T("tz"), TIMEZONES, **box("tz"), help=T("tz_help"), format_func=lambda z: TZ_HINT.get(z, z))
         c1, c2 = st.columns([1, 2], gap="medium")
         with c1:
             s.days_df = st.data_editor(
@@ -3028,17 +3064,17 @@ def setup_tab():
                                                                    help=T("date_help"))})
         with c2:
             a, b, c, d = st.columns(4)
-            a.time_input(T("day_starts"), key="t_start", step=timedelta(minutes=5))
-            b.time_input(T("day_ends"), key="t_end", step=timedelta(minutes=5))
-            c.number_input(T("meeting_len"), 5, 180, step=1, key="interval")
+            a.time_input(T("day_starts"), **box("t_start"), step=timedelta(minutes=5))
+            b.time_input(T("day_ends"), **box("t_end"), step=timedelta(minutes=5))
+            c.number_input(T("meeting_len"), 5, 180, step=1, **box("interval"))
             s.gap_f = float(int(s.get("buffer_m") or 0) + int(s.get("buffer_s") or 0) / 60)
             d.number_input(T("gap_min"), 0.0, 60.0, step=0.5, format="%g", key="gap_f",
                            help=T("gap_help"), on_change=cb_gap)
             e, f, g, h = st.columns(4, vertical_alignment="bottom")
-            e.number_input(T("tables"), 1, 200, step=1, key="tables", help=T("tables_help"))
-            f.toggle(T("lunch"), key="lunch_on")
-            g.time_input(T("lunch_from"), key="t_lunch_s", step=timedelta(minutes=5), disabled=not s.lunch_on)
-            h.time_input(T("lunch_until"), key="t_lunch_e", step=timedelta(minutes=5), disabled=not s.lunch_on)
+            e.number_input(T("tables"), 1, 200, step=1, **box("tables"), help=T("tables_help"))
+            f.toggle(T("lunch"), **box("lunch_on"))
+            g.time_input(T("lunch_from"), **box("t_lunch_s"), step=timedelta(minutes=5), disabled=not s.lunch_on)
+            h.time_input(T("lunch_until"), **box("t_lunch_e"), step=timedelta(minutes=5), disabled=not s.lunch_on)
 
             cfg = current_cfg()
             slots = build_slots(cfg)
@@ -3054,7 +3090,7 @@ def setup_tab():
         ui.head(T("sess_pol"))
         c1, c2 = st.columns([1, 1.6], gap="medium", vertical_alignment="top")
         with c1:
-            st.text_input(T("sessions"), key="sessions_txt", help=T("sessions_help"))
+            st.text_input(T("sessions"), **box("sessions_txt"), help=T("sessions_help"))
             if s.get("sess_err"):
                 st.error(s.sess_err)
             else:
@@ -3062,16 +3098,16 @@ def setup_tab():
         with c2:
             s.pol_days = [x for x in s.get("pol_days", []) if x in cfg.labels]
             a, b, c, d = st.columns([1.4, 1, 1, 0.9])
-            a.multiselect(T("pol_days"), cfg.labels, key="pol_days", disabled=not s.pol_on, placeholder=T("pick"))
-            b.time_input(T("from"), key="t_pol_s", step=timedelta(minutes=5), disabled=not s.pol_on)
-            c.time_input(T("until"), key="t_pol_e", step=timedelta(minutes=5), disabled=not s.pol_on)
-            d.number_input(T("coaches"), 1, 20, key="pol_cap", disabled=not s.pol_on, help=T("coaches_help"))
-            st.toggle(T("pol_on"), key="pol_on", help=T("pol_help"))
+            a.multiselect(T("pol_days"), cfg.labels, **box("pol_days"), disabled=not s.pol_on, placeholder=T("pick"))
+            b.time_input(T("from"), **box("t_pol_s"), step=timedelta(minutes=5), disabled=not s.pol_on)
+            c.time_input(T("until"), **box("t_pol_e"), step=timedelta(minutes=5), disabled=not s.pol_on)
+            d.number_input(T("coaches"), 1, 20, **box("pol_cap"), disabled=not s.pol_on, help=T("coaches_help"))
+            st.toggle(T("pol_on"), **box("pol_on"), help=T("pol_help"))
         with st.expander(T("colnames")):
             st.caption(T("colnames_cap"))
             cols_ = st.columns(len(DEFAULT_NAMES))
             for c_, k_ in zip(cols_, DEFAULT_NAMES):
-                c_.text_input(T(f"nm_{k_}"), key=f"nm_{k_}")
+                c_.text_input(T(f"nm_{k_}"), **box(f"nm_{k_}"))
 
     people_table("startup")
     people_table("host")
@@ -3106,19 +3142,19 @@ def generate_tab():
         ui.head(T("rules"), T("always"))
         a, b = st.columns([1.2, 1], gap="large")
         with a:
-            st.radio(T("packing"), list(PACKING), format_func=lambda k: T("pack_" + k), key="packing_mode")
+            st.radio(T("packing"), list(PACKING), format_func=lambda k: T("pack_" + k), **box("packing_mode"))
             if s.packing_mode == "front" and peak > cfg.tables:
                 st.warning(T("warn_front", peak=peak, tables=cfg.tables))
         with b:
             for k_, v_ in (("pw", 3), ("tl", 20), ("hf", True), ("pe", True)):
                 ss().setdefault(k_, v_)
-            st.slider(T("pw"), 1, 5, key="pw", help=T("pw_help"))
-            st.slider(T("tl"), 5, 120, key="tl")
-        st.checkbox(T("hf"), key="hf")
-        st.checkbox(T("pe"), key="pe")
+            st.slider(T("pw"), 1, 5, **box("pw"), help=T("pw_help"))
+            st.slider(T("tl"), 5, 120, **box("tl"))
+        st.checkbox(T("hf"), **box("hf"))
+        st.checkbox(T("pe"), **box("pe"))
         if s.result and s.result.get("meetings"):
             ss().setdefault("keep_live", True)
-            keep_live = st.checkbox(T("keep_live"), key="keep_live")
+            keep_live = st.checkbox(T("keep_live"), **box("keep_live"))
 
     row = st.container(horizontal=True, vertical_alignment="center", gap="medium")
     go = row.button(T("generate"), type="primary", disabled=bool(errors) or not startups or not hosts or not slots)
@@ -4950,6 +4986,7 @@ def dir_filter(kind: str) -> tuple[pd.DataFrame, bool]:
 def dir_browse(kind: str) -> None:
     """The list and the open profile. A click on a company, a profile tab or a typed field reruns only this part
     of the page, so it answers at once; the rest of the page waits for the next full run."""
+    keep_widget_state()
     full = ss().pop("_browse_full", False)
     pf_capture()   # what was typed into a profile box since the last run
     view, filtered = dir_filter(kind)
@@ -5076,15 +5113,14 @@ def companies_page():
     dir_autosave()
 
 
-KEEP_KEYS = {"tz", "tl", "tables", "t_start", "t_end", "t_pol_s", "t_pol_e", "t_lunch_s", "t_lunch_e", "sessions_txt",
-             "pw", "pol_on", "pol_days", "pol_cap", "pe", "packing_mode", "lunch_on", "keep_live", "interval", "hf",
-             "ev_name", "dir_kind", "day_sel", "buffer_s", "buffer_m", "lang", "dir_view", "dir_bk_title", "dir_bk_contacts"}
-KEEP_PREFIXES = ("lbl_", "nm_", "pmode_", "dir_mode_", "paste_", "dir_paste_", "map_", "dmap_", "dir_stage_", "dir_tag_")
+KEEP_KEYS = {"dir_kind", "day_sel", "lang", "dir_view", "dir_bk_title", "dir_bk_contacts"}
+KEEP_PREFIXES = ("pmode_", "dir_mode_", "paste_", "dir_paste_", "map_", "dmap_", "dir_stage_", "dir_tag_")
 
 
 def keep_widget_state() -> None:
     """Streamlit forgets the value of a widget whose page is not on screen. Re-saving the values at the start of
-    every run keeps the event settings when you hop between Companies and Business matching."""
+    every run, also of the parts that rerun alone, keeps choices and half-typed boxes when you hop between pages.
+    Good enough for how a screen looks; anything that is saved goes through box() instead."""
     s = ss()
     for k in list(s.keys()):
         if isinstance(k, str) and (k in KEEP_KEYS or k.startswith(KEEP_PREFIXES)):
@@ -5187,9 +5223,11 @@ def main():
     init_dir()
     local_backup_restore()
     here = getattr(nav, "url_path", "") or "home"
-    if ss().get("_page") not in (None, here):
+    left, ss()._page = ss().get("_page"), here
+    if left not in (None, here):
         page_switched()
-    ss()._page = here
+        if left == "matching":
+            autosave()   # a setting typed right before the click that left the page
     db_banner()
     top_bar(True)
     nav.run()
@@ -5442,7 +5480,7 @@ def onsite_page():
         val = ss().get("onsite")
         onsite_apply(r, cfg, slots, startups, hosts, val)
     if S:
-        autosave()   # before the screen is drawn, so what it shows as saved is saved
+        autosave(settings=False)   # before the screen is drawn, so what it shows as saved is saved
     if r and r.get("meetings"):
         if ss().get("flash"):
             st.rerun()
