@@ -43,8 +43,8 @@
   function rebuild() { S = R.copy(REAL); queue.forEach((q) => R.play(S, q.op)); }
   // one change to the schedule: shown, saved, and remembered with the way back and with who has to hear about it
   function commit(next, o) {
-    const was = S, op = R.diff(was, next), back = R.diff(next, was);
-    op.off = o.off || []; back.off = op.off.map((x) => x.slice(0, 4).concat(x[4] ? 0 : 1));
+    const was = S, op = R.diff(was, next), back = R.back(was, next);
+    op.off = o.off || []; back.op.off = op.off.map((x) => x.slice(0, 4).concat(x[4] ? 0 : 1));
     const e = { text: o.text, back: back, tell: (o.tell || R.tell(D, was, next, o.missing)).map((t) => Object.assign({}, t, { told: false })), at: Date.now() };
     e.id = step(op); log = [e].concat(log).slice(0, 40); keep();
     toast = { id: e.id, text: e.text, until: Date.now() + 9000 };
@@ -52,13 +52,12 @@
   }
   function undo(id) {
     const e = log.find((x) => x.id === id); if (!e) return;
-    const was = S, next = R.play(R.copy(S), e.back), seats = {};
-    const fits = e.back.del.every((x) => was.meetings.some((m) => m.id === x[0] && m.k === x[1])) && next.meetings.every((m) => ["s" + m.startup, "h" + m.host, "t" + m.table].every((x) => { const k = m.k + x, ok = !seats[k]; seats[k] = 1; return ok; }));
-    if (!fits) { note(T("그사이 다시 바뀐 미팅이라 되돌릴 수 없어요.", "These meetings have changed again since, so this cannot be undone.")); return; }
+    const was = S, next = R.undo(S, e.back);
+    if (!next) { note(T("그사이 다시 바뀐 미팅이라 되돌릴 수 없어요.", "These meetings have changed again since, so this cannot be undone.")); return; }
     const told = new Set(e.tell.filter((t) => t.told).map((t) => t.side + t.name));
     log = log.filter((x) => x !== e);
-    if (told.size) commit(next, { text: T("되돌렸어요. 이미 알린 곳에 다시 알려 주세요.", "Undone. Please tell those you had told already."), off: e.back.off, tell: R.tell(D, was, next).filter((t) => told.has(t.side + t.name)) });
-    else { step(e.back); keep(); note(T("되돌렸어요", "Undone")); }
+    if (told.size) commit(next, { text: T("되돌렸어요. 이미 알린 곳에 다시 알려 주세요.", "Undone. Please tell those you had told already."), off: e.back.op.off, tell: R.tell(D, was, next).filter((t) => told.has(t.side + t.name)) });
+    else { step(e.back.op); keep(); note(T("되돌렸어요", "Undone")); }
   }
   const note = (text) => { toast = { text: text, until: Date.now() + 5000 }; };
   // why the server did not take a step: it is gone from the screen then
@@ -466,7 +465,7 @@
     lost = false; const first = !D || D.ev !== d.ev, got = R.read(d), known = new Set(d.done || []), no = new Map((d.refused || []).map((x) => [x[0], x])), bad = queue.map((q) => no.get(q.op.id)).filter(Boolean);
     if (first) {                             // the event was opened: what was still on its way when the page closed goes on
       D = got.D; queue = []; log = []; left = {}; redo = {}; practice = at = toast = null; stack = []; $("q").value = "";
-      try { const k = JSON.parse(localStorage.getItem(store()) || "{}"); queue = d.ro ? [] : (k.queue || []).filter((q) => Date.now() - q.at < 864e5); log = (k.log || []).filter((x) => Date.now() - x.at < 5 * 864e5 && x.tell.every((t) => t.items)); left = k.left || {}; } catch (x) { /* private window */ }
+      try { const k = JSON.parse(localStorage.getItem(store()) || "{}"); queue = d.ro ? [] : (k.queue || []).filter((q) => Date.now() - q.at < 864e5); log = (k.log || []).filter((x) => Date.now() - x.at < 5 * 864e5 && x.back.op && x.tell.every((t) => t.items)); left = k.left || {}; } catch (x) { /* private window */ }
     }
     const lang = D.lang; D = got.D; REAL = got.st;
     queue = queue.filter((q) => !known.has(q.op.id));

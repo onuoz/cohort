@@ -63,16 +63,16 @@
     st.parked.forEach((p) => { if (st.statuses[p.id] !== NS) wait[p.id] = true; else if (p.day === day && p.end) missed(p, p.start); });
     const shy = (x) => miss[x] !== undefined && !(came[x] > miss[x]);                                    // was not there today, and has not been seen since
     st.polish.forEach((p) => { if (p.k === k) busy.startup.add(p.startup); });
-    const free = (sd) => (keep[sd] ? [keep[sd]] : D[sd + "s"].map((x) => x.name)).filter((x) => D.co[sd][x] && (st.av[sd][x] || "")[k] === "1" && !busy[sd].has(x)
-      && !(sd === "host" && D.co.host[x].max != null && (n[x] || 0) >= D.co.host[x].max && !keep.host));
+    const full = (sd, x) => { const c = D.co[sd][x]; return c && c.max != null && (n[x] || 0) >= c.max; };   // has all the meetings it wants
+    const free = (sd) => (keep[sd] ? [keep[sd]] : D[sd + "s"].map((x) => x.name)).filter((x) => D.co[sd][x] && (st.av[sd][x] || "")[k] === "1" && !busy[sd].has(x));
     const S_ = free("startup"), H_ = free("host"), mean = D.startups.reduce((a, x) => a + (n[x.name] || 0), 0) / (D.startups.length || 1), out = [];
     const side = keep.host ? "startup" : keep.startup ? "host" : "", lost = side && seat.mid && split(seat.mid)[side];
-    const later = (m) => lost && (st.av[side][lost] || "")[m.k] === "1" && !st.meetings.some((x) => x.k === m.k && x.id !== seat.mid && x[side] === lost) && !(side === "startup" && st.polish.some((p) => p.k === m.k && p.startup === lost));
+    const later = (m) => lost && !full(side, lost) && !full(away(side), keep[away(side)]) && (st.av[side][lost] || "")[m.k] === "1" && !st.meetings.some((x) => x.k === m.k && x.id !== seat.mid && x[side] === lost) && !(side === "startup" && st.polish.some((p) => p.k === m.k && p.startup === lost));
     S_.forEach((s) => H_.forEach((h) => {
       const id = s + "|" + h, c = D.co.startup[s], was = placed[id];
       if ((cur && cur.id === id) || st.statuses[id] === NS || c.no.has(h)) return;
       if (was && (was.k <= k || was.lock || st.statuses[id])) return;                                    // met already, or fixed by hand
-      if (!was && c.max != null && (n[s] || 0) >= c.max) return;
+      if (!was && (full("startup", s) || full("host", h))) return;
       const who = side === "host" ? h : s, gone = side ? shy(who) : shy(s) || shy(h), back = !!was && later(was);
       out.push({ id: id, startup: s, host: h, who: who, side: side, pull: was || null, back: back, pref: c.pref.has(h), pri: !!c.pri && side !== "host", wait: !!wait[id],
         n: n[who] || 0, few: side !== "host" && (n[s] || 0) <= mean - 2, next: next[who], shy: gone, tier: gone ? 2 : was ? 1 : 0,
@@ -158,6 +158,16 @@
     set(st.statuses, op.st); set(st.absent, op.ab);
     (op.av || []).forEach((x) => { st.av[x[0]][x[1]] = x[2]; });
     return st;
+  };
+
+  // the way back of a change from a to b, and the state it gives, or null when the seats, the times or the people are taken by now
+  R.back = function (a, b) { const op = R.diff(b, a); return { op: op, there: op.add.map((x) => there(a, x)) }; };
+  const there = (st, x) => { const p = split(x[0]); return SIDES.map((sd) => (st.av[sd][p[sd]] || "")[x[1]] === "1"); };
+  R.undo = function (st, back) {
+    const next = R.play(R.copy(st), back.op), seats = {}, once = (k) => { const ok = !seats[k]; seats[k] = 1; return ok; };
+    const ok = back.op.del.every((x) => st.meetings.some((m) => m.id === x[0] && m.k === x[1])) && next.meetings.every((m) => [m.k + "|s|" + m.startup, m.k + "|h|" + m.host, m.k + "|t|" + m.table].every(once))
+      && back.op.add.every((x, i) => there(next, x).every((v, j) => v || !(back.there[i] || [])[j]));
+    return ok ? next : null;
   };
 
   // ---------------- who has to hear about a change: one entry per company, [{side, name, items: [{type, id, k, table, was}]}] ----------------
