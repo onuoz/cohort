@@ -324,7 +324,7 @@ S = {
     "mode_view": ("You are looking. Press Edit to change things.", "지금은 보기만 할 수 있어요. 고치려면 편집을 눌러주세요."),
     "mode_edit": ("You are editing. Press Done to go back to looking.", "지금 편집 중이에요. 다 고쳤으면 완료를 눌러주세요."),
     "mode_to_edit": ("Edit", "편집"),
-    "mode_to_view": ("Done", "완료"),
+    "mode_to_view": ("Stop editing", "편집 끝"),
     "edit_need": ("Enter the edit passcode to change things. Without it you can look at everything.",
                   "편집 비밀번호를 넣으면 수정할 수 있어요. 비밀번호 없이도 모든 내용을 볼 수 있어요."),
     "edit_pass": ("Edit passcode", "편집 비밀번호"),

@@ -355,6 +355,12 @@ body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";pos
   .u-stats b{font-size:20px;white-space:nowrap}
   [data-testid="stTabs"] [role="tablist"]{gap:22px}
 }
+/* the show floor fills the window under the top bar and scrolls by itself, so its sheets and notes stay in reach */
+[data-testid="stMainBlockContainer"]:has(.st-key-floor){padding-top:52px;padding-bottom:0}
+[data-testid="stMainBlockContainer"]:has(.st-key-floor)>[data-testid="stVerticalBlock"]{gap:0}
+[data-testid="stMainBlockContainer"]:has(.st-key-floor) .st-key-foot{display:none}
+.st-key-floor iframe{display:block;border:0;height:calc(100vh - 52px) !important;height:calc(100dvh - 52px) !important}
+@media (max-width:759px){[data-testid="stMainBlockContainer"]:has(.st-key-floor){padding-left:0;padding-right:0}}
 /* without a mouse a table's tools show once the table is touched, so they do not sit on the button above it */
 @media (hover:none){[data-testid="stDataFrame"]:not(:focus-within) [data-testid="stElementToolbar"]{display:none}}
 @media (prefers-reduced-motion:reduce){.stApp *{transition:none !important;animation:none !important}

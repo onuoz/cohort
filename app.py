@@ -1891,14 +1891,19 @@ def set_frames(days, startups, hosts, cfg: dict | None = None):
     s.pol_cap = int(c.get("pol_cap", 1))
 
 
+def clear_marks() -> None:
+    """Statuses, who was missing ("s", "h" or "b" for both) and practice notes, each by meeting."""
+    ss().statuses, ss().absent, ss().pol_notes = {}, {}, {}
+
+
 def init_state():
     s = ss()
+    s.setdefault("absent", {})   # a session that was open before these were kept
     if "init" in s:
         return
     s.init = True
     s.result = None
-    s.statuses = {}
-    s.pol_notes = {}
+    clear_marks()
     s.auto_refresh = True
     set_frames(*sample_frames())
 
@@ -1970,21 +1975,22 @@ def project_dict(live: bool = True) -> dict:
                                 if k in ("meetings", "polish", "parked", "packing", "status", "hash", "cfg")},
     }
     if live:
-        d["statuses"] = s.statuses
-        d["pol_notes"] = s.get("pol_notes", {})
+        d["statuses"], d["absent"], d["pol_notes"] = s.statuses, s.absent, s.pol_notes
     return d
 
 
 # Callbacks (run before the script body, so they may reset widget state)
 def cb_sample():
     set_frames(*sample_frames())
-    ss().result, ss().statuses, ss().pol_notes = None, {}, {}
+    ss().result = None
+    clear_marks()
 
 
 def cb_blank():
     set_frames(*blank_frames())
     ss().ev_name = "New Matching Event"
-    ss().result, ss().statuses, ss().pol_notes = None, {}, {}
+    ss().result = None
+    clear_marks()
 
 
 def cb_upload(role: str):
@@ -2120,8 +2126,7 @@ def load_project(data: dict, live: bool = True) -> None:
     else:
         ss().result = None
     if live:
-        ss().statuses = data.get("statuses", {}) or {}
-        ss().pol_notes = data.get("pol_notes", {}) or {}
+        ss().statuses, ss().absent, ss().pol_notes = (data.get(k) or {} for k in ("statuses", "absent", "pol_notes"))
 
 
 def cb_project(key: str = "up_project"):
@@ -2247,7 +2252,7 @@ def viewer() -> bool:
 
 
 def cb_edit_start():
-    ss().edit_ok = True
+    ss().edit_ok, ss().edit_at = True, _time.time()
     ss()._edit_locked = False
 
 
@@ -2465,10 +2470,18 @@ def canon(d: dict) -> str:
 # Each person's last page, program, matching event and language, kept in the database under their Google
 # email (or the name typed at the gate), so opening the app later lands back where they were.
 
+PHONE = re.compile(r"iPhone|iPod|Android.+Mobile|Mobile.+Firefox")
+EDIT_KEEP = 12 * 3600   # editing stays on for a working day, also after the phone was asleep
+
+
 def _place_id() -> str:
+    """Where this person's last place is kept: one for the phone, one for the computer."""
     who = (_user_field("email") if auth_on() else "") or (ss().get("user_name") or "")
     who = who.strip().lower()
-    return "user:" + hashlib.sha1(who.encode("utf-8")).hexdigest()[:16] if who else ""
+    if not who:
+        return ""
+    phone = PHONE.search(str(st.context.headers.get("User-Agent") or ""))
+    return "user:" + hashlib.sha1(who.encode("utf-8")).hexdigest()[:16] + (":phone" if phone else "")
 
 
 def place_restore(nav) -> None:
@@ -2477,8 +2490,7 @@ def place_restore(nav) -> None:
         return
     ss()._place_done = True
     S, pid = store(), _place_id()
-    here = getattr(nav, "url_path", "") or "programs"
-    if not S or not pid or st.query_params.get("program") or here != "programs":
+    if not S or not pid:
         return
     try:
         row = S.doc_get("settings", pid)
@@ -2486,10 +2498,14 @@ def place_restore(nav) -> None:
     except Exception:  # noqa: BLE001
         return
     ss()._place_saved = canon(place)
-    if place.get("lang") in LANGS and not st.query_params.get("lang"):
-        ss().lang = place["lang"]
+    if _time.time() - (place.get("edit") or 0) < EDIT_KEEP and not edit_passcode():
+        ss().edit_ok, ss().edit_at = True, place["edit"]
     if place.get("event"):
         ss().ev_want = place["event"]
+    if st.query_params.get("program") or (getattr(nav, "url_path", "") or "programs") != "programs":
+        return
+    if place.get("lang") in LANGS and not st.query_params.get("lang"):
+        ss().lang = place["lang"]
     if place.get("program"):
         ss().pg_open, ss().pg_closed = place["program"], False
         st.query_params["program"] = place["program"]
@@ -2504,8 +2520,8 @@ def place_save(nav) -> None:
     if not S or not pid:
         return
     here = getattr(nav, "url_path", "") or "programs"
-    place = {"page": here, "program": ss().get("pg_open") or "", "event": ss().get("event_id") or "",
-             "lang": lang()}
+    place = {"page": here, "program": ss().get("pg_open") or "", "event": ss().get("event_id") or ss().get("ev_want") or "",
+             "lang": lang(), "edit": int(ss().get("edit_at") or 0) if ss().get("edit_ok") else 0}
     c = canon(place)
     if c == ss().get("_place_saved"):
         return
@@ -2517,11 +2533,13 @@ def place_save(nav) -> None:
         pass   # remembering the place is a convenience; never stop the app for it
 
 
+def marks() -> dict:
+    """The kinds of marks kept per meeting in the shared database, and where this session holds them."""
+    return {"status": ss().statuses, "absent": ss().absent, "note": ss().pol_notes}
+
 
 def items_map() -> dict:
-    m = {(k, "status"): v for k, v in ss().statuses.items() if v in STATUSES}
-    m.update({(k, "note"): v for k, v in ss().get("pol_notes", {}).items() if v})
-    return m
+    return {(k, kind): v for kind, held in marks().items() for k, v in held.items() if v and (kind != "status" or v in STATUSES)}
 
 
 def open_event(eid: str) -> bool:
@@ -2537,10 +2555,12 @@ def open_event(eid: str) -> bool:
     if old and ss().result:   # the same event again: the board on screen stays, so an edit on its way still counts
         ss().result.update({k: old[k] for k in ("id", "applied", "sum_applied", "seen", "last") if k in old})
         ss().result["version"] = f"py-load-{int(_time.time() * 1000)}"
-    ss().ev_base = json.loads(row["data"])
+    ss().ev_base, ss().floor_lists = json.loads(row["data"]), False
     items = S.items(eid)
-    ss().statuses = {r["item_id"]: r["value"] for r in items if r["kind"] == "status" and r["value"] in STATUSES}
-    ss().pol_notes = {r["item_id"]: r["value"] for r in items if r["kind"] == "note" and r["value"]}
+    clear_marks()
+    for r in items:
+        if r["value"] and r["kind"] in marks() and (r["kind"] != "status" or r["value"] in STATUSES):
+            marks()[r["kind"]][r["item_id"]] = r["value"]
     ss().items_synced = items_map()
     ss().items_t = max([r["updated_at"] for r in items], default=0.0)
     ss().event_id, ss().ev_version = eid, row["version"]
@@ -2563,7 +2583,8 @@ def cb_new():
         d = project_dict(live=False)
     else:
         set_frames(*(sample_frames() if src == "sample" else blank_frames()))
-        s.result, s.statuses, s.pol_notes = None, {}, {}
+        s.result = None
+        clear_marks()
         d = project_dict(live=False)
     d["config"]["name"] = name
     eid, _ = S.create(name, canon(d), me())
@@ -2625,13 +2646,14 @@ def workspace_bar():
 
 def autosave(settings: bool = True):
     """Runs at the end of every rerun: saves the event if it changed, then pushes status / note changes.
-    settings=False saves the schedule alone, for a screen that shows no settings and so cannot have changed them."""
+    settings=False saves the schedule alone, and the lists when somebody said on the floor that they cannot come: that
+    screen shows no settings and so cannot have changed them."""
     S, eid = store(), ss().get("event_id")
     if not S or not eid or viewer():
         return
     d = project_dict(live=False)
     if not settings and ss().get("ev_base"):
-        d = {**ss().ev_base, "result": d["result"]}
+        d = {**ss().ev_base, **{k: d[k] for k in ("result",) + (("startups", "hosts") if ss().get("floor_lists") else ())}}
     txt = canon(d)
     h = hashlib.sha1(txt.encode()).hexdigest()
     again = False
@@ -2693,8 +2715,9 @@ def live_sync():
     ss().items_t = max(r["updated_at"] for r in new)
     synced, changed = ss().setdefault("items_synced", {}), False
     for r in new:
-        target = ss().statuses if r["kind"] == "status" else ss().pol_notes
-        val = r["value"]
+        target, val = marks().get(r["kind"]), r["value"]
+        if target is None:
+            continue
         if target.get(r["item_id"], "") != val:
             changed = True
             if val:
@@ -5360,76 +5383,98 @@ def onsite_outcome(eid: str, op: dict, cfg: EventConfig) -> str | None:
     return "on_gone"
 
 
-def onsite_step(r: dict, op: dict, slots: list[Slot]) -> tuple[str, str] | None:
-    """One status, substitution or undo on the stored result. Returns (message key, name) when it does not fit."""
-    sts, mid, sl = ss().statuses, op.get("mid"), {x.k: x for x in slots}
+def day_word(labels: list[str], day: int) -> str:
+    """How to write a day in a cell so that it reads back as that day, whatever the days are called."""
+    for w in (labels[day], f"Day {day + 1}", str(day + 1)):
+        try:
+            if parse_blocked(f"{w} 10:00-11:00", labels) == ((day, 600, 660),):
+                return w
+        except ValueError:
+            pass
+    return labels[day]
 
-    def status(i: str, v) -> None:
-        if v in STATUSES:
-            sts[i] = v
-        else:
-            sts.pop(i, None)
 
-    def key(m: dict) -> str:
+def away_cells(row, cfg: EventConfig, day: int, frm: float | None, off: bool) -> dict:
+    """The cells of a company that change when it cannot come on a day (frm None) or from a time of that day on, or when
+    that is taken back (off False)."""
+    if frm is None:
+        days = set(parse_days(row.get("Days"), cfg.labels))
+        days = days - {day} if off else days | {day}
+        return {"Days": "" if len(days) == len(cfg.days) else ", ".join(day_word(cfg.labels, d) for d in sorted(days)) or "Not here"}
+    mark = f"{day_word(cfg.labels, day)} {fmt(int(frm))}-{fmt(math.ceil(cfg.end))}"
+    rest = [x for x in split_list(row.get("Blocked Times")) if x != mark]
+    return {"Blocked Times": "; ".join(rest + [mark] if off else rest)}
+
+
+def onsite_away(r: dict, cfg: EventConfig, side: str, name: str, day: int, frm: float | None, off: bool) -> None:
+    """What a company said on the floor also goes into the event's lists, so that a new schedule respects it."""
+    s, key = ss(), "s_df" if side == "s" else "h_df"
+    same = r.get("hash") == frames_hash(cfg, s.s_df, s.h_df)
+
+    def edit(df: pd.DataFrame) -> pd.DataFrame:
+        df = df.copy()
+        for i in [i for i, n in df["Name"].items() if str(n or "").strip() == name]:
+            for c, v in away_cells(df.loc[i], cfg, day, frm, off).items():
+                df[c] = df[c].astype(object)
+                df.at[i, c] = v
+        return df
+    r[key], s[key] = edit(r[key]), edit(s[key])
+    s["s_base" if side == "s" else "h_base"] = s[key]
+    s.ver, s.floor_lists = s.ver + 1, True
+    if same:   # still the schedule of these lists: nothing to warn about
+        r["hash"] = frames_hash(cfg, s.s_df, s.h_df)
+
+
+def onsite_edit(r: dict, op: dict, cfg: EventConfig, slots: list[Slot]) -> tuple[str, str] | None:
+    """One change from the floor, all of it or nothing: meetings taken out, moved or put in, statuses, who cannot come.
+    Returns (message key, name) when the schedule has moved on meanwhile and the change does not fit any more."""
+    def mid(m: dict) -> str:
         return f"{m['startup']}|{m['host']}"
 
-    def fits(meetings: list, m: dict) -> str | None:   # who or what is in the way
-        for x in meetings:
-            if x["k"] == m["k"]:
-                for f in ("startup", "host", "table"):
-                    if x[f] == m[f]:
-                        return str(m[f])
-        if any(p["k"] == m["k"] and p["startup"] == m["startup"] for p in r.get("polish", [])):
-            return m["startup"]
-        return None
-
-    ms, parked = list(r["meetings"]), list(r.get("parked", []))
-    if op["t"] == "status":
-        status(mid, op.get("v"))
-        return None
-    if op["t"] == "swap":
-        a = next((m for m in ms if key(m) == mid), None)
-        if not a:
+    rounds, here = {x.k: x for x in slots}, {mid(m): m for m in r["meetings"]}
+    out, add = dict(op.get("del") or []), op.get("add") or []
+    sits = {i: (m["k"], m["table"]) for i, m in here.items()}
+    sent_before = bool(out or add) and all(sits.get(a[0]) == (a[1], a[2]) for a in add) and \
+        not any(i in here for i in out if i not in {a[0] for a in add})   # the answer to an earlier send got lost on the way
+    if not sent_before:
+        if any((here.get(i) or {}).get("k") != k for i, k in out.items()):
             return "on_gone", ""
-        s, h = (op["who"], a["host"]) if op["side"] == "s" else (a["startup"], op["who"])
-        new = {**a, "startup": s, "host": h, "lock": False}
-        rest = [m for m in ms if key(m) not in (mid, key(new))]
-        if fits(rest, new):
-            return "on_taken", op["who"]
-        r["meetings"] = rest + [new]
-        r["parked"] = [m for m in parked if key(m) not in (mid, key(new))] + [
-            asdict(Meeting(a["day"], -1, 0, 0, a["startup"], a["host"]))]
-        status(mid, "No-Show")
-        status(key(new), None)
-        return None
-    if op["t"] == "unswap":   # the substitute goes back to where they were, the first pair gets the table again
-        put = [(op["mid"], op["k"], op["table"], op.get("lock"))]
-        if op.get("pull"):
-            put.append((op["nid"], *op["pull"]))
-        gone = {op["mid"], op["nid"]}
-        if not any(key(m) == op["nid"] and m["k"] == op["k"] for m in ms):
-            return "on_gone", ""
-        rest = [m for m in ms if key(m) not in gone]
-        for i, k, table, lock in put:
-            if k not in sl:
+        rest = [m for i, m in here.items() if i not in out]
+        polish = [p for p in r.get("polish", []) if [p["startup"], p["k"]] not in (op.get("polDel") or [])]
+        for i, k, table, lock in add:
+            if k not in rounds:
                 return "on_gone", ""
-            s, h = i.split("|", 1)
-            m = asdict(Meeting(sl[k].day, k, sl[k].start, sl[k].end, s, h, int(table), bool(lock)))
-            who = fits(rest, m)
-            if who:
-                return "on_taken", who
-            rest.append(m)
-        r["meetings"] = rest
-        r["parked"] = [m for m in parked if key(m) not in gone]
-        if op.get("parked"):   # the substitute pair was waiting in Unplaced before
-            r["parked"].append(asdict(Meeting(sl[op["k"]].day, -1, 0, 0, *op["nid"].split("|", 1))))
-        status(op["mid"], op.get("st"))
-        status(op["nid"], op.get("nst"))
+            startup, host = i.split("|", 1)
+            for x in rest:
+                if mid(x) == i or (x["k"] == k and (x["startup"] == startup or x["host"] == host or x["table"] == table)):
+                    who = startup if x["startup"] == startup else host if x["host"] == host else f"{T('nm_table')} {table}"
+                    return "on_taken", who
+            if any(p["k"] == k and p["startup"] == startup for p in polish):
+                return "on_taken", startup
+            z = rounds[k]
+            rest.append(asdict(Meeting(z.day, k, z.start, z.end, startup, host, int(table), bool(lock))))
+        for startup, k in op.get("polAdd") or []:
+            if k in rounds:
+                polish.append(asdict(Polish(rounds[k].day, k, rounds[k].start, rounds[k].end, startup)))
+        r["meetings"], r["polish"] = rest, [asdict(p) for p in number_polish([Polish(**p) for p in polish])]
+        for side, name, day, frm, off in op.get("off") or []:
+            onsite_away(r, cfg, side, name, int(day), frm, bool(off))
+    park = op.get("park") or []
+    leave = {p[0] for p in park} | {a[0] for a in add} | set(op.get("unpark") or [])
+    r["parked"] = [m for m in r.get("parked", []) if mid(m) not in leave] + [   # it remembers the seat it had
+        asdict(Meeting(int(day), -1, start, end, *i.split("|", 1), int(table))) for i, day, start, end, table in park]
+    for kind, held, ok in (("st", ss().statuses, STATUSES), ("ab", ss().absent, ("s", "h", "b"))):
+        for i, v in (op.get(kind) or {}).items():
+            if v in ok:
+                held[i] = v
+            else:
+                held.pop(i, None)
     return None
 
 
-def onsite_apply(r: dict, cfg: EventConfig, slots, startups, hosts, val) -> None:
-    done, moved = ss().setdefault("on_done", []), False
+def onsite_apply(r: dict, cfg: EventConfig, slots, val) -> bool:
+    """Do the steps the phone sent that are not done yet. True when the schedule may have changed."""
+    done, refused, moved = ss().setdefault("on_done", []), ss().setdefault("on_refused", []), False
     for op in (val or {}).get("ops", []) if isinstance(val, dict) else []:
         if op.get("id") in done or op.get("ev") != str(ss().get("event_id") or "current"):
             continue
@@ -5440,70 +5485,157 @@ def onsite_apply(r: dict, cfg: EventConfig, slots, startups, hosts, val) -> None
             bad = onsite_outcome(op["ev"], op, cfg)
             bad = bad and (bad, "")
         else:
-            bad, moved = onsite_step(r, op, slots), True
+            bad, moved = onsite_edit(r, op, cfg, slots), True
         if bad:
+            refused.append(op["id"])
             ss().flash = ("warning", T(bad[0], who=bad[1]) if bad[0] == "on_taken" else T(bad[0]))
-    del done[:-400]
+    del done[:-400], refused[:-100]
     if moved:
         r["meetings"].sort(key=lambda m: (m["k"], m["table"]))
         r["version"] = f"py-{int(_time.time() * 1000)}"
-        r["issues"] = validate(cfg, slots, startups, hosts, [Meeting(**m) for m in r["meetings"]],
-                               r.get("packing", "soft"), [Polish(**p) for p in r.get("polish", [])])
+    return moved
 
 
-def onsite_day(cfg: EventConfig) -> int:
-    """Today on the show floor; before the event its first day, afterwards the last."""
-    today, dates = now_for(cfg).date(), [cfg.day_date(d) for d in range(len(cfg.days))]
-    return next((i for i, d in enumerate(dates) if d and d >= today), len(dates) - 1 if any(dates) else 0)
+def onsite_rules(r: dict, startups, hosts) -> list:
+    """Per startup: the partners it may not meet and those that look for its kind, as numbers. Kept with the schedule,
+    because comparing every pair takes longer than everything else on the page."""
+    if r.get("_rules", [None])[0] != r.get("hash"):
+        r["_rules"] = [r.get("hash"), [([i for i, h in enumerate(hosts) if not compatible(x, h)],
+                                        [i for i, h in enumerate(hosts) if prefers(h, x)]) for x in startups]]
+    return r["_rules"][1]
+
+
+def onsite_payload(cfg, slots, startups, hosts, r) -> dict:
+    """The whole event for the floor, every day of it, so searching and changing work without asking the server again.
+    Companies and rounds are numbers in the lists: with 840 meetings that keeps it small enough to send on every press."""
+    S, H = [x.name for x in startups], [x.name for x in hosts]
+    si, hi = {n: i for i, n in enumerate(S)}, {n: i for i, n in enumerate(H)}
+    ms, pk = r["meetings"], r.get("parked", [])
+    pol = [p for p in r.get("polish", []) if p["startup"] in si]
+    for m in ms + pk:   # a company taken off the list after the schedule was made
+        for names, at, n in ((S, si, m["startup"]), (H, hi, m["host"])):
+            if n not in at:
+                at[n] = len(names)
+                names.append(n)
+
+    def open_rounds(x) -> str:
+        return "".join("01"[x.available(z)] for z in slots)
+    gone = {"av": "0" * len(slots)}
+    return {
+        "tables": cfg.tables, "tz": cfg.tz, "lang": lang(), "names": {"table": (cfg.names or {}).get("table") or T("nm_table")},
+        "days": [{"title": day_text(cfg, d), "short": day_text(cfg, d, True), "date": str(cfg.day_date(d) or "")}
+                 for d in range(len(cfg.days))],
+        "slots": [[z.day, z.start, z.end] for z in slots],
+        "startups": [{"name": x.name, "who": x.presenter, "tags": x.domain_text, "pri": x.priority, "max": x.max_m,
+                      "av": open_rounds(x), "no": no, "pref": pref}
+                     for x, (no, pref) in zip(startups, onsite_rules(r, startups, hosts))]
+        + [{"name": n, "no": [], "pref": [], **gone} for n in S[len(startups):]],
+        "hosts": [{"name": h.name, "who": h.contact, "kind": h.kind, "max": h.max_m, "av": open_rounds(h),
+                   "only": h.only_text, "prefer": h.prefer_text} for h in hosts] + [{"name": n, **gone} for n in H[len(hosts):]],
+        "meetings": [[si[m["startup"]], hi[m["host"]], m["k"], m["table"], int(bool(m.get("lock")))] for m in ms],
+        "parked": [[si[m["startup"]], hi[m["host"]], m["day"], m["start"], m["end"], m["table"]] for m in pk],
+        "polish": [[si[p["startup"]], p["k"]] for p in pol],
+        "statuses": dict(ss().statuses), "absent": dict(ss().absent),
+        "contacts": meeting_contacts(startups, hosts), "eventName": cfg.name, "sender": me() if me() != "someone" else "",
+    }
+
+
+def onsite_ask(val) -> bool:
+    """What the phone asked for besides changes: another event, or the edit mode. True when the page has to start over."""
+    ask = val.get("ask") if isinstance(val, dict) else None
+    if not ask or ask.get("n") == ss().get("_on_ask"):
+        return False
+    ss()._on_ask = ask.get("n")
+    if ask.get("do") == "edit" and not edit_passcode():
+        cb_edit_start()
+    elif ask.get("do") == "event" and ask.get("id") != ss().get("event_id"):
+        open_event(ask["id"])
+    else:
+        return False
+    return True
 
 
 def onsite_page():
-    """The show floor on a phone: who sits at which table now, marking it done or a no-show, and who steps in."""
-    ensure_event()
+    """The show floor on a phone: who sits at which table now, marking it done or a no-show, who steps in, who cannot
+    come any more and who has to hear about it. The screen itself is in onsite/, and fills the window."""
+    val = ss().get("onsite")
+    if store() and onsite_ask(val):
+        st.rerun()   # the bar at the top is drawn already
+    ensure_event(floor=True)
     flash = ss().pop("flash", None)
     if flash:
         st.toast(flash[1])
     S, r = store(), ss().result
-    if not r or not r.get("meetings"):
+    names = event_names(S.list_events()) if S else {}
+    ready = bool(r and r.get("meetings"))
+    if ready:
+        cfg = EventConfig(**r["cfg"])
+        slots = build_slots(cfg)
+        moved = onsite_apply(r, cfg, slots, val)
+        startups, _ = parse_parties(r["s_df"], "startup", cfg.labels)
+        hosts, _ = parse_parties(r["h_df"], "host", cfg.labels)
+        if moved:
+            r["issues"] = validate(cfg, slots, startups, hosts, [Meeting(**m) for m in r["meetings"]],
+                                   r.get("packing", "soft"), [Polish(**p) for p in r.get("polish", [])])
+    if S:
+        autosave(settings=False)   # before the screen is drawn, so what it shows as saved is saved
+    if ready:
+        if ss().get("flash"):
+            st.rerun()
+        eid = str(ss().get("event_id") or "current")
+        pid = onsite_program(eid)
+        prog = (programs.Docs().get("program", pid)[0] or {}) if pid else {}
+        with st.container(key="floor"):
+            ONSITE(data={**onsite_payload(cfg, slots, startups, hosts, r), "ev": eid, "linked": bool(pid), "ro": viewer(),
+                         "canEdit": bool(S) and not edit_passcode(), "events": list(names.items()) if len(names) > 1 else [],
+                         "done": list(ss().get("on_done", [])), "refused": list(ss().get("on_refused", [])),
+                         "types": [[k, v[1] if lang() == "ko" else v[0]] for k, v in programs.OUTCOMES.items()],
+                         "outs": [[f"{o.get('startup')}|{o.get('partner')}", o.get("type")] for o in prog.get("outcomes") or []]},
+                   key="onsite", default=None)
+    else:
         ui.title(T("nav_onsite"))
+        if len(names) > 1 and ss().get("event_id") in names:
+            ss().ev_pick = ss().event_id
+            st.selectbox(T("on_pick"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick", on_change=cb_pick)
         with ui.card("no_floor", horizontal_alignment="center"):
             ui.empty(T("gen_first"), T("on_first"))
             if st.button(T("on_open")):
                 st.switch_page(PAGES["matching"])
-    else:
-        cfg = EventConfig(**r["cfg"])
-        ui.title(T("nav_onsite"), cfg.name)
-        slots = build_slots(cfg)
-        startups, _ = parse_parties(r["s_df"], "startup", cfg.labels)
-        hosts, _ = parse_parties(r["h_df"], "host", cfg.labels)
-        eid = str(ss().get("event_id") or "current")
-        val = ss().get("onsite")
-        onsite_apply(r, cfg, slots, startups, hosts, val)
     if S:
-        autosave(settings=False)   # before the screen is drawn, so what it shows as saved is saved
-    if r and r.get("meetings"):
-        if ss().get("flash"):
-            st.rerun()
-        day = val.get("day") if isinstance(val, dict) and val.get("ev") == eid else None
-        day = day if isinstance(day, int) and 0 <= day < len(cfg.days) else onsite_day(cfg)
-        pid = onsite_program(eid)
-        prog = (programs.Docs().get("program", pid)[0] or {}) if pid else {}
-        ONSITE(data={**board_payload(day, cfg, slots, startups, hosts, r), "ev": eid, "event": cfg.name,
-                     "done": list(ss().get("on_done", [])), "ro": viewer(), "linked": bool(pid),
-                     "days": [{"title": day_text(cfg, d), "short": day_text(cfg, d, True)} for d in range(len(cfg.days))],
-                     "types": [[k, v[1] if lang() == "ko" else v[0]] for k, v in programs.OUTCOMES.items()],
-                     "outs": [[f"{o.get('startup')}|{o.get('partner')}", o.get("type")] for o in prog.get("outcomes") or []]},
-               key="onsite", default=None)
-    if S:
-        names = event_names(S.list_events())
-        if len(names) > 1 and ss().get("event_id") in names:
-            ss().ev_pick = ss().event_id
-            st.selectbox(T("on_pick"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick", on_change=cb_pick)
         live_sync()
 
 
-def ensure_event() -> None:
-    """Open the shared event, again if somebody else changed it."""
+@st.cache_data(show_spinner=False, max_entries=60)
+def event_brief(eid: str, version: int) -> tuple:
+    """(time zone, dates, has a schedule) of a shared event, read once per saved version."""
+    row = store().get(eid) or {}
+    d = json.loads(row.get("data") or "{}")
+    res = d.get("result") or {}
+    tz = (d.get("config") or {}).get("tz") or "UTC"
+    return tz, tuple(sorted(str(x["date"])[:10] for x in d.get("days") or [] if x.get("date"))), bool(res.get("meetings"))
+
+
+def event_today(e: dict) -> bool:
+    tz, dates, _made = event_brief(e["id"], e["version"])
+    return now_for(EventConfig(tz=tz)).date().isoformat() in dates
+
+
+def event_order(evs: list) -> list[str]:
+    """Shared events, the one most likely wanted first: with a schedule, then on today, then the next to come, then linked
+    to a program before a trial, then the one saved last."""
+    linked = {e for p in programs.Docs().list("program", with_data=True) for e in p["data"].get("events") or []}
+
+    def rank(i: int) -> tuple:
+        tz, dates, made = event_brief(evs[i]["id"], evs[i]["version"])
+        today = now_for(EventConfig(tz=tz)).date().isoformat()
+        ahead = next((d for d in dates if d >= today), "")
+        return not made, 0 if ahead == today else 1 if ahead else 2, evs[i]["id"] not in linked, ahead, i
+    return [evs[i]["id"] for i in sorted(range(len(evs)), key=rank)]
+
+
+def ensure_event(floor: bool = False) -> None:
+    """Open the shared event, again if somebody else changed it. The first one of a visit is the one used last on this
+    kind of device; on the floor an event of today comes before it."""
     S = store()
     if S:
         pend = ss().pop("pending_reload", None)
@@ -5520,11 +5652,14 @@ def ensure_event() -> None:
             evs = S.list_events()
             want = ss().pop("ev_want", None)
             if evs:
-                ids = [e["id"] for e in evs]
-                open_event(want if want in ids else ids[0])
+                ids, today = event_order(evs), {e["id"] for e in evs if event_today(e)}
+                if want not in ids or (floor and ids[0] in today and want not in today):
+                    want = ids[0]
+                open_event(want)
             else:
                 set_frames(*sample_frames())
-                ss().result, ss().statuses, ss().pol_notes = None, {}, {}
+                ss().result = None
+                clear_marks()
                 d = project_dict(live=False)
                 eid, _ = S.create(d["config"]["name"], canon(d), me())
                 open_event(eid)
