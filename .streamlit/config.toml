@@ -72,3 +72,4 @@ toolbarMode = "minimal"
 [server]
 maxUploadSize = 100                 # a finished report with its photos; every other upload asks for 20 (ui.MAX_UPLOAD)
 enableStaticServing = true
+disconnectedSessionTTL = 1800       # a phone that slept for up to half an hour carries on where it was

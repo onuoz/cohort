@@ -304,6 +304,13 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 [data-testid="stPopoverBody"]{border:0;border-radius:16px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.08)}
 [data-testid="stToast"]{border:0;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.06)}
 [data-testid="stDialog"] [role="dialog"]{border-radius:20px}
+/* Streamlit's "Is Streamlit still running?" box: a small note at the bottom, in plain words (ui.LOST) */
+[data-testid="stDialog"]:has([data-testid="stErrorCodeBlock"]){background:none !important;backdrop-filter:none !important}
+[data-testid="stDialog"]:has([data-testid="stErrorCodeBlock"])>div{position:fixed;inset:auto 16px 20px;margin:0 auto;width:auto;max-width:440px;transform:none}
+[data-testid="stDialog"]:has([data-testid="stErrorCodeBlock"]) [role="dialog"]{width:auto;max-width:none;min-width:0;margin:0;padding:14px 20px;border-radius:16px;background:rgba(29,29,31,.94);color:#fff;text-align:center;font-size:14px;line-height:1.45}
+[data-testid="stDialog"]:has([data-testid="stErrorCodeBlock"]) [role="dialog"]>*{display:none}
+[data-testid="stDialog"]:has([data-testid="stErrorCodeBlock"]) [role="dialog"]::before{content:var(--lost)}
+body:has(.st-key-floor) [data-testid="stDialog"]:has([data-testid="stErrorCodeBlock"]){display:none !important}   /* the on-site screen has its own */
 .stApp hr{border-color:var(--line)}
 
 /* --------------------------------------------------------------- while it updates: nothing greys out */

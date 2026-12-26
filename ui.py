@@ -26,6 +26,8 @@ KO_CSS = """
 [data-testid="stFileUploaderDropzoneInstructions"] span::after{content:"끌어다 놓아도 돼요 · 20MB까지";font-size:13px}
 [class*="st-key-fr_ck_"] [data-testid="stFileUploaderDropzoneInstructions"] span::after{content:"끌어다 놓아도 돼요 · 100MB까지"}
 """
+# What its "Is Streamlit still running?" box says here instead (static/cohort.css makes it a small note)
+LOST = {"ko": "인터넷 연결이 끊겼어요. 다시 연결하는 중이에요.", "en": "The connection is lost. Trying again."}
 
 
 # While someone only looks: what needs the edit mode is not there (its key starts with ed_, or it is a button that is
@@ -58,7 +60,8 @@ def distinct(names: dict) -> dict:
 
 def style() -> None:
     """The shared look; call once per run, before anything is drawn."""
-    st.html(f"<style>{CSS.read_text(encoding='utf-8')}{KO_CSS if lang() == 'ko' else ''}</style>")
+    st.html(f"<style>{CSS.read_text(encoding='utf-8')}{KO_CSS if lang() == 'ko' else ''}"
+            f":root{{--lost:\"{LOST['ko' if lang() == 'ko' else 'en']}\"}}</style>")
 
 
 def view_style() -> None:

@@ -7,7 +7,7 @@
   const send = (type, data) => window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
   let D = null, REAL = null, S = null;              // names and rules; the last state from the server; what is shown
   let queue = [], log = [], left = {}, redo = {};   // steps not confirmed yet; changes made here, newest first; seats left empty; past meetings being corrected
-  let at = null, stack = [], practice = null, toast = null, wall = false, ask = null, folds = {}, shown = {};
+  let at = null, stack = [], practice = null, toast = null, wall = false, ask = null, folds = {}, shown = {}, lost = false;
   const T = (ko, en) => (D && D.lang === "ko" ? ko : en);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pad = (n) => String(n).padStart(2, "0"), fmt = (m) => pad(Math.floor(m / 60)) + ":" + pad(Math.floor(m % 60));
@@ -97,9 +97,10 @@
   function bars() {
     const ps = practice && [T("아무 테이블이나 <b>노쇼</b>를 눌러 보세요.", "Press <b>No-show</b> on any table."), T("잘했어요. 이제 검색창에 회사 이름과 '오늘 못 와요'를 적어 보세요.", "Well done. Now type a company's name and \"can't come\" in the search field."),
       T("다 해 봤어요. 현장에서도 똑같이 하면 돼요.", "That was all. It works the same on the day.")][Math.min(2, practice.step)];
-    const late = queue.length && (Date.now() - queue[0].at > 9000 || navigator.onLine === false);
+    const late = lost || navigator.onLine === false || (queue.length && Date.now() - queue[0].at > 9000), n = queue.length;
     return (practice ? '<div class="tellbar blue"><span><b>' + T("연습", "Practice") + "</b> " + ps + "</span>" + (practice.step ? btn(T("다음 라운드", "Next round"), "later") : "") + btn(T("끝내기", "End"), "stop") + "</div>" : "")
-      + (late && !practice ? '<div class="tellbar" role="status"><span>' + T("인터넷이 끊겼어요. 누른 것 " + queue.length + "개는 이 기기에 남아 있고, 연결되면 저장돼요.", "No connection. " + queue.length + " presses are kept on this device and saved once it is back.") + "</span></div>" : "")
+      + (late && !practice ? '<div class="tellbar" role="status"><span>' + (n ? T("인터넷이 끊겼어요. 누른 것 " + n + "개는 이 기기에 남아 있고, 연결되면 저장돼요.", "No connection. " + n + (n > 1 ? " presses are" : " press is") + " kept on this device and saved once it is back.")
+        : D.ro ? T("인터넷이 끊겼어요. 마지막으로 받은 내용이에요.", "No connection. This is the last state received.") : T("인터넷이 끊겼어요. 그대로 눌러도 돼요. 연결되면 저장돼요.", "No connection. You can go on, it is saved once it is back.")) + "</span></div>" : "")
       + (D.ro && !practice ? '<div class="tellbar blue"><span>' + (D.canEdit ? T("보기만 하는 중이에요.", "You are only looking.") : T("보기만 하는 중이에요. 기록하려면 맨 위의 편집을 누르세요.", "You are only looking. Press Edit at the top to record.")) + "</span>" + (D.canEdit ? btn(T("기록 시작", "Start recording"), "edit") : "") + "</div>" : "");
   }
   function headline(f) {
@@ -443,11 +444,16 @@
   sheet.addEventListener("touchend", (e) => { const d = y0 == null ? 0 : e.changedTouches[0].clientY - y0; y0 = null; sheet.style.transform = ""; if (d > 90) { close(); draw(); } });
   window.addEventListener("online", () => { if (D) { push(); draw(); } }); window.addEventListener("offline", () => { if (D) draw(); });
   setInterval(() => { if (!D) return; if (queue.length && Date.now() - queue[0].at > 10000 && navigator.onLine !== false) push(); draw(); }, 5000);
-  setInterval(() => { if (D && toast && Date.now() > toast.until) draw(); }, 700);
+  setInterval(() => {
+    let box = null;                          // Streamlit's box about a lost connection would block this screen, which works on without one
+    try { box = Array.from(window.parent.document.querySelectorAll('[data-testid="stDialog"]')).find((x) => /^connection error/i.test(x.textContent.trim())); } catch (e) { /* another site's page around it */ }
+    if (box) { const b = box.querySelector("button"); if (b) b.click(); lost = true; }
+    if (D && (box || (toast && Date.now() > toast.until))) draw();
+  }, 700);
 
   window.addEventListener("message", (e) => {
     const msg = e.data, d = msg && msg.type === "streamlit:render" && msg.args && msg.args.data; if (!d) return;
-    const first = !D || D.ev !== d.ev, got = R.read(d), known = new Set(d.done || []), bad = new Set(d.refused || []);
+    lost = false; const first = !D || D.ev !== d.ev, got = R.read(d), known = new Set(d.done || []), bad = new Set(d.refused || []);
     if (first) {                             // the event was opened: what was still on its way when the page closed goes on
       D = got.D; queue = []; log = []; left = {}; redo = {}; practice = at = toast = null; stack = []; $("q").value = "";
       try { const k = JSON.parse(localStorage.getItem(store()) || "{}"); queue = d.ro ? [] : (k.queue || []).filter((q) => Date.now() - q.at < 864e5); log = (k.log || []).filter((x) => Date.now() - x.at < 5 * 864e5 && x.tell.every((t) => t.items)); left = k.left || {}; } catch (x) { /* private window */ }
