@@ -82,7 +82,10 @@ STR = {
     "past_head": ("Date passed, not marked done", "날짜가 지났는데 완료 표시가 안 된 단계"),
     "past_hint": ("If it already happened, mark it done. If it moved, change the date in the program.",
                   "이미 끝났다면 완료로, 일정이 바뀌었다면 프로그램에서 날짜를 고쳐 주세요."),
-    "mark_done": ("Done", "완료"), "marked_done": ("Marked '{s}' done.", "'{s}' 완료로 표시했어요."),
+    "today_t": ("Today", "오늘"), "today_match": ("{day} · {n} meetings", "{day} · 미팅 {n}개"),
+    "today_side": ("Guest check-in · {n} coming", "게스트 체크인 · 참석 확정 {n}명"),
+    "undo_done": ("Undo", "되돌리기"), "undone": ("'{s}' is open again.", "'{s}' 완료 표시를 지웠어요."),
+    "mark_done": ("Mark done", "완료로 표시"), "marked_done": ("Marked '{s}' done.", "'{s}' 완료로 표시했어요."),
     "late_n": ("{n} past date, not marked done", "날짜 지난 단계 {n}개"),
     "open_x": ("Open {n}", "{n} 열기"), "back": ("Programs", "프로그램"), "pick": ("Choose", "고르기"),
     "n_startups": ("{n} startups", "{n}개사"),
@@ -158,7 +161,7 @@ STR = {
     "m_pick": ("Pick this program's matching event in Overview and its meetings are counted here.",
                "개요 탭에서 비즈매칭 일정을 고르면 미팅 수가 여기에 나와요."),
     "m_title": ("Business matching", "비즈매칭"), "m_total": ("Meetings", "전체 미팅"), "m_done": ("Done", "완료"),
-    "m_noshow": ("No-shows", "노쇼"), "m_up": ("Upcoming", "예정"), "m_partners": ("Partners", "파트너"),
+    "m_noshow": ("No-shows", "노쇼"), "m_up": ("Upcoming", "예정"), "m_partners": ("Partners met", "만난 파트너"), "m_open": ("See the meetings", "미팅 보기"),
     "rp_kind": ("Document", "문서"), "rp_proposal": ("Proposal", "제안서"), "rp_quote": ("Quote", "견적서"),
     "rp_interim": ("Interim report", "중간 보고서"), "rp_final": ("Final report", "결과보고서"),
     "rp_doc_proposal": ("Proposal", "사업 제안서"), "rp_doc_interim": ("Interim report", "중간 보고서"),
@@ -895,6 +898,7 @@ def on_page_switch():
     """Called by app.py when the person moves between pages: keep what was typed last, then give every widget a
     new key so it is drawn again from the live document (the browser may have dropped its own copy)."""
     capture()
+    ss()["pg_done"] = {}
     for slot in SLOTS:
         w = ss().get(slot)
         if isinstance(w, Working) and w.data is not None:
@@ -965,6 +969,11 @@ def when_tag(due: date) -> str:
     """How far away a date is, at the left of a row: red once it has passed, orange when it is close."""
     n = (due - today()).days
     return f'<span class="u-when {"u-red" if n < 0 else "u-orange" if n <= 3 else ""}">{ui.esc(dday(due))}</span>'
+
+
+def done_tag() -> str:
+    """In place of when_tag, for what was marked done a moment ago."""
+    return f'<span class="u-when">{ui.dot(T("m_done"), "green")}</span>'
 
 
 def directory_startups() -> list[dict]:
@@ -1226,8 +1235,23 @@ def page():
         st.rerun()
 
 
+def flip_done(pid: str, stage: dict) -> None:
+    """A stage is done, or, pressed again, what it was before. The way back stays on its row until the page is left."""
+    was, key = ss().setdefault("pg_done", {}), f"{pid}|{stage.get('id')}"
+    if key in was and stage.get("status") == "done":
+        stage["status"] = was.pop(key)
+        ss()["pg_flash"] = ("success", T("undone", s=say(stage.get("name"))))
+    else:
+        was[key], stage["status"] = stage.get("status") or "todo", "done"
+        ss()["pg_flash"] = ("success", T("marked_done", s=say(stage.get("name"))))
+
+
+def just_done(pid: str, stage: dict) -> bool:
+    return stage.get("status") == "done" and f"{pid}|{stage.get('id')}" in ss().get("pg_done", {})
+
+
 def cb_stage_done(pid: str, sid: str):
-    """Mark one stage done straight from the list of programs (a workshop that already took place)."""
+    """Mark one stage done straight from the list of programs (a workshop that already took place), or take that back."""
     docs = Docs()
     for _ in range(3):   # someone may be saving the same program right now: read again and retry
         d, v, _m = docs.get("program", pid)
@@ -1236,21 +1260,24 @@ def cb_stage_done(pid: str, sid: str):
         hit = next((s_ for s_ in d.get("stages") or [] if s_.get("id") == sid), None)
         if not hit:
             return
-        hit["status"] = "done"
+        was = dict(ss().get("pg_done", {}))
+        flip_done(pid, hit)
         if docs.put("program", pid, d, v, name=d.get("name", "")) is not None:
-            ss()["pg_flash"] = ("success", T("marked_done", s=hit.get("name") or ""))
             return
+        ss()["pg_done"] = was
     ss()["pg_flash"] = ("warning", T("conflict", who="?"))
 
 
 def cb_open(pid: str):
     ss().pg_open = pid
     ss().pg_closed = False
+    ss()["pg_done"] = {}
     st.query_params["program"] = pid
 
 
 def cb_close():
     harvest_all()
+    ss()["pg_done"] = {}
     ss().pg_open = None
     ss().pg_closed = True
     st.query_params.pop("program", None)
@@ -1367,6 +1394,33 @@ def program_card(p: dict, alone: bool = False) -> str:
             f'<p class="u-note">{foot}</p></div></div>')
 
 
+def cb_door(pid: str, eid: str):
+    """Straight to the guest check-in of a side event."""
+    cb_open(pid)
+    ss().setdefault("pg_tab_mem", {})[pid] = TAB_KEYS.index("tab_sides")
+    for code in ("en", "ko"):   # the tabs are drawn anew, with this one in front
+        ss().get("pg_tab_first", {}).pop(f"pg_tab_{pid}_{code}", None)
+        ss().pop(f"pg_tab_{pid}_{code}", None)
+        ss().pop(f"sd_sec_{eid}_{code}", None)
+    sides.show_door(pid, eid)
+
+
+def today_list(progs: list[dict]) -> None:
+    """What is on today, each a press away: meetings on the on-site screen, side events at their guest check-in."""
+    every = [(e["start"], f"m_{e['id']}", e["name"], T("today_match", day=e["day"], n=e["n"]), API["open_floor"], (e["id"],))
+             for e in (API["today_events"]() if API.get("today_events") else [])]
+    for p in progs:
+        for eid, ev in sides.on_day(p["data"], today()):
+            n = sum(1 for r in (ev.get("people") or {}).values() if r.get("rsvp") == "yes")
+            every.append((sides.start_text(ev), f"s_{eid}", ev.get("name") or "", T("today_side", n=n), cb_door, (p["id"], eid)))
+    if every:
+        ui.section(T("today_t"))
+        box = ui.rows("today")
+        for at, key, name, note, go, args in sorted(every, key=lambda x: x[0]):
+            ui.tap(f"today_{key}", ui.row(name, note, wide=True, left=f'<span class="u-when">{ui.esc(at)}</span>'), T("open_x", n=name), go, args,
+                   where=box)
+
+
 def hub():
     docs = Docs()
     progs = docs.list("program", with_data=True)
@@ -1384,6 +1438,7 @@ def hub():
         sm = stage_summary(p["data"])
         return bool(sm["n"]) and sm["done"] == sm["n"]
 
+    today_list(progs)
     progs = sorted(progs, key=finished)   # what is still running first; otherwise the order stays
     per_row = min(3, len(progs))   # one or two programs use the whole width
     for i in range(0, len(progs), per_row):
@@ -1396,7 +1451,7 @@ def hub():
     for p in progs:
         for s_ in p["data"].get("stages") or []:
             dd = pdate(s_.get("due"))
-            if s_.get("status") == "done" or not dd:
+            if not dd or (s_.get("status") == "done" and not just_done(p["id"], s_)):
                 continue
             if dd < t:
                 past.append((dd, p, s_))
@@ -1405,13 +1460,13 @@ def hub():
         soon += [(dd, p, x) for dd, x in sides.due_soon(p, t)]   # side events and their to-dos
 
     def due_row(box, dd, p, s_, late: bool):
-        key, name = f"{p['id']}_{s_.get('id')}", say(s_.get("name"))
+        key, name, done = f"{p['id']}_{s_.get('id')}", say(s_.get("name")), just_done(p["id"], s_)
         act = late and not (API.get("viewer") and API["viewer"]())   # its own button, instead of the arrow
         body = ui.row(name, " · ".join(x for x in (p["data"].get("name"), s_.get("owner")) if x), wide=True, chevron=not act,
-                      left=when_tag(dd), act=act)
+                      left=done_tag() if done else when_tag(dd), act=act)
         r = ui.tap(f"due_{key}", body, T("open_x", n=name), cb_open, (p["id"],), where=box)
         if act:
-            r.button(T("mark_done"), key=f"act_done_{key}", on_click=cb_stage_done, args=(p["id"], s_.get("id")), type="tertiary")
+            r.button(T("undo_done" if done else "mark_done"), key=f"act_done_{key}", on_click=cb_stage_done, args=(p["id"], s_.get("id")), type="tertiary")
 
     if past:
         ui.section(T("past_head"), T("past_hint"))
@@ -1442,7 +1497,7 @@ def cb_todo_done(pid: str, sid: str):
 
 
 def apply_done(pid: str, d: dict) -> None:
-    """Mark the stage a Done button asked for in the open program, before anything of it is drawn."""
+    """Mark the stage whose button was pressed in the open program, before anything of it is drawn."""
     op = ss().pop("pg_op", None)
     if not op or op[0] != pid or (API.get("viewer") and API["viewer"]()):
         return
@@ -1450,21 +1505,21 @@ def apply_done(pid: str, d: dict) -> None:
     hit = next((s_ for s_ in stages if s_.get("id") == op[1]), None)
     if hit is None:
         return
-    hit["status"] = "done"
+    flip_done(pid, hit)
     d["stages"] = stages
     for key, e in ss()["pg_w"].reg.items():
         if key.startswith(wkey("pg_w", "stages")):
             e["restart"] = True
-    ss()["pg_flash"] = ("success", T("marked_done", s=say(hit.get("name"))))
     ss()["_pg_rerun"] = True
 
 
 def todo_list(pid: str, d: dict) -> None:
-    """Stages already due, and the next two coming up, each with a button that marks it done."""
+    """Stages already due, and the next two coming up, each with a button that marks it done and then takes that back."""
     t = today()
-    open_ = sorted((s_ for s_ in d.get("stages") or [] if s_.get("status") != "done" and pdate(s_.get("due"))),
-                   key=lambda s_: pdate(s_["due"]))
-    show = [s_ for s_ in open_ if pdate(s_["due"]) <= t] + [s_ for s_ in open_ if pdate(s_["due"]) > t][:2]
+    dated = sorted((s_ for s_ in d.get("stages") or [] if pdate(s_.get("due"))), key=lambda s_: pdate(s_["due"]))
+    open_ = [s_ for s_ in dated if s_.get("status") != "done"]
+    near = [s_["id"] for s_ in open_ if pdate(s_["due"]) <= t] + [s_["id"] for s_ in open_ if pdate(s_["due"]) > t][:2]
+    show = [s_ for s_ in dated if s_["id"] in near or just_done(pid, s_)]
     if not show:
         return
     with ui.card("pg_todo"):
@@ -1474,8 +1529,9 @@ def todo_list(pid: str, d: dict) -> None:
                 due = pdate(s_["due"])
                 with st.container(key=f"line_{s_.get('id')}", horizontal=True, vertical_alignment="center",
                                   horizontal_alignment="distribute"):
-                    st.html(ui.row(say(s_.get("name")), docgen.kdate(s_["due"]), left=when_tag(due), chevron=False))
-                    st.button(T("mark_done"), key=f"td_{pid}_{s_.get('id')}", on_click=cb_todo_done, args=(pid, s_.get("id")),
+                    done = just_done(pid, s_)
+                    st.html(ui.row(say(s_.get("name")), docgen.kdate(s_["due"]), left=done_tag() if done else when_tag(due), chevron=False))
+                    st.button(T("undo_done" if done else "mark_done"), key=f"td_{pid}_{s_.get('id')}", on_click=cb_todo_done, args=(pid, s_.get("id")),
                               type="tertiary")
 
 
@@ -1994,9 +2050,11 @@ def how(text: str) -> str:
 def tab_kpi(pid: str, d: dict, g: int):
     match = matching_for(d)
     intakes = intake_map(pid)
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
     ui.section(T("m_title"), "" if match["events"] else T("no_events") if not (
-        API.get("event_choices") and API["event_choices"]()) else T("m_pick"))
+        API.get("event_choices") and API["event_choices"]()) else T("m_pick"), where=top)
     if match["events"]:
+        top.button(T("m_open"), key="kpi_meetings", type="tertiary", on_click=API["open_summary"], args=(d["events"][0],))
         by = match["by"]
         ui.stats([(T("m_total"), match["total"]), (T("m_done"), by.get("Done", 0)), (T("m_noshow"), by.get("No-Show", 0)),
                   (T("m_up"), by.get("Scheduled", 0) + by.get("Ongoing", 0)), (T("m_partners"), len(match["partners"]))])

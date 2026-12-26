@@ -7,7 +7,7 @@
   const send = (type, data) => window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
   let D = null, REAL = null, S = null;              // names and rules; the last state from the server; what is shown
   let queue = [], log = [], left = {}, redo = {};   // steps not confirmed yet; changes made here, newest first; seats left empty; past meetings being corrected
-  let at = null, stack = [], practice = null, toast = null, wall = false, ask = null, folds = {}, shown = {}, lost = false;
+  let at = null, stack = [], practice = null, toast = null, wall = false, ask = null, folds = {}, shown = {}, lost = false, drill = null;
   const T = (ko, en) => (D && D.lang === "ko" ? ko : en);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pad = (n) => String(n).padStart(2, "0"), fmt = (m) => pad(Math.floor(m / 60)) + ":" + pad(Math.floor(m % 60));
@@ -262,7 +262,8 @@
     events: () => head(T("행사 바꾸기", "Change event")) + '<ul class="hits menu" style="padding:0;margin:0">' + D.events.map((e) => "<li>" + btn('<div class="pair"><b>' + esc(e[1]) + "</b></div>" + (e[0] === D.ev ? word("Ongoing").replace(/>[^<]*</, ">" + T("보는 중", "Open") + "<") : '<i class="chev"></i>'), "event", { c: "hit", d: { id: e[0] } }) + "</li>").join("") + "</ul>",
     more: () => { const li = (h, p, act, d) => "<li>" + btn('<div class="pair"><b>' + h + "</b><small>" + p + '</small></div><i class="chev"></i>', act, { c: "hit", d: d }) + "</li>";
       return head(esc(D.eventName)) + '<ul class="hits menu" style="padding:0;margin:0">' + (practice ? "" : li(T("현장 연습", "Practice"), T("행사 날처럼 눌러 봐요. 기록은 남지 않아요", "Try the day out. Nothing is saved"), "practice")) + li(T("바꾼 미팅", "Changes"), T("되돌리기와 알릴 곳", "Undo, and who to tell"), "open", { type: "tell" })
-        + li(T("전광판", "Hall board"), T("지금과 다음 미팅을 큰 글씨로 띄워요", "Now and next in large letters"), "wall") + (D.events.length > 1 ? li(T("행사 바꾸기", "Change event"), T(D.events.length + "개가 있어요", D.events.length + " events"), "open", { type: "events" }) : "") + "</ul>"; },
+        + li(T("전광판", "Hall board"), T("지금과 다음 미팅을 큰 글씨로 띄워요", "Now and next in large letters"), "wall") + (D.events.length > 1 ? li(T("행사 바꾸기", "Change event"), T(D.events.length + "개가 있어요", D.events.length + " events"), "open", { type: "events" }) : "")
+        + D.doors.map((x) => li(T("게스트 체크인", "Guest check-in"), esc([x[2], x[1]].filter(Boolean).join(" ")), "door", { id: x[0] })).join("") + "</ul>"; },
   };
   function plan(x, tap, extra, miss) {        // one line: the seat, who was to sit there, who comes instead
     const sl = D.slots[x.seat.k], m = x.seat.mid ? R.split(x.seat.mid) : null, sd = miss || (S.absent[x.seat.mid] === "h" ? "host" : "startup"), stay = m && Object.keys(x.seat.keep || {}).length ? m[R.other(sd)] : "";
@@ -406,6 +407,7 @@
     },
     event: (v) => { close(); if (v.id === D.ev) return; ask = { n: uid(), do: "event", id: v.id }; push(); },
     edit: () => { ask = { n: uid(), do: "edit" }; push(); },
+    door: (v) => { close(); ask = { n: uid(), do: "door", id: v.id }; push(); },
     practice: () => {
       const f = focus(), l = D.slots.filter((x) => x.day === f.day), x = l[Math.min(2, l.length - 1)]; close(); $("q").value = "";
       practice = { now: { date: D.days[x.day].date || "2000-01-01", min: x.start + 2 }, step: 0, keep: [log, left, redo] }; log = []; left = {}; redo = {}; at = toast = null; S = R.copy(REAL); S.parked = S.parked.map((p) => Object.assign({}, p, { end: 0 }));
@@ -463,6 +465,7 @@
     if (!practice) { if (bad.size) log = log.filter((x) => !bad.has(x.id)); keep(); rebuild(); }
     if (first && queue.length) push();
     document.documentElement.lang = D.lang; if (lang !== D.lang) shown = {};
+    if (d.drill && d.drill !== drill) { drill = d.drill; if (!practice) A.practice(); }   // "practice" was pressed on another page
     draw();
   });
   // writing to the two sides of a meeting: the board's window, from the board's folder

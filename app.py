@@ -13,11 +13,13 @@ import copy
 import hashlib
 import io
 import json
+import logging
 import math
 import os
 import uuid
 import re
 import time as _time
+import traceback
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, time, timedelta
@@ -2040,7 +2042,7 @@ def cb_edit_lock():
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
 VIEW_SAFE = {"cb_more", "cb_dir_pick", "cb_pf_more", "cb_or_pick", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
-             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched", "cb_section", "cb_board"}
+             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched", "cb_section", "cb_tab", "cb_floor", "cb_summary", "cb_door"}
 VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths",
                   "ppl_q", "ppl_sender", "sd_find_", "fr_ck_")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
@@ -2109,6 +2111,7 @@ def top_bar(ready: bool) -> None:
                 st.button(T("mode_to_edit"), key="edit_start", type="tertiary", help=T("mode_view"), on_click=cb_edit_start)
         st.menu_button("Language", list(LANGS), key="lang_menu", on_click=cb_lang, icon=":material/language:", type="tertiary",
                        format_func=lambda k: f"{LANGS[k]}  ✓" if k == lang() else LANGS[k])
+        st.html(ui.MENU_JS, unsafe_allow_javascript=True)
 
 
 def auth_on() -> bool:
@@ -2356,6 +2359,8 @@ def cb_new():
         s.result = None
         clear_marks()
         d = project_dict(live=False)
+        if src == "blank" and st.context.timezone in TIMEZONES:
+            d["config"]["tz"] = st.context.timezone
     d["config"]["name"] = name
     eid, _ = S.create(name, canon(d), me())
     open_event(eid)
@@ -2848,6 +2853,7 @@ def people_table(role: str) -> None:
 
 def setup_tab():
     s = ss()
+    next_step(current_cfg())
     with ui.card("ev"):
         ui.head(T("event"))
         n1, n2 = st.columns([2, 1], gap="medium")
@@ -2990,9 +2996,60 @@ def cb_schedule_back():
     s.flash = ("success", T("gen_redone" if back.get("undone") else "gen_undone"))
 
 
-def cb_board():
-    """Open the live board: the tabs are drawn anew with it in front."""
-    ss().tab_first, ss().tab_n = "tab3", ss().get("tab_n", 0) + 1
+def cb_tab(tab: str):
+    """Open another tab of the event: the tabs are drawn anew with it in front."""
+    ss().tab_first, ss().tab_n = tab, ss().get("tab_n", 0) + 1
+
+
+def cb_summary(eid: str):
+    """From a program to the meetings its numbers count."""
+    if store() and ss().get("event_id") != eid:
+        open_event(eid)
+    cb_tab("tab4")
+    ss()["_to"] = "matching"
+
+
+def cb_floor(eid: str):
+    """The on-site screen of a shared event."""
+    if store() and ss().get("event_id") != eid:
+        open_event(eid)
+    ss()["_to"] = "onsite"
+
+
+def cb_drill():
+    """The on-site screen with its practice running."""
+    ss()["_to"], ss()["_drill"] = "onsite", uuid.uuid4().hex
+
+
+def cb_take_all(role: str):
+    kind = "startup" if role == "startup" else "partner"
+    ss()[f"dimp_{role}"] = [dir_display_name(kind, r) for r in ss().dir_df[kind].to_dict("records")]
+    cb_dir_to_event(role, "add")
+
+
+def event_begun(cfg: EventConfig) -> bool:
+    days = [d for d in (cfg.day_date(i) for i in range(len(cfg.days))) if d]
+    return bool(days) and min(days) <= now_for(cfg).date()
+
+
+def next_step(cfg: EventConfig):
+    """The way to the event day in four steps, with a button for the one that is next. Gone once the day is here."""
+    s = ss()
+    n_s, n_h = (len(parse_parties(df, role, cfg.labels)[0]) for df, role in ((s.s_df, "startup"), (s.h_df, "host")))
+    at = 0 if not n_s else 1 if not n_h else 2 if not (s.result and s.result.get("meetings")) else 3
+    if viewer() or (at == 3 and (event_begun(cfg) or s.get("_drill"))):
+        return
+    names = [f"{T('startups')} {n_s or ''}", f"{T('hosts')} {n_h or ''}", T("tab2_short"), T("drill")]
+    with ui.card("next"):
+        row = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+        row.html('<div class="u-steps">' + "".join(ui.dot(n, "green" if i < at else "blue" if i == at else "") for i, n in enumerate(names))
+                 + f'</div><p class="u-note">{esc(T(f"next_{at}"))}</p>')
+        if at < 2 and s.dir_df["startup" if at == 0 else "partner"].empty:
+            if row.button(T("dir_go"), type="primary", key="next_go"):
+                st.switch_page(PAGES["companies"])
+        else:
+            go, args = ((cb_take_all, ("startup",)), (cb_take_all, ("host",)), (cb_tab, ("tab2",)), (cb_drill, ()))[at]
+            row.button(T(f"next_go_{at}"), type="primary", key="next_go", on_click=go, args=args)
 
 
 def why_none(p: Party, others: list[Party], slots: list[Slot]) -> str:
@@ -3033,10 +3090,12 @@ def schedule_card(r: dict, slots: list[Slot], coming: list[Party], there: list[P
             facts.append((T("gen_without"), ", ".join(none)))
         ui.facts(facts)
         row = st.container(horizontal=True, vertical_alignment="center", gap="small")
-        row.button(T("gen_board"), on_click=cb_board, key="plan_board")
+        row.button(T("gen_board"), on_click=cb_tab, args=("tab3",), key="plan_board")
         back = s.get("before")
         if back and back["event"] == s.get("event_id") and not viewer():
             row.button(T("gen_redo" if back.get("undone") else "gen_undo"), type="tertiary", on_click=cb_schedule_back, key="plan_back")
+        if not viewer() and not event_begun(cfg):
+            row.button(T("next_go_3"), type="tertiary", on_click=cb_drill, key="plan_drill")
         if made and made["again"] and any(made["who"]):
             with st.expander(T("gen_who")):
                 ui.facts([(T(k), ", ".join(names)) for k, names in zip(("startups", "hosts"), made["who"]) if names])
@@ -3870,6 +3929,20 @@ def matching_stats(event_ids: list) -> dict:
             sts = {i["item_id"]: i["value"] for i in items if i["kind"] == "status" and i["value"] in STATUSES}
             add(row.get("name") or "?", cfg_of(res, d), (res.get("meetings") or []) + missed_meetings(res.get("parked"), sts), sts,
                 d.get("hosts") or [])
+    return out
+
+
+def today_events() -> list[dict]:
+    """Shared events with meetings today, by the clock at the event."""
+    S, out = store(), []
+    evs = S.list_events() if S else []
+    for e in evs:
+        if event_today(e):
+            tz, dates, _made, by_day = event_brief(e["id"], e["version"])
+            today = now_for(EventConfig(tz=tz)).date().isoformat()
+            if by_day.get(today):
+                n, start = by_day[today]
+                out.append({"id": e["id"], "name": event_names(evs)[e["id"]], "n": n, "start": fmt(start), "day": f"Day {dates.index(today) + 1}"})
     return out
 
 
@@ -4928,14 +5001,14 @@ def companies_page():
     with actions:
         export_box = st.popover(T("dir_export_menu"))
         if not viewer():   # adding, importing and changing fields are for editors
-            with st.popover(T("dir_fields")):
+            with st.popover(T("dir_fields"), key="desk_fields"):
                 st.text_input(T("dir_new_field_name"), key=f"dir_newf_{kind}", placeholder=T("dir_new_field_ph"))
                 st.button(T("dir_add_field"), key=f"dir_addf_{kind}", on_click=cb_dir_field, args=(kind, "add"))
                 if s.dir_extra[kind]:
                     st.selectbox(T("dir_remove_field"), s.dir_extra[kind], key=f"dir_delf_{kind}")
                     st.button(T("dir_remove_btn"), key=f"dir_rmf_{kind}", on_click=cb_dir_field, args=(kind, "del"))
             if not base.empty:   # an empty directory shows the import box on the page itself
-                with st.popover(T("dir_import")):
+                with st.popover(T("dir_import"), key="desk_import"):
                     dir_import_box(kind)
             with st.popover(T("dir_add_co"), type="primary"):
                 st.text_input(T("dir_add_name"), key=f"dir_new_{kind}", placeholder=T("dir_add_ph"))
@@ -4953,7 +5026,8 @@ def companies_page():
     views = ["list", "table", "outreach", "files"] if kind == "partner" else ["list", "table", "files"]
     if s.get("dir_view") not in views:
         s.dir_view = "list"
-    mode = bar.segmented_control("view", views, key="dir_view", on_change=dir_commit, required=True,
+    where = bar if kind == "partner" else bar.container(key="desk_view", width="content")   # partners have a view for calling them
+    mode = where.segmented_control("view", views, key="dir_view", on_change=dir_commit, required=True,
                                  format_func=lambda o: T("dir_view_" + o), label_visibility="collapsed") or "list"
     f1, f2, f3 = st.container(key="dir_find").columns([2.4, 1.3, 1.3], vertical_alignment="center")
     f1.text_input(T("dir_search"), key=f"dir_q_{kind}", on_change=dir_commit, placeholder=T("dir_search_ph"), type="search",
@@ -5105,6 +5179,7 @@ def main():
     ready = gate_ready()
     programs.API.update(store=store, me=me, norm=norm, viewer=viewer, dir_rows=dir_rows, dir_name=dir_display_name,
                         dir_update=dir_update, matching_stats=matching_stats, event_choices=event_choices, pages=PAGES,
+                        today_events=today_events, open_floor=cb_floor, open_summary=cb_summary,
                         md_safe=md_safe, outreach_label=outreach_label, outreach_dot=outreach_dot, save_contact=dir_save_contact)
     dir_apply_renames()   # a name typed in a profile right before this run
     PAGES["programs"] = st.Page(programs.page, title=T("nav_programs"), url_path="programs", default=True)
@@ -5113,6 +5188,9 @@ def main():
     PAGES["matching"] = st.Page(matching_page, title=T("nav_matching"), url_path="matching")
     PAGES["onsite"] = st.Page(onsite_page, title=T("nav_onsite"), url_path="onsite")
     nav = st.navigation(list(PAGES.values()), position="top" if ready else "hidden")   # keeps /matching links after login
+    to = ss().pop("_to", None)
+    if ready and to in PAGES:   # a button that leads to another page
+        st.switch_page(PAGES[to])
     if not ready:
         top_bar(False)
         gate()
@@ -5133,12 +5211,31 @@ def main():
             autosave()   # a setting typed right before the click that left the page
     db_banner()
     top_bar(True)
-    nav.run()
+    try:
+        nav.run()
+    except Exception as e:  # noqa: BLE001
+        trouble(e)
     place_save(nav)
     if ss().pop("pf_dirty", False):
         dir_autosave()
     footer()
     local_backup_save()
+
+
+def trouble(e: Exception) -> None:
+    """A page that could not be drawn: what that means for the person, and a way on, instead of a wall of code."""
+    logging.getLogger("cohort").error("page %s", ss().get("_page"), exc_info=e)
+    with ui.card("trouble"):
+        ui.head(T("trouble"), T("trouble_d"))
+        st.button(T("trouble_go"), key="trouble_go", type="primary", on_click=cb_fresh)
+        with st.expander(T("trouble_more")):
+            st.code("".join(traceback.format_exception(e)[-6:]), language=None)
+
+
+def cb_fresh():
+    """Read the open event and the lists from the database again."""
+    for k in ("event_id", "result", "pending_reload", "go", "before", "dir_df", "dir_base"):
+        ss().pop(k, None)
 
 
 def show_flash(box, flash) -> None:
@@ -5430,9 +5527,18 @@ def onsite_ask(val) -> bool:
         cb_edit_start()
     elif ask.get("do") == "event" and ask.get("id") != ss().get("event_id"):
         open_event(ask["id"])
+    elif ask.get("do") == "door" and "/" in str(ask.get("id")):
+        programs.cb_door(*ask["id"].split("/", 1))
+        ss()["_to"] = "programs"
     else:
         return False
     return True
+
+
+def today_doors() -> list[list]:
+    """Side events today: [program/event, name, start], for the way to their guest check-in."""
+    return [[f"{p['id']}/{k}", ev.get("name") or "", programs.sides.start_text(ev)] for p in programs.Docs().list("program", with_data=True)
+            for k, ev in programs.sides.on_day(p["data"], programs.today())]
 
 
 def onsite_page():
@@ -5467,6 +5573,7 @@ def onsite_page():
         prog = (programs.Docs().get("program", pid)[0] or {}) if pid else {}
         with st.container(key="floor"):
             ONSITE(data={**onsite_payload(cfg, slots, startups, hosts, r), "ev": eid, "linked": bool(pid), "ro": viewer(),
+                         "drill": ss().get("_drill"), "doors": today_doors(),
                          "canEdit": bool(S) and not edit_passcode(), "events": list(names.items()) if len(names) > 1 else [],
                          "done": list(ss().get("on_done", [])), "refused": list(ss().get("on_refused", [])),
                          "types": [[k, v[1] if lang() == "ko" else v[0]] for k, v in programs.OUTCOMES.items()],
@@ -5487,16 +5594,21 @@ def onsite_page():
 
 @st.cache_data(show_spinner=False, max_entries=60)
 def event_brief(eid: str, version: int) -> tuple:
-    """(time zone, dates, has a schedule) of a shared event, read once per saved version."""
+    """(time zone, dates, has a schedule, {date: (meetings, first start)}) of a shared event, read once per saved version."""
     row = store().get(eid) or {}
     d = json.loads(row.get("data") or "{}")
     res = d.get("result") or {}
     tz = (d.get("config") or {}).get("tz") or "UTC"
-    return tz, tuple(sorted(str(x["date"])[:10] for x in d.get("days") or [] if x.get("date"))), bool(res.get("meetings"))
+    days, by_day = [str(x.get("date") or "")[:10] for x in (res.get("cfg") or d).get("days") or []], {}
+    for m in res.get("meetings") or []:
+        if 0 <= m["day"] < len(days) and days[m["day"]]:
+            n, first = by_day.get(days[m["day"]], (0, m["start"]))
+            by_day[days[m["day"]]] = (n + 1, min(first, m["start"]))
+    return tz, tuple(sorted(str(x["date"])[:10] for x in d.get("days") or [] if x.get("date"))), bool(res.get("meetings")), by_day
 
 
 def event_today(e: dict) -> bool:
-    tz, dates, _made = event_brief(e["id"], e["version"])
+    tz, dates, _made, _by_day = event_brief(e["id"], e["version"])
     return now_for(EventConfig(tz=tz)).date().isoformat() in dates
 
 
@@ -5506,7 +5618,7 @@ def event_order(evs: list) -> list[str]:
     linked = {e for p in programs.Docs().list("program", with_data=True) for e in p["data"].get("events") or []}
 
     def rank(i: int) -> tuple:
-        tz, dates, made = event_brief(evs[i]["id"], evs[i]["version"])
+        tz, dates, made, _by_day = event_brief(evs[i]["id"], evs[i]["version"])
         today = now_for(EventConfig(tz=tz)).date().isoformat()
         ahead = next((d for d in dates if d >= today), "")
         return not made, 0 if ahead == today else 1 if ahead else 2, evs[i]["id"] not in linked, ahead, i

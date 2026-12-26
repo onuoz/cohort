@@ -65,6 +65,7 @@ header.stAppHeader nav[data-testid="stTopNav"]{padding:0 0 0 20px;height:52px;al
 [data-testid="stTopNavLink"]:hover,[data-testid="stTopNavLink"][aria-current="page"]{color:var(--ink) !important}
 [data-testid="stTopNavLink"][aria-current="page"] :is(p,span){font-weight:600}
 [data-testid="stSidebar"]{background:#FBFBFD}
+.st-key-topbar [data-testid="stElementContainer"]:has(>[data-testid="stHtml"]){display:none}
 [data-testid="stSidebarNavLink"]{padding:12px 14px;border-radius:12px}
 [data-testid="stSidebarNavLink"] :is(p,span){font-size:17px;font-weight:500}
 .st-key-topbar{position:fixed;top:0;right:max(32px,calc(50vw - 600px));height:52px;z-index:999991;width:auto !important;gap:20px !important}
@@ -188,7 +189,7 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 .u-row.wide .grow{display:flex;align-items:baseline;gap:16px}
 .u-row.wide .t{flex:1;min-width:0}
 .u-row.wide .d{flex:none;max-width:46%}
-.u-row.has-act{padding-right:76px}
+.u-row.has-act{padding-right:104px}
 .u-when{width:62px;flex:none;font-size:13px;font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .u-when.u-red{color:var(--red)} .u-when.u-orange{color:var(--orange)}
 .u-row .chev{width:7px;height:12px;flex:none;opacity:.32;background:no-repeat center/contain
@@ -200,6 +201,8 @@ button[data-variant="pills"] p{font-size:13px;font-weight:500}
 [class*="st-key-wide_"]{width:min(1640px,calc(100vw - 64px)) !important;max-width:none;
   margin-left:calc((100% - min(1640px,100vw - 64px)) / 2)}
 [class*="st-key-wide_"] iframe{display:block;border:0}
+.u-steps{display:flex;flex-wrap:wrap;gap:6px 20px} .u-steps .u-dot{font-size:15px} .u-steps .u-dot.blue{color:var(--ink);font-weight:600}
+.u-steps+.u-note{margin:8px 0 0}
 .u-ok{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
 .u-ok .u-dot{color:var(--ink);font-size:14px;font-weight:500} .u-ok p{margin:0;font-size:13px;color:var(--ink-2)}
 /* a list to pick from, with what is open beside it */
@@ -336,6 +339,7 @@ body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";pos
   [data-testid="stHorizontalBlock"]>:is([data-testid="stElementContainer"],[data-testid="stLayoutWrapper"]):has(:is(.u-head,.u-sec)+.u-note){flex:1 1 100% !important}
   [class*="st-key-picks_"]{max-height:320px}
   [data-testid="stLayoutWrapper"]:has(>[class*="st-key-picks_"]){flex:none !important;height:auto !important}
+  :is([data-testid="stLayoutWrapper"],[data-testid="stElementContainer"]):has(>[class*="st-key-desk_"]),[class*="st-key-desk_"]{display:none !important}   /* work for a laptop */
   .st-key-dir_find [data-testid="stHorizontalBlock"]{gap:10px}
   .st-key-dir_find [data-testid="stColumn"]{min-width:0 !important;flex:1 1 calc(50% - 10px) !important}
   .st-key-dir_find [data-testid="stColumn"]:first-child{flex-basis:100% !important}

@@ -427,12 +427,27 @@ def invitation(d: dict, ev: dict, lg: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 
+def on_day(d: dict, t: date) -> list[tuple[str, dict]]:
+    """A program's side events that take place on this day."""
+    return [(k, ev) for k, ev in ordered(d.get("sides")) if P().pdate(ev.get("date")) == t]
+
+
+def start_text(ev: dict) -> str:
+    return hhmm(clock(ev.get("start")))
+
+
+def show_door(pid: str, eid: str) -> None:
+    """The next time this program's side events are drawn, this one is open at the guest check-in."""
+    ss()[f"sd_open_{pid}"], ss()[f"sd_mode_{eid}"] = eid, "g_door"
+    ss().setdefault("sd_sec", {})[eid] = "s_guests"
+
+
 def due_soon(p: dict, t: date, days: int = 14) -> list[tuple[date, dict]]:
     """Event days and open to-dos of a program in the coming days, shaped like stages for the first page."""
     out = []
     for eid, ev in ((p.get("data") or {}).get("sides") or {}).items():
         day = P().pdate(ev.get("date"))
-        if day and t <= day <= t + timedelta(days=days):
+        if day and t < day <= t + timedelta(days=days):   # one that is today heads the page (programs.today_list)
             out.append((day, {"id": eid, "name": ev.get("name") or "", "owner": ""}))
         for rid, r in (ev.get("todo") or {}).items():
             due = P().pdate(r.get("due"))
@@ -851,7 +866,8 @@ def run_view(pid: str, d: dict, eid: str, ev: dict) -> None:
 
 def guests_view(pid: str, d: dict, eid: str, ev: dict) -> None:
     p = P()
-    mode = st.segmented_control("mode", ("g_list", "g_door"), default="g_list", format_func=T, key=f"sd_mode_{eid}",
+    ss().setdefault(f"sd_mode_{eid}", "g_list")
+    mode = st.segmented_control("mode", ("g_list", "g_door"), format_func=T, key=f"sd_mode_{eid}",
                                 required=True, label_visibility="collapsed") or "g_list"
     if mode == "g_door":
         door_view(eid, ev)
