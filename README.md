@@ -42,7 +42,8 @@ template and everything in it can be changed.
   KPIs and intake questions. **Create an example program** shows a filled one.
 * The page starts with what is **on today** (a matching event with its *On-site screen* button, a side event with its
   *Check-in*), then lists **deadlines in the next two weeks** across all programs and a card per program with its
-  progress. **Done** can be taken back with one press.
+  progress. **Done** can be taken back with one press. Someone who is here for the first time also sees the order the
+  work goes in, on one card; once closed it stays away on all their devices.
 * Inside a program:
   * **Overview**: what is due and the next two stages, each with a **Done** button, then name, client, dates, PM,
     team, objective, budget, and the business matching events that belong to the program (their meetings count
@@ -80,7 +81,8 @@ template and everything in it can be changed.
         English left in a Korean report and heavy photos. Contents, cut tables, settled words and photos can be repaired there,
         and nothing else in the file changes. A second file shows what changed since an older version, or what differs from
         the other language, section by section.
-      * **묶기** (hand in): the report and its attachments in one zip, made in the browser, with names Windows can read.
+      * **묶기** (hand in): the report and its attachments in one zip, made in the browser, with names Windows can read. The
+        report itself can be downloaded in **점검** and here as well as in **쓰기**.
       * **간단형** is the short layout: a cover, a letter of submission (제출문 to the office, signed by our company), a table of
         contents (한글 fills the page numbers when it opens the file), then Ⅰ 사업 개요 to Ⅶ 향후 계획 and attachments. Text is
         개조식 and only says what the data says; ※ lines mark what a person has to write.
@@ -92,10 +94,10 @@ template and everything in it can be changed.
     * **New program** can also start from a 공문: the name, client and dates fill in, and the budget, tasks and
       quote come along.
 
-  * **Side events**: networking parties, dinners and demo nights. Paste a chat message or an email and the date,
-    time, head count, budget, sponsor and venue fill in (no AI). Each event has a budget (planned, actual and what
+  * **Side events**: networking parties, dinners and demo nights. Paste a chat message or an email, line by line or as
+    one paragraph, and the name, date, time, head count, budget, sponsor and venue fill in (no AI). Each event has a budget (planned, actual and what
     is left), a run of show, to-dos, a guest list (paste rows from a sheet, or add the partners in Companies), a
-    check-in screen for phones with walk-ins, and an invitation in English and Korean. **Excel** downloads it all.
+    check-in screen for phones (the guests come first, with walk-ins), and an invitation in English and Korean. **Excel** downloads it all.
     Its to-dos and the event day show under the deadlines on the first page.
 
 Everything is saved as you type. In the team workspace programs are shared (table `bm_docs`); when two people
@@ -219,7 +221,7 @@ becomes a new field.
 
 ## What it does
 
-**Language.** The whole app (programs, setup, results and the drag-and-drop board) is available in English and Korean (한국어). It opens in English, or in the language you used last; switch at the top right of any page. The choice is kept in the link (`?lang=ko`), so you can share a Korean link. The Excel file stays in English so it can go to participants, and Korean column headings (스타트업, 발표자, 분야, 참석일 ...) and inputs such as `불참` or `1일차` are understood when you paste.
+**Language.** The whole app (programs, setup, results and the drag-and-drop board) is available in English and Korean (한국어). It opens in English, or in the language you used last; switch at the top right of any page. The choice is kept in the link (`?lang=ko`), so you can share a Korean link. In Korean the board, the summary and the on-site screen call a startup by its Korean name when **Companies** has one. The Excel file stays in English so it can go to participants, and Korean column headings (스타트업, 발표자, 분야, 참석일 ...) and inputs such as `불참` or `1일차` are understood when you paste.
 
 **Tab 1. Event & Participants**
 - Multi-day events (one row per day, with dates), day start and end, meeting length (default 20 min), optional gap between meetings, lunch break, number of tables, time zone.
@@ -230,7 +232,7 @@ becomes a new field.
 - **Availability in people's own words.** A column with entries such as `오후만`, `10시 이후`, `둘째 날 불참`, `1/7 오전`, `14:00~17:00` or `PM only` is read into the days and hours of the table. What can mean two things (`10시`, `추후 확정`) is left under *Blocked times* for a person to decide, and the import says which. Set the event's days first: a date is only understood when the event has it.
 - **Paste straight from Google Sheets or Excel.** Copy the cells including your header row and paste them into *Paste startups / hosts*. Your own column names are fine: the app guesses what each column means (`Startup`, `Sector`, `Attending`, `Pitch practice` ...) and you can correct any guess before importing. A host column written like `Raymond - Focus Tech` can be split into contact and organisation. Uploaded CSV / Excel files go through the same check.
 - Meeting length in 1-minute steps, and the gap between meetings in minutes plus seconds (e.g. 1 min 10 s).
-- **Column names** used on the board and in Excel can be renamed (e.g. Table → Booth).
+- **Column names** used on the board and in Excel can be renamed (e.g. Table → Booth). Sessions, pitch polishing and these names wait in one fold under the event, because most events leave them as they are.
 - The headings of the Startups and Hosts tables can be renamed with **Rename columns** (e.g. Name → Startup, Domain → Sector). Only the display changes, and pasted sheets with those headings are matched automatically.
 - **Save project / Open project** stores everything, including the generated schedule and live statuses, in a single `.json` file. Anyone on the team can open it later.
 
@@ -246,7 +248,7 @@ becomes a new field.
 - The result says how many meetings each startup and each partner has, how many seats are free and who has no meeting and why.
 - **Make again**, two ways: *Keep as much as possible* changes only what has to change, for example for a company that joins or cannot come; *Start over* makes a new one. Meetings that have begun, carry a mark or are pinned stay either way. **Who has to be told** lists the companies whose times or partners are new, and **Back to the schedule before** undoes it with its marks.
 - **More settings**: a partner's meetings in a row (default), in a row right from its first minute, or with gaps allowed; and how many more meetings a priority startup gets.
-- When the times of the day are changed after a schedule was made, the schedule stays on screen as it was made, with a note, until it is made again.
+- When the settings or the lists are changed after a schedule was made, the schedule stays on screen as it was made, with a note, until it is made again. What the last new schedule changed, and the way back to the one before, stay at hand while the app is open.
 
 **Tab 3. Results & Live Board**
 - **Drag-and-drop board.** Drag any meeting to another table or time. It snaps onto the cell under the pointer, and a preview tells you what will happen before you let go:
