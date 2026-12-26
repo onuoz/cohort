@@ -587,7 +587,7 @@ def cb_read(pid: str, eid: str | None):
         _ev(eid).update(f)
     else:
         eid, _ = new_event(d, **f)
-        ss()[f"sd_open_{pid}"] = eid
+        ss()[f"sd_open_{pid}"], ss()["ed_side"] = eid, False     # the menu it was pasted in closes
     ss()[key] = ""
     said = ", ".join(T(FIELDS[k]) for k in FIELDS if k in f)
     ss().pg_flash = ("success", T("filled", x=said) + (" " + T("pm") if pm else ""))
@@ -596,7 +596,7 @@ def cb_read(pid: str, eid: str | None):
 
 def cb_blank(pid: str):
     if _doc() is not None:
-        ss()[f"sd_open_{pid}"] = new_event(_doc())[0]
+        ss()[f"sd_open_{pid}"], ss()["ed_side"] = new_event(_doc())[0], False
         _redraw()
 
 
@@ -771,7 +771,7 @@ def tab(pid: str, d: dict) -> None:
         ss()[mem] = eid
     else:
         ui.section(names[eid], where=bar.container())
-    with bar.popover(T("add"), key="ed_side"):
+    with bar.popover(T("add"), key="ed_side", on_change="rerun"):
         _paste_box(pid, None)
     ev = d["sides"][eid]
     event_view(pid, d, eid, ev)

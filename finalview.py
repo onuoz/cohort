@@ -533,6 +533,28 @@ def cb_refill(key: str | None) -> None:
         w.rebase()
 
 
+def _file_button(pid: str, r: dict, d: dict, bar, look: str = "secondary"):
+    """The report as a file, made when the button is pressed. Returns what makes it."""
+    p = P()
+    now = {"sections": dict(r["sections"]), "setup": dict(r.get("setup") or {}), "front": front_of(r, d), "lang": lang(), "program": d}
+    pics = {k: [(b, c) for b, c, _ in v] for k, v in (ss().get("fr_pics") or {}).get(pid, {}).items()}
+
+    def build() -> tuple[bytes, list[str]]:
+        return fr.to_hwpx(now["sections"], now["setup"], now["program"], now["front"], now["lang"], pics)
+    name = now["front"]["doc_name"] + (f"_{d.get('name')}" if d.get("name") else "")
+    bar.download_button(T("get"), lambda: build()[0], p.fname(name), mime=p.HWPX_MIME, key="fr_get", type=look, on_click="ignore",
+                        help=T("get_note"))
+    return build
+
+
+def _head(pid: str, r: dict, d: dict, title: str, cap: str) -> None:
+    """The heading of a step that works on the finished file, with the file within reach."""
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom")
+    ui.section(title, cap, where=top.container())
+    if layout(r) == "full":
+        _file_button(pid, r, d, top)
+
+
 def write(pid: str, d: dict, w, x: fr.Data) -> None:
     p, r = P(), w.data
     secs = r["sections"]
@@ -578,17 +600,10 @@ def write(pid: str, d: dict, w, x: fr.Data) -> None:
         with st.container(key="fr_paper"):     # how it reads, right under what is being typed
             st.markdown(_shown(text))
         _photos_box(pid, cur, text, s["title"])
-    now = {"sections": dict(secs), "setup": dict(r.get("setup") or {}), "front": front_of(r, d), "lang": lang(), "program": d}
-    pics = {k: [(b, c) for b, c, _ in v] for k, v in (ss().get("fr_pics") or {}).get(pid, {}).items()}
-
-    def build() -> tuple[bytes, list[str]]:
-        return fr.to_hwpx(now["sections"], now["setup"], now["program"], now["front"], now["lang"], pics)
     with bar.popover(T("rules"), key="fr_rules"):
         _rules()
     seen = bar.button(T("preview"), key="fr_preview")
-    name = now["front"]["doc_name"] + (f"_{d.get('name')}" if d.get("name") else "")
-    bar.download_button(T("get"), lambda: build()[0], p.fname(name), mime=p.HWPX_MIME, key="fr_get", type="primary", on_click="ignore",
-                        help=T("get_note"))
+    build = _file_button(pid, r, d, bar, "primary")
     with st.popover(T("refill_all"), type="tertiary", key="quiet_ed_fr_refill"):
         st.checkbox(T("refill_ok"), key="fr_refill_ok")
         st.button(T("refill_all"), key="ed_fr_refill_go", on_click=cb_refill, args=(None,), disabled=not ss().get("fr_refill_ok"))
@@ -775,7 +790,7 @@ def check(pid: str, r: dict, d: dict) -> None:
     setup = r.get("setup") or {}
     words = fr.words(setup, lang()) if full else []
     names = [a["title"] for a in fr.annexes(setup, fr.template(d), lang())] if full else []
-    ui.section(T("check"), T("k_cap"))
+    _head(pid, r, d, T("check"), T("k_cap"))
     with ui.card("fr_up"):
         a, b = st.columns(2, gap="medium")
         up = a.file_uploader(T("k_file"), type=["hwpx", "pdf"], key=f"fr_ck_file_{pid}", max_upload_size=MAX_MB)
@@ -838,6 +853,6 @@ def check(pid: str, r: dict, d: dict) -> None:
 def pack(pid: str, r: dict, d: dict) -> None:
     full = layout(r) == "full"
     names = [a["title"] for a in fr.annexes(r.get("setup") or {}, fr.template(d), lang())] if full else []
-    ui.section(T("pack"), T("p_cap"))
+    _head(pid, r, d, T("pack"), T("p_cap"))
     front = front_of(r, d)
     PACK(annexes=names, name=f"{d.get('name') or ''} {front['doc_name']}".strip(), lang=lang(), key=f"fr_pack_{pid}_{lang()}", default=None)
