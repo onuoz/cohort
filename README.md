@@ -3,12 +3,14 @@
 A web app for running accelerator programs: each program's stages and deadlines, its startups, intake
 interviews, results and KPIs, and the proposal, interim and final reports as 한글 (.hwpx) files. A company
 directory keeps every startup's profile (business, funding stage and rounds, contacts) and turns it into 한글
-booklets and one-page profiles. It also builds optimal, conflict-free 1:1 business matching schedules
-(startup × investor / corporate speed meetings) with Google OR-Tools CP-SAT. It runs on Streamlit.
+booklets and one-page profiles. It also builds even, conflict-free 1:1 business matching schedules
+(startup × investor / corporate speed meetings) in a few seconds and runs them on the event floor. It runs on Streamlit.
 
 ```
 bizmatching/
-├── app.py                 # pages, company directory, business matching (CP-SAT model, board, Excel export)
+├── app.py                 # pages, company directory, business matching (lists, board, on-site, Excel export)
+├── planner.py             # makes the matching schedule: who meets whom, when and where, as evenly as the event allows
+├── hours.py               # reads when somebody can come from words such as "오후만" or "not on day 2"
 ├── programs.py            # Programs page: stages, startups, intake, KPIs and outcomes, documents
 ├── sides.py               # side events: details, budget, run of show, guests and check-in, to-dos, invitation
 ├── company.py             # company fields, profile layout and investment stages
@@ -24,6 +26,7 @@ bizmatching/
 ├── eventmerge.py          # joins two people's changes to one event, so neither is lost
 ├── board/ summary/ local/ onsite/ pack/ # browser components: matching board, summary, browser backup, on-site page, zip maker
 ├── static/                # cohort.css (the look), Pretendard font (SIL Open Font License) and the Cohort logo
+├── tools/                 # documents from the command line; checks of the on-site rules (Node) and of hours.py
 ├── requirements.txt
 └── .streamlit/config.toml # theme, font, upload limit
 ```
@@ -37,8 +40,9 @@ template and everything in it can be changed.
   fills in the stages (proposal, contract, selection, kick-off, intake, workshops, matching, interim report, demo
   day, final report, settlement and so on) spread over the program dates, each with a checklist, plus default
   KPIs and intake questions. **Create an example program** shows a filled one.
-* The page lists **deadlines in the next two weeks** across all programs and a card per program with its
-  progress.
+* The page starts with what is **on today** (a matching event with its *On-site screen* button, a side event with its
+  *Check-in*), then lists **deadlines in the next two weeks** across all programs and a card per program with its
+  progress. **Done** can be taken back with one press.
 * Inside a program:
   * **Overview**: what is due and the next two stages, each with a **Done** button, then name, client, dates, PM,
     team, objective, budget, and the business matching events that belong to the program (their meetings count
@@ -221,28 +225,28 @@ becomes a new field.
 - Multi-day events (one row per day, with dates), day start and end, meeting length (default 20 min), optional gap between meetings, lunch break, number of tables, time zone.
 - **Sessions** such as `Session A 10:00-12:00; Session B 13:00-15:00; Session C 15:00-17:00`. They group the timeline exactly like the team's sheet.
 - **Pitch polishing** that runs alongside the meetings. Each startup gets one polishing slot per selected day, and never has a meeting in that slot. *Coaches* sets how many startups are polished at the same time.
+- **First steps** at the top of a new event: startups, partners, schedule, practice, with one button for the step that is next. They disappear once the event has begun.
 - Editable tables for startups and hosts. You can also import from CSV or Excel, and download a template.
+- **Availability in people's own words.** A column with entries such as `오후만`, `10시 이후`, `둘째 날 불참`, `1/7 오전`, `14:00~17:00` or `PM only` is read into the days and hours of the table. What can mean two things (`10시`, `추후 확정`) is left under *Blocked times* for a person to decide, and the import says which. Set the event's days first: a date is only understood when the event has it.
 - **Paste straight from Google Sheets or Excel.** Copy the cells including your header row and paste them into *Paste startups / hosts*. Your own column names are fine: the app guesses what each column means (`Startup`, `Sector`, `Attending`, `Pitch practice` ...) and you can correct any guess before importing. A host column written like `Raymond - Focus Tech` can be split into contact and organisation. Uploaded CSV / Excel files go through the same check.
 - Meeting length in 1-minute steps, and the gap between meetings in minutes plus seconds (e.g. 1 min 10 s).
 - **Column names** used on the board and in Excel can be renamed (e.g. Table → Booth).
 - The headings of the Startups and Hosts tables can be renamed with **Rename columns** (e.g. Name → Startup, Domain → Sector). Only the display changes, and pasted sheets with those headings are matched automatically.
 - **Save project / Open project** stores everything, including the generated schedule and live statuses, in a single `.json` file. Anyone on the team can open it later.
 
-**Tab 2. Generate**
+**Tab 2. Schedule**
 - Hard rules, always enforced
   - A startup and a host meet **at most once** across the whole event
   - Nobody is double booked in any slot
   - Concurrent meetings in a slot never exceed the number of tables
   - Attendance days, available windows, cutoffs, blocked times and max meetings per participant are respected
-  - A host never meets a startup from one of its **Excluded Domains**
-  - A startup in pitch polishing has no meeting in that slot. Polishing is scheduled before meetings, so it is only skipped when it truly cannot fit
-- Host packing (pick one)
-  - **Front-packed**: each host's meetings start at the first slot they are available and run without gaps. Once a host has no valid meetings left, its later slots stay empty (`-`), meaning it finishes early. The lunch break is not counted as a gap.
-  - **Contiguous block**: one block with no gaps, which may start later. Use this when there are more hosts than tables, because then hosts cannot all start in the first slot.
-  - **Soft**: gaps are allowed but penalised.
-- Objective, in this order: total meetings, then priority startups, then fairness (concave reward, so every startup gets its 2nd meeting before anyone gets a 5th), then earlier slots.
-- **Re-plan mode**: in the middle of an event, keeps every meeting that is already Ongoing, Done or No-Show, and reschedules the rest.
-- When the times of the day are changed after a schedule was made, the schedule stays on screen as it was made, with a note, until it is generated again.
+  - A host never meets a startup from one of its **Excluded Domains**, and only those of its **Only Domains** if it has any
+  - A startup in pitch polishing has no meeting in that slot
+- What it aims for, in this order: every seat used and nobody without a meeting, the same number of meetings for every startup (and a chosen share more for priority startups) and for every partner, then the partners' preferred domains.
+- The result says how many meetings each startup and each partner has, how many seats are free and who has no meeting and why.
+- **Make again**, two ways: *Keep as much as possible* changes only what has to change, for example for a company that joins or cannot come; *Start over* makes a new one. Meetings that have begun, carry a mark or are pinned stay either way. **Who has to be told** lists the companies whose times or partners are new, and **Back to the schedule before** undoes it with its marks.
+- **More settings**: a partner's meetings in a row (default), in a row right from its first minute, or with gaps allowed; and how many more meetings a priority startup gets.
+- When the times of the day are changed after a schedule was made, the schedule stays on screen as it was made, with a note, until it is made again.
 
 **Tab 3. Results & Live Board**
 - **Drag-and-drop board.** Drag any meeting to another table or time. It snaps onto the cell under the pointer, and a preview tells you what will happen before you let go:
@@ -258,7 +262,7 @@ becomes a new field.
 - A timeline for each day in the team's sheet layout: Session, Time Slot, Table 1 / Status 1 … Table N / Status N, **Polishing Schedule** and **Waiting List** (startups that are neither in a meeting nor in polishing, or `None (All in Sessions)`). The live board in the app also shows resting hosts.
 - Each host (organisation) keeps one colour everywhere, so you can follow a host across tables and sessions. Pitch polishing is shown in neutral grey, so it never looks like a partner. A meeting shows the organisation; the contact's name shows when you point at it or open its menu.
 - `NOT HERE` and `ONLY 27 NOV` style notes at the top are generated from the Days column.
-- Status chips: `Scheduled`, `Ongoing`, `Done`, `No-Show`. On the event day, statuses follow the clock automatically and the current slot is marked NOW. The board refreshes every 30 s.
+- Status chips: `Scheduled`, `Ongoing`, `Done`, `No-Show`. On the event day, statuses follow the clock automatically and the current slot is marked NOW.
 - The live status board lets you override any meeting, for example to mark a No-Show. A manual status always wins over the clock.
 - An independent verifier re-checks every hard rule on the final schedule and shows the result.
 - Startup summary (name, total meetings, partners matched on each day) and host summary.
@@ -272,12 +276,13 @@ becomes a new field.
 - **Download Excel**. Sheets: `Matching Schedule`, `Pitching Practice Schedule`, `Startup Summary`, `Host Summary`, `All Meetings`. The POLISHING SCHEDULE column of the main sheet is a formula that reads the Pitching Practice sheet, so changing a startup there in Excel or Google Sheets updates the main schedule too. Every meeting has a Status dropdown, and its colour changes with the status (conditional formatting). Each meeting cell reads `Startup` with `(Contact - Organisation)` below it, filled with the host's colour, and a No-Show greys it out and strikes it through. Upload the file to Google Drive and open it with Google Sheets: the dropdowns and colours keep working there, so the sheet can be the live board on the day. The sheet prints landscape, fitted to page width.
 
 **On-site page** (**On site**, `/onsite`, built for a phone)
-- What is happening now (time, round and minutes left), then one round at a time as a list of tables. *Done* and *No-show* are one press each; a round that has not begun only offers *No-show*.
-- After a no-show it asks who is missing, then lists who can step in now. *Put in* swaps the meeting on the shared schedule, and *Undo* puts it back.
-- After *Done*, one press records an outcome (NDA, MOU, PoC and so on) in the linked program. Press again to remove it.
-- Press a name to write to both sides of that meeting.
-- *Practice* runs the same screen without saving anything.
-- When two people change the same event at once, both changes are kept. If they pick the same team, the first one keeps it and the other is asked to choose again.
+- The round that is on, with all its tables on one phone screen: clock, minutes left, and what needs somebody (an empty table, a no-show). *Done* and *No-show* are one press each; a round that has not begun only offers *No-show*. After *Done*, one press records an outcome (NDA, MOU, PoC and so on) in the linked program.
+- **No-show**: it asks who is missing, then lists who can step in now, best first and with the reason. When nobody new is free, two meetings trade their times. *Put in* changes the shared schedule and *Undo* takes everything of that step back.
+- **One search** for companies and people. It also understands `메디키 안 옴` or `하늘푸드 오늘 더 못 와요` and offers the step. A company's page has its day, where it is now, its contacts, its schedule as text or as a calendar file (with a reminder 10 minutes before each meeting), and *Cannot come any more today* or on a later day: the app shows which meetings go and who takes the seats before anything changes.
+- **Who to tell**: every change is kept with the companies it touches until they have been told. Each gets one message, in Korean or English, about all of its changed meetings, to copy or open in mail, text or LinkedIn. Nothing is sent by the app itself.
+- Several devices work at the same time. When two changes do not fit together, the later one is taken back as a whole and says why. Without a connection the presses wait on the phone and are saved when it is back.
+- **Hall board** (⋯): the running and the next round in large type for a screen in the room. **Practice** runs the same screen on a moving clock without saving anything.
+- The rules live in `onsite/rules.js`, apart from the drawing; `node tools/check_onsite.js` tries them on thousands of random events.
 
 **Contact both sides**
 - Click a meeting on the live board and choose *Contact both sides*, or press a name on the on-site page. Each side gets its own message with the partner, time and table filled in, which you can edit.
@@ -304,7 +309,7 @@ becomes a new field.
 | Excluded Domains | | ✓ | Hard rule. Never these tags, e.g. `K-Beauty, Hardware` |
 | Max Meetings | ✓ | ✓ | Blank = no limit |
 
-Tags match by whole words, so `AI` matches `AI`, `AI/ML` and `Gen AI` but not `Retail`, and `B2C` matches `B2C Commerce`. If a partner's Only Meets tags match no startup, the Generate tab warns before you run it.
+Tags match by whole words, so `AI` matches `AI`, `AI/ML` and `Gen AI` but not `Retail`, and `B2C` matches `B2C Commerce`. If a partner's Only Meets tags match no startup, the Schedule tab warns before you make it.
 
 Common header names such as `Startup Name`, `Company`, `Sector`, `Cutoff`, `From`, `Until` and `Excludes` are recognised on import. Excel time cells work too.
 
@@ -320,7 +325,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Your browser will open at http://localhost:8501. The app starts with a sample event, so you can press **Generate schedule** straight away.
+Your browser will open at http://localhost:8501. The app starts with a sample event, so you can press **Make the schedule** straight away.
 
 ## Deploy free on Streamlit Community Cloud
 
@@ -346,7 +351,8 @@ at once. Each browser checks for other people's changes every 10 seconds.
 
 How saving works
 - The setup and schedule of an event are saved as one record with a version number. If two people save at
-  the same moment, the second person gets the newer version loaded and a message to redo their last change.
+  the same moment, both changes are kept (`eventmerge.py`); where they touch the same thing the first one stays and
+  the second person is told.
 - Meeting statuses and polishing notes are saved one by one, so two people marking different meetings never
   overwrite each other.
 - **Manage → Delete** hides an event for the whole team.
@@ -418,15 +424,12 @@ For local runs put the same content in `.streamlit/secrets.toml` (it is git igno
 
 ## Big events
 
-Tested with 33 partners, 25 to 40 startups, and a CES style run (33 startups, 50 to 80 partners, 4 days of 30 minute slots in Las Vegas time: 735 to 1,010 meetings in 25 to 35 seconds, no clashes), 2 days of 20 minute slots and pitch polishing: about 25 seconds to
-a full schedule with no clashes. The app first builds a quick schedule slot by slot and hands it to the
-solver as a starting point, then gives big events extra solving time automatically (up to 2 minutes). If the
-solver cannot beat the quick schedule in time, the quick one is used. With more than 16 partners every partner
+Tested with 33 startups, 48 partners, 10 tables and 4 days of 20 minute rounds (840 meetings, every seat used) and with
+thousands of small and odd random events: one to a few seconds, no rule broken. With more than 16 partners every partner
 still gets its own pastel colour. On the board, more than 10 tables switches to slimmer cells, the Session and
 Time columns stay put while you scroll sideways, and Full screen is the easiest way to see a 30 table board.
 
 ## Tuning
 
-- **Solver time limit**: 20 s is plenty for about 40 startups × 15 hosts × 2 days. For bigger events, raise it. The app reports whether the schedule is *Optimal* or a *good schedule within the time limit*.
-- **Priority weight**: 1 means no preference. At 3, a priority startup's marginal meeting is worth about three times as much as a normal startup's once slots get scarce.
-- The weights are constants at the top of `app.py` (`W_BASE`, `W_FAIR_STARTUP`, and so on).
+What counts how much in a schedule is at the top of `planner.py` (`BASE`, `EVEN_S`, `WISH`, `KEEP` and so on), each with a
+line on what it means.
