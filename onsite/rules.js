@@ -160,12 +160,13 @@
     return st;
   };
 
-  // the way back of a change from a to b, and the state it gives, or null when the seats, the times or the people are taken by now
+  // the way back of a change from a to b, and the state it gives, or null when the seats, the times or the people are taken by
+  // now, or when a meeting it would take out has taken place
   R.back = function (a, b) { const op = R.diff(b, a); return { op: op, there: op.add.map((x) => there(a, x)) }; };
   const there = (st, x) => { const p = split(x[0]); return SIDES.map((sd) => (st.av[sd][p[sd]] || "")[x[1]] === "1"); };
   R.undo = function (st, back) {
     const next = R.play(R.copy(st), back.op), seats = {}, once = (k) => { const ok = !seats[k]; seats[k] = 1; return ok; };
-    const ok = back.op.del.every((x) => st.meetings.some((m) => m.id === x[0] && m.k === x[1])) && next.meetings.every((m) => [m.k + "|s|" + m.startup, m.k + "|h|" + m.host, m.k + "|t|" + m.table].every(once))
+    const ok = back.op.del.every((x) => st.statuses[x[0]] !== "Done" && st.meetings.some((m) => m.id === x[0] && m.k === x[1])) && next.meetings.every((m) => [m.k + "|s|" + m.startup, m.k + "|h|" + m.host, m.k + "|t|" + m.table].every(once))
       && back.op.add.every((x, i) => there(next, x).every((v, j) => v || !(back.there[i] || [])[j]));
     return ok ? next : null;
   };

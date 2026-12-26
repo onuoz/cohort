@@ -18,8 +18,8 @@ p,h2,h3{margin:0;font-weight:400}small{font-size:13px;color:var(--mut);font-weig
 ul{list-style:none;margin:0;padding:0}
 
 /* a round button is something to press; blue text is a smaller one; one filled button at a time */
-.b{position:relative;min-height:36px;padding:0 13px;border-radius:99px;background:var(--zone);font-size:14px;font-weight:500;text-align:center;white-space:nowrap;transition:background-color .15s,color .15s,transform .15s}
-.b::after{content:"";position:absolute;inset:-5px -3px}
+.b{position:relative;min-height:40px;padding:0 13px;border-radius:99px;background:var(--zone);font-size:14px;font-weight:500;text-align:center;white-space:nowrap;transition:background-color .15s,color .15s,transform .15s}
+.b::after{content:"";position:absolute;inset:-4px}
 .b:not(:disabled):active{transform:scale(.96)}
 @media (hover:hover){.b:not(:disabled):hover{background:var(--zone2)}.b.pri:not(:disabled):hover{background:var(--cob2)}}
 .b.go{color:var(--cob);font-weight:600}
@@ -27,6 +27,7 @@ ul{list-style:none;margin:0;padding:0}
 .b.pri{background:var(--cob);color:#fff;font-weight:600}
 .b.wide{display:block;width:100%;min-height:48px;font-size:16px;border-radius:14px}
 .b.ok[aria-pressed=true]{background:rgba(52,165,98,.16);color:var(--green);font-weight:600}
+.b.ok.auto{background:rgba(52,165,98,.08);color:var(--green)}      /* counts as done because its time is over; a press confirms it */
 .b.no[aria-pressed=true]{background:rgba(229,72,77,.13);color:var(--red);font-weight:600}
 .link{color:var(--cob);font-size:14px;font-weight:500;min-height:36px}
 .link.dim{color:var(--mut)}
@@ -45,7 +46,7 @@ ul{list-style:none;margin:0;padding:0}
 .tellbar{display:flex;align-items:center;gap:12px;border-radius:12px;padding:8px 8px 8px 14px;margin-top:8px;background:#FDF2E3;font-size:14px;line-height:1.35}
 .tellbar.blue{background:#EAF0FC}
 .tellbar span{flex:1}.tellbar b{font-weight:600}
-.tellbar .b{background:#fff;min-height:34px;flex:none}
+.tellbar .b{background:#fff;min-height:36px;flex:none}
 header{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 12px;align-items:center;padding-top:8px}
 #clock{font-size:29px;font-weight:700;letter-spacing:-.035em;line-height:44px;font-variant-numeric:tabular-nums}
 #clock:empty{display:none}
@@ -86,7 +87,7 @@ main::-webkit-scrollbar{display:none}
 .pair small{line-height:1.3}
 .pair .gone{text-decoration:line-through;color:var(--dim)}
 .pair .new{color:var(--cob);text-decoration:none}
-.acts{display:flex;gap:6px;align-items:center}
+.acts{display:flex;gap:8px;align-items:center}
 .acts .b{max-width:92px;overflow:hidden;text-overflow:ellipsis}
 .nx,.th{display:none}
 .foot{flex:none;padding:10px 4px 6px;color:var(--mut);font-size:13px;line-height:1.5}
@@ -154,10 +155,10 @@ main::-webkit-scrollbar{display:none}
 .fold[aria-expanded=true]::after{transform:rotate(225deg);margin-top:3px}
 .menu .hit{min-height:56px}
 
-/* what was just done, with a way back */
-#toast{position:fixed;left:12px;right:12px;bottom:14px;margin:0 auto;max-width:480px;background:rgba(29,29,31,.94);color:#fff;border-radius:16px;padding:12px 8px 12px 18px;display:flex;align-items:center;gap:6px;z-index:9;font-size:14px;line-height:1.4;
- box-shadow:0 10px 34px rgba(0,0,0,.24);animation:up .22s var(--ease)}
-.on #toast{top:12px;bottom:auto}
+/* what was just done, with a way back: over the clock on a phone, where it covers no table */
+#toast{position:fixed;left:12px;right:12px;top:6px;margin:0 auto;max-width:480px;background:#1D1D1F;color:#fff;border-radius:16px;padding:12px 8px 12px 18px;display:flex;align-items:center;gap:6px;z-index:9;font-size:14px;line-height:1.4;
+ box-shadow:0 10px 34px rgba(0,0,0,.24);animation:down .22s var(--ease)}
+@keyframes down{from{transform:translateY(-30px);opacity:.4}}
 #toast span{flex:1}
 #toast button{color:#9DBEFF;font-weight:600;min-height:40px;padding:0 10px;white-space:nowrap}
 
@@ -201,7 +202,7 @@ main::-webkit-scrollbar{display:none}
  .hits,.quick{border-radius:18px;padding-left:22px;padding-right:22px}
  #sheet{left:50%;right:auto;bottom:auto;top:6%;width:min(560px,92%);margin-left:max(-280px,-46%);max-height:88%;border-radius:20px;box-shadow:0 24px 80px rgba(0,0,0,.22)}#page{padding:0 26px 26px}
  .big{grid-template-columns:1fr 1fr}.big .full{grid-column:1/-1}
- #toast{bottom:26px}.on #toast{top:14px}
+ #toast{top:auto;bottom:26px}.on #toast{top:14px;bottom:auto}
 }
 @media (max-width:759px){.wideonly{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

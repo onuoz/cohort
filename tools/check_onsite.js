@@ -53,7 +53,7 @@ for (let i = 0; i < EVENTS; i++) {
     check(D, was, next, what, start); log.push(wire.back); S = there;
   };
   for (let j = 0; j < 8; j++) {
-    const st = R.copy(S), open = R.openings(D, S, now), day = int(0, D.days.length - 1), today = D.days[day].date === now.date, what = pick(["miss", "miss", "put", "put", "leave", "fill", "undo"]);
+    const st = R.copy(S), open = R.openings(D, S, now), day = int(0, D.days.length - 1), today = D.days[day].date === now.date, what = pick(["miss", "miss", "put", "put", "leave", "fill", "undo", "done"]);
     if (what === "miss" && st.meetings.length) { const m = pick(st.meetings); st.statuses[m.id] = NS; st.absent[m.id] = pick(["s", "h", "b"]); commit(st, what); }
     if (what === "put" && open.length) { const seat = pick(open), c = pick(R.cands(D, S, seat).concat(null)); if (c) { R.put(D, st, seat, c); commit(st, c.back ? "trade" : what); } }
     if (what === "fill" && open.length) { R.plan(D, st, open); commit(st, what); }
@@ -62,7 +62,11 @@ for (let i = 0; i < EVENTS; i++) {
       const out = R.leave(D, st, sd, pick(D[sd + "s"]).name, day, first && first.k, {}); if (chance(0.7)) R.plan(D, st, out.map((m) => ({ k: m.k, table: m.table, mid: m.id, keep: R.keepOf(D, st, m, m.k) })));
       commit(st, what);
     }
-    if (what === "undo" && log.length) { const next = R.undo(S, log.splice(int(0, log.length - 1), 1)[0]); if (next) { check(D, S, next, "undo later", start); S = next; } }
+    if (what === "done" && st.meetings.length) { S = st; S.statuses[pick(S.meetings).id] = "Done"; }
+    if (what === "undo" && log.length) {
+      const next = R.undo(S, log.splice(int(0, log.length - 1), 1)[0]);
+      if (next) { check(D, S, next, "undo later", start); if (S.meetings.some((m) => S.statuses[m.id] === "Done" && !next.meetings.some((x) => x.id === m.id && x.k === m.k))) fail("undo later: a finished meeting is gone", start); S = next; }
+    }
   }
 }
 

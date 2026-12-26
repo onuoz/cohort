@@ -1749,7 +1749,7 @@ def project_json(live: bool = True) -> str:
 
 def kept_result(r: dict | None) -> dict | None:
     """The part of the schedule that is saved."""
-    return r and {k: v for k, v in r.items() if k in ("meetings", "polish", "parked", "packing", "status", "hash", "cfg")}
+    return r and {k: v for k, v in r.items() if k in ("meetings", "polish", "parked", "packing", "status", "hash", "cfg", "born")}
 
 
 def project_dict(live: bool = True) -> dict:
@@ -2535,22 +2535,12 @@ def merge_save(S: Store, eid: str, mine: dict, h: str) -> bool:
     return True
 
 
-@st.fragment(run_every=10)
-def live_sync():
-    """Every 10 s: pick up other people's saves and status changes."""
-    keep_widget_state()
+def pull_marks() -> bool:
+    """Take in the statuses and notes that others set since the last look. True when that changed something here."""
     S, eid = store(), ss().get("event_id")
-    if not S or not eid:
-        return
-    h = S.head(eid)
-    if not h or h.get("archived"):
-        return
-    if h["version"] > ss().get("ev_version", 0):
-        ss().pending_reload = ("remote", h.get("updated_by") or "")
-        st.rerun(scope="app")
-    new = S.items(eid, ss().get("items_t", 0.0))
+    new = S.items(eid, ss().get("items_t", 0.0)) if S and eid else []
     if not new:
-        return
+        return False
     ss().items_t = max(r["updated_at"] for r in new)
     synced, changed = ss().setdefault("items_synced", {}), False
     for r in new:
@@ -2567,7 +2557,23 @@ def live_sync():
             synced[(r["item_id"], r["kind"])] = val
         else:
             synced.pop((r["item_id"], r["kind"]), None)
-    if changed:
+    return changed
+
+
+@st.fragment(run_every=10)
+def live_sync():
+    """Every 10 s: pick up other people's saves and status changes."""
+    keep_widget_state()
+    S, eid = store(), ss().get("event_id")
+    if not S or not eid:
+        return
+    h = S.head(eid)
+    if not h or h.get("archived"):
+        return
+    if h["version"] > ss().get("ev_version", 0):
+        ss().pending_reload = ("remote", h.get("updated_by") or "")
+        st.rerun(scope="app")
+    if pull_marks():
         if ss().get("result"):
             ss().result["version"] = f"py-sync-{int(_time.time() * 1000)}"
         st.rerun(scope="app")
@@ -3042,7 +3048,7 @@ def make_schedule(cfg, slots, startups, hosts, last: bool) -> bool | None:
         "id": int(_time.time() * 1000), "meetings": [asdict(m) for m in res.meetings],
         "polish": [asdict(p) for p in res.polish],
         "parked": [m for m in r.get("parked", []) if f"{m['startup']}|{m['host']}" in keep["never"]] if r else [],
-        "cfg": asdict(cfg), "s_df": s.s_df.copy(), "h_df": s.h_df.copy(),
+        "born": int(_time.time()), "cfg": asdict(cfg), "s_df": s.s_df.copy(), "h_df": s.h_df.copy(),
         "packing": s.packing_mode, "status": "OPTIMAL" if res.sure else "FEASIBLE", "hash": frames_hash(cfg, s.s_df, s.h_df),
         "issues": validate(cfg, slots, startups, hosts, res.meetings, s.packing_mode, res.polish),
         "made": {"n": len(res.meetings), "polish": len(res.polish), "again": bool(r), "same": len(now & was),
@@ -5492,6 +5498,8 @@ def onsite_edit(r: dict, op: dict, cfg: EventConfig, slots: list[Slot]) -> tuple
     if not sent_before:
         if any((here.get(i) or {}).get("k") != k for i, k in out.items()):
             return "gone", ""
+        if any(ss().statuses.get(i) == "Done" for i in out):   # it took place after all: somebody marked it on another device
+            return "done", ""
         rest = [m for i, m in here.items() if i not in out]
         polish = [p for p in r.get("polish", []) if [p["startup"], p["k"]] not in (op.get("polDel") or [])]
         for i, k, table, lock in add:
@@ -5539,6 +5547,8 @@ def onsite_apply(r: dict, cfg: EventConfig, slots, val) -> bool:
             bad = onsite_outcome(op["ev"], op, cfg)
             bad = bad and (bad, "")
         else:
+            if op.get("del") and not batch:
+                pull_marks()   # a meeting it takes out may have taken place: another device knows, and this one hears of it every 10 s
             bad, moved = onsite_edit(r, op, cfg, slots), True
             batch.append(op["id"])
         if bad:
@@ -5590,6 +5600,7 @@ def onsite_payload(cfg, slots, startups, hosts, r) -> dict:
         "parked": [[si[m["startup"]], hi[m["host"]], m["day"], m["start"], m["end"], m["table"]] for m in pk],
         "polish": [[si[p["startup"]], p["k"]] for p in pol],
         "statuses": dict(ss().statuses), "absent": dict(ss().absent),
+        "born": r.get("born") or 0,   # which schedule this is: a change made to an earlier one cannot be undone on it
         "contacts": meeting_contacts(startups, hosts), "eventName": cfg.name, "sender": me() if me() != "someone" else "",
     }
 

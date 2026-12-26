@@ -6,7 +6,7 @@
   const R = window.FloorRules, $ = (id) => document.getElementById(id), NS = "No-Show";
   const send = (type, data) => window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
   let D = null, REAL = null, S = null;              // names and rules; the last state from the server; what is shown
-  let queue = [], log = [], left = {}, redo = {};   // steps not confirmed yet; changes made here, newest first; seats left empty; past meetings being corrected
+  let queue = [], log = [], left = {};              // steps not confirmed yet; changes made here, newest first; seats left empty
   let at = null, stack = [], practice = null, toast = null, wall = false, ask = null, folds = {}, shown = {}, lost = false, drill = null;
   const T = (ko, en) => (D && D.lang === "ko" ? ko : en);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -45,13 +45,15 @@
   function commit(next, o) {
     const was = S, op = R.diff(was, next), back = R.back(was, next);
     op.off = o.off || []; back.op.off = op.off.map((x) => x.slice(0, 4).concat(x[4] ? 0 : 1));
-    const e = { text: o.text, back: back, tell: (o.tell || R.tell(D, was, next, o.missing)).map((t) => Object.assign({}, t, { told: false })), at: Date.now() };
+    const e = { text: o.text, back: back, born: D.born || 0, tell: (o.tell || R.tell(D, was, next, o.missing)).map((t) => Object.assign({}, t, { told: false })), at: Date.now() };
     e.id = step(op); log = [e].concat(log).slice(0, 40); keep();
     toast = { id: e.id, text: e.text, until: Date.now() + 9000 };
     return e;
   }
+  const remade = (e) => (e.born || 0) !== (D.born || 0);                                    // the schedule was made again since
   function undo(id) {
     const e = log.find((x) => x.id === id); if (!e) return;
+    if (remade(e)) { note(T("그 뒤에 일정을 다시 만들어서 되돌릴 수 없어요. 필요하면 자리를 직접 바꿔 주세요.", "The schedule was made again since, so this cannot be undone. Change the seat by hand if needed.")); return; }
     const was = S, next = R.undo(S, e.back);
     if (!next) { note(T("그사이 다시 바뀐 미팅이라 되돌릴 수 없어요.", "These meetings have changed again since, so this cannot be undone.")); return; }
     const told = new Set(e.tell.filter((t) => t.told).map((t) => t.side + t.name));
@@ -64,6 +66,7 @@
   const WHY = {
     taken: (w) => { const n = D.co.host[w] ? nick("host", w) : nick("startup", w); return T(jo(n, "이", "가") + " 방금 다른 테이블에 들어가서 저장하지 않았어요. 다시 골라 주세요.", n + " was just taken by another table, so this was not saved. Please pick again."); },
     full: (t) => T(jo(tb(t), "은", "는") + " 방금 다른 기기에서 먼저 채웠어요.", tb(t) + " was just filled on another device."),
+    done: () => T("그사이 완료로 기록된 미팅이라 그대로 두었어요.", "That meeting was marked done meanwhile, so it was left as it is."),
     gone: () => T("다른 기기에서 먼저 바꾼 미팅이라 저장하지 않았어요. 다시 해 주세요.", "Another device changed that meeting first, so this was not saved. Please do it again."),
     noprog: () => T("성과를 적으려면 먼저 프로그램의 개요 탭에서 이 행사를 연결해 주세요.", "Link this event to a program first (Programs, Overview tab)."),
     keep: () => T("메모나 금액이 적힌 성과라 프로그램 화면에서 지워 주세요.", "That result has a note or an amount. Delete it in the program."),
@@ -87,9 +90,9 @@
   function acts(m, long) {
     const sl = D.slots[m.k], ph = phase(sl), s = status(m), got = outs(m), here = tb(m.table) + " ", id = { id: m.id };
     if (!live()) return got.length && !long ? '<span class="dot" style="--c:#34A562">' + esc(got[0]) + "</span>" : word(s);
-    const ok = (p) => btn(T("완료", "Done"), "done", { c: "b ok", p: p, d: id, l: here + T("완료", "Done") });
+    const ok = (p) => btn(T("완료", "Done"), "done", { c: "b ok" + (s === "Done" && !p ? " auto" : ""), p: p, d: id, l: here + T("완료", "Done") });
     const no = (p) => btn(ph === "next" && !p ? T("못 와요", "Can't come") : T("노쇼", "No-show"), "miss", { c: "b no", p: p, d: id, l: here + T("노쇼", "No-show") });
-    if (s === "Done" && !redo[m.id]) return ok(true) + btn(got.length ? esc(got[0]) + (got.length > 1 ? " +" + (got.length - 1) : "") : T("성과", "Result"), "open", { c: got.length ? "b ok" : "b go", p: got.length ? true : undefined, d: { type: "res", id: m.id }, l: here + T("성과", "Result") });
+    if (s === "Done" && (S.statuses[m.id] || got.length)) return ok(true) + btn(got.length ? esc(got[0]) + (got.length > 1 ? " +" + (got.length - 1) : "") : T("성과", "Result"), "open", { c: got.length ? "b ok" : "b go", p: got.length ? true : undefined, d: { type: "res", id: m.id }, l: here + T("성과", "Result") });
     if (s === NS) return no(true) + (ph !== "past" && !left[m.k + "|" + m.table] ? btn(T("채우기", "Fill"), "open", { c: "b go", d: { type: S.absent[m.id] ? "seat" : "who", id: m.id, k: m.k, t: m.table } }) : "");
     return ph === "next" ? no(false) : ok(false) + no(false);
   }
@@ -139,7 +142,7 @@
     for (let t = 1; t <= n; t++) rows.push(row(t, sl, next));
     return '<div class="table"><div class="meter' + (here ? "" : " no") + '"><i style="width:' + (here ? Math.round((now.min - sl.start) / (sl.end - sl.start) * 100) : 0) + '%"></i></div>'
       + '<ul class="rows"><li class="row th" aria-hidden="true"><span class="n">#</span><span>' + fmt(sl.start) + "</span><span>" + (next ? T("다음 ", "Next ") + fmt(next.start) : "") + "</span><span></span></li>" + rows.join("") + "</ul>"
-      + '<p class="foot" role="status">' + (practice ? T("연습 중이라 아무것도 저장되지 않아요. ", "Practice: nothing is saved. ") : D.ro ? "" : queue.length ? T("저장하는 중이에요.", "Saving.") : T("모두 저장됐어요. ", "Everything is saved. ")) + (queue.length ? "" : T("이름을 누르면 연락처와 하루 일정이 나와요.", "Press a name for contacts and the day's meetings.")) + "</p></div>";
+      + '<p class="foot" role="status">' + (practice ? T("연습 중이라 아무것도 저장되지 않아요. ", "Practice: nothing is saved. ") : D.ro ? "" : queue.length ? T("저장하는 중이에요.", "Saving.") : T("모두 저장됐어요. ", "Everything is saved. ")) + (queue.length ? "" : phase(sl) === "past" ? T("시간이 지난 미팅은 완료로 세요. 안 온 곳은 노쇼를 눌러 주세요.", "Meetings whose time is over count as done. Press No-show where somebody did not come.") : T("이름을 누르면 연락처와 하루 일정이 나와요.", "Press a name for contacts and the day's meetings.")) + "</p></div>";
   }
 
   // ---------------- finding somebody ----------------
@@ -170,6 +173,7 @@
   // ---------------- sheets ----------------
   const head = (h, p) => '<div class="sh">' + (stack.length > 1 ? icon("back", "back", T("뒤로", "Back")) : "") + "<div><h2>" + h + "</h2>" + (p ? "<p>" + p + "</p>" : "") + "</div>" + icon("x", "close", T("닫기", "Close")) + "</div>";
   const when = (sl) => (sl.day !== focus().day ? esc(dayOf(sl.day)) + " " : "") + fmt(sl.start);
+  const sitting = (seat) => S.meetings.find((m) => m.k === seat.k && m.table === seat.table && S.statuses[m.id] !== NS);      // this seat is not open (any more)
   const seatOf = (v) => { const k = +v.k, t = +v.t; return openings().find((x) => x.k === k && x.table === t) || { k: k, table: t, keep: {} }; };
   function why(c, more) {
     const l = [];
@@ -192,7 +196,10 @@
     },
     // who takes this seat
     seat: (v) => {
-      const seat = seatOf(v), sl = D.slots[seat.k], l = v.list = R.cands(D, S, seat), m = seat.mid && (meet(seat.mid) || S.parked.find((p) => p.id === seat.mid)), sd = m && (S.absent[m.id] === "h" ? "host" : S.absent[m.id] === "s" ? "startup" : ""), kept = Object.keys(seat.keep || {})[0];
+      const seat = seatOf(v), sl = D.slots[seat.k], cur = sitting(seat);
+      if (cur) return head(T("이 자리는 이제 비어 있지 않아요", "This seat is not open any more"), when(sl) + " " + tb(seat.table)) + '<div class="co"><div class="pair">' + pair(cur) + "</div></div>"
+        + '<div class="sec"><p>' + T("다른 기기에서 먼저 기록했어요. ", "Another device recorded it first. ") + (status(cur) === "Done" ? T("완료로 되어 있어요.", "It is marked done.") : T("미팅이 들어 있어요.", "There is a meeting in it.")) + "</p></div>";
+      const l = v.list = R.cands(D, S, seat), m = seat.mid && (meet(seat.mid) || S.parked.find((p) => p.id === seat.mid)), sd = m && (S.absent[m.id] === "h" ? "host" : S.absent[m.id] === "s" ? "startup" : ""), kept = Object.keys(seat.keep || {})[0];
       const rest = sd && sl.day === focus().day ? R.of(S, sd, m[sd]).filter((x) => x.k > sl.k && D.slots[x.k].day === sl.day && S.statuses[x.id] !== NS).length : 0, max = v.all ? 40 : 3;
       return head(m && kept ? T(esc(nick(sd, m[sd])) + " 대신 누가 들어갈까요?", "Who steps in for " + esc(m[sd]) + "?") : T("누가 앉을까요?", "Who sits here?"), when(sl) + " " + tb(seat.table) + (kept ? " · " + T(esc(jo(nick(kept, seat.keep[kept]), "과", "와")) + " 만나요", "meets " + esc(seat.keep[kept])) : ""))
         + (l.length ? "<div>" + l.slice(0, max).map((c, i) => (c.pull && !(l[i - 1] || {}).pull ? '<p class="cap">' + T((i ? "나중" : "새로 만날 곳이 없어서, 나중") + " 미팅과 시간을 바꾸는 방법이에요.", i ? "Or trade times with a later meeting." : "Nobody new is free, so these trade times with a later meeting.") + "</p>" : "")
@@ -257,8 +264,9 @@
       const item = (e, t, i) => '<div class="co"><div class="pair"><b>' + full(t.side, t.name) + "</b>" + t.items.map((x) => line(t, x)).join("") + "</div>"
           + (t.told ? '<div class="pills">' + '<span class="dot" style="--c:#34A562">' + T("알렸어요", "Told") + "</span>" + btn(T("다시", "Again"), "retell", { c: "link", d: { e: e.id, i: i } }) + "</div>" : window.BizContact ? BizContact.small(tellCtx(t, now), t.side, { e: e.id, i: i }) : "") + "</div>";
       const ago = (e) => { const m = Math.round((Date.now() - e.at) / 60000); return m < 1 ? T("방금", "just now") : m < 60 ? T(m + "분 전", m + " min ago") : T(Math.round(m / 60) + "시간 전", Math.round(m / 60) + " h ago"); };
+      const first = (e) => Math.min(...e.tell.filter((t) => !t.told).map((t) => t.items[0].k), Infinity), list = log.slice().sort((a, b) => (first(a) === first(b) ? 0 : first(a) - first(b)));      // the next meeting on top, what is told below
       return head(T("바꾼 미팅", "Changes"), pending() ? T("아직 알리지 않은 곳이 " + pending() + "곳 있어요.", pending() + " still have to be told.") : T("이 기기에서 바꾼 미팅이에요.", "Made on this device."))
-        + (log.length ? log.map((e, j) => '<div' + (j ? ' class="sec"' : "") + '><div class="cand"><div class="pair"><b>' + esc(e.text) + "</b><small>" + ago(e) + "</small></div>" + (live() ? btn(T("되돌리기", "Undo"), "undo", { d: { v: e.id } }) : "") + "</div>" + e.tell.map((t, i) => item(e, t, i)).join("") + "</div>").join("")
+        + (list.length ? list.map((e, j) => '<div' + (j ? ' class="sec"' : "") + '><div class="cand"><div class="pair"><b>' + esc(e.text) + "</b><small>" + ago(e) + "</small></div>" + (live() && !remade(e) ? btn(T("되돌리기", "Undo"), "undo", { d: { v: e.id } }) : "") + "</div>" + e.tell.map((t, i) => item(e, t, i)).join("") + "</div>").join("")
           : '<div class="none">' + T("아직 바꾼 미팅이 없어요.", "Nothing has been changed yet.") + "</div>");
     },
     time: (v) => {
@@ -319,11 +327,12 @@
       const el = $("sheet"), page = $("page"), y = key === sheetKey ? page.scrollTop : 0;
       document.body.classList.toggle("on", !!key); put("page", html); page.scrollTop = y;
       if (key !== sheetKey) { el.classList.remove("in"); void el.offsetWidth; if (key && !sheetKey) el.classList.add("in"); if (key) el.focus({ preventScroll: true }); }
-      sheetKey = key;
+      sheetKey = key; opened(!!key || wall);
+      try { window.parent.document.documentElement.classList.toggle("floor-sheet", !!key); } catch (x) { /* another site's page around it */ }       // the page's own bar dims with the rest
     }
     if (toast && Date.now() > toast.until) toast = null;
     const e = toast && toast.id && log.find((x) => x.id === toast.id), u = e ? e.tell.filter((t) => !t.told).length : 0;
-    put("toast", toast ? '<span data-act="hush">' + esc(toast.text) + "</span>" + (u && !(top && top.type === "tell") ? btn(T("알리기 " + u, "Tell " + u), "open", { c: "", d: { type: "tell" } }) : "") + (e ? btn(T("되돌리기", "Undo"), "undo", { c: "", d: { v: e.id } }) : "") : "");
+    put("toast", toast ? '<span data-act="hush">' + esc(toast.text) + "</span>" + (u && !(top && top.type === "tell") ? btn(T("알리기 " + u, "Tell " + u), "open", { c: "", d: { type: "tell" } }) : "") + (e ? btn(T("되돌리기", "Undo"), "undo", { c: "", d: { v: e.id } }) : toast.back ? btn(T("되돌리기", "Undo"), "unback", { c: "" }) : "") : "");
     put("wall", wall ? wallView() : "");
   }
   const BizContact_typing = () => !!(window.BizContact && BizContact.typing());
@@ -355,14 +364,15 @@
     hot: () => { const o = headline(focus()).open || [], m = o.length === 1 && o[0].mid; if (o.length) stack = [o.length > 1 ? { type: "fill" } : { type: o[0].asked ? "seat" : "who", id: m, k: o[0].k, t: o[0].table }]; },
     // done, and back again: what came of it goes with it
     done: (v) => {
-      const m = meet(v.id); if (!m) return; const on = status(m) === "Done" && !redo[m.id], mine = S.outs.filter((o) => o[0] === m.id);
-      if (!on) { delete redo[m.id]; step(set(m.id, "Done")); return; }
-      if (mine.length) { mine.forEach((o) => step({ t: "outcome", mid: m.id, type: o[1], on: false })); note(T("완료와 성과를 지웠어요.", "Done and its results are taken back.")); }
-      if (S.statuses[m.id]) step(set(m.id, "")); if (phase(D.slots[m.k]) === "past") redo[m.id] = true;
+      const m = meet(v.id); if (!m) return; const mine = S.outs.filter((o) => o[0] === m.id), was = S.statuses[m.id], out = (o, on) => step({ t: "outcome", mid: m.id, type: o[1], on: on });
+      if (status(m) !== "Done" || !(was || mine.length)) { step(set(m.id, "Done")); return; }        // also when only the clock says so
+      mine.forEach((o) => out(o, false)); if (was) step(set(m.id, ""));
+      if (mine.length) { note(T("완료와 성과를 지웠어요.", "Done and its results are taken back.")); toast.back = () => { if (was) step(set(m.id, was)); mine.forEach((o) => out(o, true)); }; }
     },
+    unback: () => { const f = toast && toast.back; toast = null; if (f) f(); },
     miss: (v) => {
-      const m = meet(v.id); if (!m) return; delete left[m.k + "|" + m.table]; delete redo[m.id];
-      if (S.statuses[m.id] === NS) { step(set(m.id, "")); close(); if (phase(D.slots[m.k]) === "past") redo[m.id] = true; return; }
+      const m = meet(v.id); if (!m) return; delete left[m.k + "|" + m.table];
+      if (S.statuses[m.id] === NS) { step(set(m.id, "")); close(); return; }
       step(set(m.id, NS)); stack = [{ type: "who", id: m.id }];
     },
     missing: (v) => {                       // who is missing is known; next question: who steps in
@@ -370,7 +380,7 @@
       step(set(m.id, NS, v.sd[0])); stack = phase(D.slots[m.k]) === "past" ? [] : [{ type: "seat", id: m.id, k: m.k, t: m.table }];
     },
     put: (v) => {
-      const top = stack[stack.length - 1], c = (top.list || [])[+v.i], seat = seatOf(top), st = R.copy(S); if (!c) return;
+      const top = stack[stack.length - 1], c = (top.list || [])[+v.i], seat = seatOf(top), st = R.copy(S); if (!c || sitting(seat)) return;
       R.put(D, st, seat, c); const name = c.side ? nick(c.side, c.who) : nick("startup", c.startup), hole = c.pull && D.slots[c.pull.k], lost = c.back && nick(c.side, R.split(seat.mid)[c.side]);
       commit(st, { text: c.back ? T(jo(name, "을", "를") + " 넣고, " + jo(lost, "은", "는") + " " + when(hole) + "로 옮겼어요", name + " is in, and " + lost + " moved to " + when(hole))
         : hole ? T(jo(name, "을", "를") + " 넣었어요. " + when(hole) + " 자리가 비었어요", name + " is in. The seat at " + when(hole) + " is open now")
@@ -385,7 +395,7 @@
     },
     leaveall: () => { openings().filter((x) => D.slots[x.k].day === focus().day).forEach((x) => A.leave({ k: x.k, t: x.table })); close(); },
     fillall: () => {
-      const l = (stack[stack.length - 1].plan || []).filter((x) => x.c), st = R.copy(S); if (!l.length) return;
+      const l = (stack[stack.length - 1].plan || []).filter((x) => x.c && !sitting(x.seat)), st = R.copy(S); if (!l.length) return;
       l.forEach((x) => R.put(D, st, x.seat, x.c)); commit(st, { text: T("빈자리 " + l.length + "개를 채웠어요", l.length + " seats filled") }); close();
     },
     held: (v) => { stack[stack.length - 1].skip = { [v.id]: 1 }; },
@@ -417,16 +427,22 @@
     door: (v) => { close(); ask = { n: uid(), do: "door", id: v.id }; push(); },
     practice: () => {
       const f = focus(), l = D.slots.filter((x) => x.day === f.day), x = l[Math.min(2, l.length - 1)]; close(); $("q").value = "";
-      practice = { now: { date: D.days[x.day].date || "2000-01-01", min: x.start + 2 }, step: 0, keep: [log, left, redo] }; log = []; left = {}; redo = {}; at = toast = null; S = R.copy(REAL); S.parked = S.parked.map((p) => Object.assign({}, p, { end: 0 }));
+      practice = { now: { date: D.days[x.day].date || "2000-01-01", min: x.start + 2 }, step: 0, keep: [log, left] }; log = []; left = {}; at = toast = null; S = R.copy(REAL); S.parked = S.parked.map((p) => Object.assign({}, p, { end: 0 }));
       S.meetings.forEach((m) => { if (m.k >= x.k) { delete S.statuses[m.id]; delete S.absent[m.id]; } });
     },
     later: () => { const f = focus(), n = D.slots[f.k + 1]; if (n) practice.now = { date: D.days[n.day].date || practice.now.date, min: n.start + 2 }; at = toast = null; close(); },
-    stop: () => { [log, left, redo] = practice.keep; practice = at = toast = null; close(); rebuild(); },
+    stop: () => { [log, left] = practice.keep; practice = at = toast = null; close(); rebuild(); },
     wall: () => {
       wall = !wall; close(); const el = document.documentElement;
       try { if (wall && el.requestFullscreen) el.requestFullscreen().catch(() => {}); else if (!wall && document.fullscreenElement) document.exitFullscreen(); } catch (e) { /* the page fills the window then */ }
     },
   };
+  let last = { at: 0, what: "", sheet: "" };
+  function twice(b) {                       // the second tap of a double tap: it must not take back the first, nor press what has just come up under the finger
+    const t = Date.now(), what = [b.dataset.act, b.dataset.id, b.dataset.v].join(), again = t - last.at < 350 && (last.sheet !== sheetKey || (what === last.what && /^(done|miss|out)/.test(what)));
+    if (!again) last = { at: t, what: what, sheet: sheetKey };
+    return again;
+  }
   document.addEventListener("click", (e) => {
     const c = e.target.closest("[data-cn]");
     if (c) {
@@ -436,7 +452,7 @@
       if (t && /mail|sms|copy|li|call/.test(x.cn)) setTimeout(() => { t.told = true; keep(); draw(); }, 1400);     // long enough to read what happened
       return;
     }
-    const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
+    const b = e.target.closest("[data-act]"); if (!b || b.disabled || twice(b)) return;
     A[b.dataset.act](b.dataset); draw();
   });
   $("q").addEventListener("input", draw);
@@ -444,6 +460,14 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { if (stack.length) stack.pop(); else if (wall) { A.wall(); } else if ($("q").value) { $("q").value = ""; } else return; draw(); }
     if (e.key === "/" && !/INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || "")) { e.preventDefault(); $("q").focus(); }
+  });
+  // the phone's Back closes what is open instead of leaving the page: one entry in the history stands for "something is open"
+  let entry = false;
+  const opened = (on) => { if (on && !entry) { entry = true; history.pushState({ sheet: 1 }, ""); } };
+  window.addEventListener("popstate", () => {
+    entry = false;
+    if (stack.length) stack.pop(); else if (wall) A.wall(); else { setTimeout(() => window.parent.history.back()); return; }        // nothing was open: on to the page before (a frame may only move itself)
+    draw();
   });
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && wall) { wall = false; draw(); } });
   // pull the sheet down to close it
@@ -464,7 +488,7 @@
     const msg = e.data, d = msg && msg.type === "streamlit:render" && msg.args && msg.args.data; if (!d) return;
     lost = false; const first = !D || D.ev !== d.ev, got = R.read(d), known = new Set(d.done || []), no = new Map((d.refused || []).map((x) => [x[0], x])), bad = queue.map((q) => no.get(q.op.id)).filter(Boolean);
     if (first) {                             // the event was opened: what was still on its way when the page closed goes on
-      D = got.D; queue = []; log = []; left = {}; redo = {}; practice = at = toast = null; stack = []; $("q").value = "";
+      D = got.D; queue = []; log = []; left = {}; practice = at = toast = null; stack = []; $("q").value = "";
       try { const k = JSON.parse(localStorage.getItem(store()) || "{}"); queue = d.ro ? [] : (k.queue || []).filter((q) => Date.now() - q.at < 864e5); log = (k.log || []).filter((x) => Date.now() - x.at < 5 * 864e5 && x.back.op && x.tell.every((t) => t.items)); left = k.left || {}; } catch (x) { /* private window */ }
     }
     const lang = D.lang; D = got.D; REAL = got.st;
