@@ -48,7 +48,7 @@ def _fresh(names: tuple) -> None:
         mod._src_mtime = mt
 
 
-_fresh(("i18n", "ui", "company", "store", "docgen", "ai", "sides", "programs", "people", "eventmerge", "planner"))   # dependencies first
+_fresh(("i18n", "ui", "company", "store", "docgen", "ai", "sides", "programs", "people", "eventmerge", "planner", "hours"))   # dependencies first
 
 from i18n import COL_LABELS, DIR_LABELS, LANGS, SUMMARY_KO, T, lang   # noqa: E402
 from store import Store   # noqa: E402
@@ -58,6 +58,7 @@ import docgen   # noqa: E402
 import people   # noqa: E402
 import programs   # noqa: E402
 import eventmerge   # noqa: E402
+import hours   # noqa: E402
 import planner   # noqa: E402
 import ui   # noqa: E402
 from openpyxl import Workbook
@@ -1354,6 +1355,7 @@ ALIASES = {
     "스타트업": "Name", "스타트업명": "Name", "회사": "Name", "회사명": "Name", "기업": "Name", "기업명": "Name",
     "이름": "Name", "소속": "Name", "투자사": "Name", "발표자": "Presenter", "분야": "Domain", "섹터": "Domain",
     "산업": "Domain", "참석일": "Days", "참석": "Days", "일자": "Days", "날짜": "Days", "담당자": "Contact",
+    "담당자명": "Contact", "참석자": "Contact", "참석자명": "Contact", "발표자명": "Presenter",
     "유형": "Type", "구분": "Type", "제외 분야": "Excluded Domains", "제외": "Excluded Domains",
     "우선": "Priority", "우선순위": "Priority", "불가 시간": "Blocked Times", "가능 시작": "Available From",
     "가능 종료": "Available Until", "최대 미팅": "Max Meetings", "피치 폴리싱": "Pitch Polishing",
@@ -1551,6 +1553,9 @@ def sheet_picker(tag: str, paste_key: str):
 
 
 SPLIT_HOST = "Contact - Organisation (split)"
+FREE = "Availability"            # words such as "오후만": hours.py puts them into the four columns below
+FREE_COLS = ("Days", "Available From", "Available Until", "Blocked Times")
+FREE_HEAD = re.compile(r"가능(한)?(시간|일시|일정|날짜|일$)|참[석가여](시간|일시|일정)|(?<!un)availab")
 GUESS = [  # (words in the header, field)
     (("present", "speaker", "pitcher", "founder"), "Presenter"),
     (("contact", "attendee", "representative", "person"), "Contact"),
@@ -1593,13 +1598,34 @@ def guess_field(header: str, role: str, taken: set) -> str:
                                          norm(default_label(role, c, "ko"))}), None)
     if own and own not in taken:
         return own
-    cand = ALIASES.get(n) if ALIASES.get(n) in cols else next((c for c in cols if c.lower() == n), None)
+    tight = n.replace(" ", "")
+    cand = next((f for a, f in ALIASES.items() if a.replace(" ", "") == tight and f in cols), None) \
+        or next((c for c in cols if c.lower() == n), None)
     if not cand:
         for words, f in GUESS:
             if f in cols and any(w in n for w in words):
                 cand = f
                 break
+        else:
+            cand = FREE if FREE_HEAD.search(tight) else None
     return cand if cand and cand not in taken else "(ignore)"
+
+
+def free_cells(v, cfg: EventConfig) -> dict | None:
+    """The cells of the participant table for words such as "둘째 날 불참". None: a person has to read them."""
+    if is_blank(v):
+        return {}
+    noon = (cfg.lunch_start, cfg.lunch_end) if cfg.has_lunch() else (720, 720)
+    r = hours.read(v, [cfg.day_date(d) for d in range(len(cfg.days))], cfg.start, cfg.end, noon)
+    if r is None:
+        return None
+
+    def day(d: int) -> str:     # by its number when the name of the day would be taken apart
+        return str(d + 1) if re.search(r"[;,/|&+]", cfg.labels[d]) else cfg.labels[d]
+    when = [f"{'' if d is None else day(d) + ' '}{fmt(a)}-{fmt(b)}" for d, a, b in r["blocked"]]
+    return {"Days": "Not here" if not r["days"] else "" if len(r["days"]) == len(cfg.days) else "; ".join(map(day, r["days"])),
+            "Available From": fmt(r["from"]) if r["from"] else "", "Available Until": fmt(r["until"]) if r["until"] else "",
+            "Blocked Times": "; ".join(when)}
 
 
 def default_label(role: str, col: str, lg: str | None = None) -> str:
@@ -1792,7 +1818,7 @@ def cb_paste(role: str):
     if df is None:
         s.flash = ("error", T("f_nothing"))
         return
-    out = pd.DataFrame(index=range(len(df)))
+    out, cfg = pd.DataFrame(index=range(len(df))), current_cfg()
     for i, c in enumerate(df.columns):
         f = s.get(map_key(role, i, c), "(ignore)")
         col = df[c].reset_index(drop=True)
@@ -1805,6 +1831,12 @@ def cb_paste(role: str):
     if "Name" not in out.columns:
         s.flash = ("error", T("f_need_name"))
         return
+    words = [(v, free_cells(v, cfg)) for v, name in zip(out.pop(FREE), out["Name"]) if not is_blank(name)] if FREE in out.columns else []
+    if words:
+        out = out[[not is_blank(v) for v in out["Name"]]].reset_index(drop=True)
+        for c in FREE_COLS:
+            if c not in out.columns:    # what could not be read waits where it is asked about
+                out[c] = [(v if c == "Blocked Times" else "") if got is None else got.get(c, "") for v, got in words]
     new = clean_frame(out, role)
     new = new[[not is_blank(v) for v in new["Name"]]].reset_index(drop=True)
     key_base, key_df = ("s_base", "s_df") if role == "startup" else ("h_base", "h_df")
@@ -1816,6 +1848,10 @@ def cb_paste(role: str):
     s.ver += 1
     s[f"paste_{role}"] = ""
     s.flash = ("success", T("f_imported_s" if role == "startup" else "f_imported_h", n=len(new)))
+    good, left = [v for v, got in words if got], list(dict.fromkeys(str(v).strip() for v, got in words if got is None))
+    if good or left:
+        s.flash = ("warning" if left else "info", " ".join([s.flash[1]] + ([T("f_free", n=len(good))] if good else []) + (
+            [T("f_free_left", x=md_safe(", ".join(f"'{v}'" for v in left)))] if left else [])))
 
 
 def paste_box(role: str):
@@ -1832,9 +1868,9 @@ def paste_box(role: str):
         if df is None:
             return
         cols = STARTUP_COLS if role == "startup" else HOST_COLS
-        opts = ["(ignore)"] + cols + ([SPLIT_HOST] if role == "host" else [])
+        opts = ["(ignore)"] + cols + [FREE] + ([SPLIT_HOST] if role == "host" else [])
         st.caption(T("rows_found", n=len(df)))
-        show = {"(ignore)": T("ignore"), SPLIT_HOST: T("split_host"), **{c: col_label(role, c) for c in cols}}
+        show = {"(ignore)": T("ignore"), SPLIT_HOST: T("split_host"), FREE: T("free_words"), **{c: col_label(role, c) for c in cols}}
         taken, grid = set(), st.columns(min(4, len(df.columns)))
         for i, c in enumerate(df.columns):
             k = map_key(role, i, c)
@@ -2368,8 +2404,8 @@ def cb_new():
     d["config"]["name"] = name
     eid, _ = S.create(name, canon(d), me())
     open_event(eid)
-    s.new_ev_name = ""
-    s.flash = ("success", T("ws_created", name=name))
+    s.new_ev_name, s.new_ev = "", False     # the menu it was typed in closes
+    s.flash = ("success", T("ws_created"))
 
 
 def cb_archive():
@@ -2403,7 +2439,7 @@ def workspace_bar():
         acts.selectbox(T("ws_event"), list(names), format_func=lambda i: names.get(i, "?"), key="ev_pick",
                        on_change=cb_pick, label_visibility="collapsed", width=300)
         if not viewer():
-            with acts.popover(T("ws_new")):
+            with acts.popover(T("ws_new"), key="new_ev", on_change="rerun"):
                 st.text_input(T("ws_new_name"), key="new_ev_name")
                 st.radio("from", ["blank", "sample", "copy"], key="new_ev_from", label_visibility="collapsed",
                          format_func=lambda o: T("ws_from_" + o))
@@ -2823,13 +2859,17 @@ def cb_gap():
     ss().buffer_m, ss().buffer_s = int(v), int(round((v - int(v)) * 60))
 
 
+def n_named(df: pd.DataFrame) -> int:
+    """How many of a list have a name, readable or not."""
+    return int((df["Name"].fillna("").astype(str).str.strip() != "").sum())
+
+
 def people_table(role: str) -> None:
     """The startups or the partners of this event: bring them in, then edit them in the table."""
     s, startup = ss(), role == "startup"
     base, df = ("s_base", "s_df") if startup else ("h_base", "h_df")
     top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom")
-    ui.section(T("startups" if startup else "hosts"), count=int((s[df]["Name"].fillna("").astype(str).str.strip() != "").sum()),
-               where=top)
+    ui.section(T("startups" if startup else "hosts"), count=n_named(s[df]), where=top)
     acts = top.container(horizontal=True, vertical_alignment="center", width="content")
     if not viewer():
         dir_pick_popover(role, acts)
@@ -2875,8 +2915,7 @@ def people_table(role: str) -> None:
 
 
 def setup_tab():
-    s = ss()
-    next_step(current_cfg())
+    s, top = ss(), st.container()
     with ui.card("ev"):
         ui.head(T("event"))
         n1, n2 = st.columns([2, 1], gap="medium")
@@ -2911,6 +2950,9 @@ def setup_tab():
                              first=fmt(first[0].start), last=fmt(first[-1].start)))
             else:
                 st.warning(T("no_slot"))
+            dates = [x["date"] for x in cfg.days if x["date"]]
+            if len(set(dates)) < len(dates):
+                st.warning(T("days_twice"))
 
     with ui.card("sess"):
         ui.head(T("sess_pol"))
@@ -2937,6 +2979,8 @@ def setup_tab():
 
     people_table("startup")
     people_table("host")
+    with top:       # last, for what was just typed into the tables
+        next_step(current_cfg())
 
 
 def settled(r: dict, cfg: EventConfig, slots: list[Slot]) -> dict:
@@ -3058,21 +3102,23 @@ def event_begun(cfg: EventConfig) -> bool:
 def next_step(cfg: EventConfig):
     """The way to the event day in four steps, with a button for the one that is next. Gone once the day is here."""
     s = ss()
-    n_s, n_h = (len(parse_parties(df, role, cfg.labels)[0]) for df, role in ((s.s_df, "startup"), (s.h_df, "host")))
+    dir_pull()
+    n_s, n_h = n_named(s.s_df), n_named(s.h_df)
     at = 0 if not n_s else 1 if not n_h else 2 if not (s.result and s.result.get("meetings")) else 3
+    bad = sum(len(parse_parties(df, role, cfg.labels)[1]) for df, role in ((s.s_df, "startup"), (s.h_df, "host"))) if at == 2 else 0
     if viewer() or (at == 3 and (event_begun(cfg) or s.get("_drill"))):
         return
     names = [f"{T('startups')} {n_s or ''}", f"{T('hosts')} {n_h or ''}", T("tab2_short"), T("drill")]
     with ui.card("next"):
         row = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
         row.html('<div class="u-steps">' + "".join(ui.dot(n, "green" if i < at else "blue" if i == at else "") for i, n in enumerate(names))
-                 + f'</div><p class="u-note">{esc(T(f"next_{at}"))}</p>')
+                 + f'</div><p class="u-note">{esc(T("next_fix", n=bad) if bad else T(f"next_{at}"))}</p>')
         if at < 2 and s.dir_df["startup" if at == 0 else "partner"].empty:
             if row.button(T("dir_go"), type="primary", key="next_go"):
                 st.switch_page(PAGES["companies"])
         else:
             go, args = ((cb_take_all, ("startup",)), (cb_take_all, ("host",)), (cb_tab, ("tab2",)), (cb_drill, ()))[at]
-            row.button(T(f"next_go_{at}"), type="primary", key="next_go", on_click=go, args=args)
+            row.button(T("next_go_fix" if bad else f"next_go_{at}"), type="primary", key="next_go", on_click=go, args=args)
 
 
 def why_none(p: Party, others: list[Party], slots: list[Slot]) -> str:
@@ -3178,8 +3224,10 @@ def generate_tab():
                     s.go = tries - 1
                     st.rerun()
                 if done:
-                    r = s.result
+                    first, r = not r, s.result
                     autosave()
+                    if first:       # the button and the first steps above speak of a schedule now
+                        st.rerun()
                 else:
                     st.error(T("gen_none"))
     if r:

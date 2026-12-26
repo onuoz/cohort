@@ -36,6 +36,8 @@ S = {
                       "하루 {per}번 × 테이블 {tables}개 × {days}일 = 미팅 자리 {n}개 · 첫 미팅 {first}, 마지막 미팅 {last}"),
     "no_slot": ("No meeting slot fits. Check the day start, end and meeting length.",
                 "들어갈 수 있는 미팅 슬롯이 없어요. 시작·종료 시간과 미팅 길이를 확인해 주세요."),
+    "days_twice": ("Two days have the same date, so the on-site screen cannot tell which one is on.",
+                   "날짜가 같은 날이 두 개 있어요. 이대로면 현장 화면이 오늘이 어느 날인지 알 수 없어요."),
     "sess_pol": ("Sessions and pitch polishing", "세션과 피치 폴리싱"),
     "sessions": ("Sessions", "세션"),
     "sessions_help": ("Groups the timeline like your sheet. Leave blank for before and after lunch",
@@ -108,6 +110,7 @@ S = {
                    "{n}개 행을 찾았어요. 각 칸이 무엇인지 확인해 주세요"),
     "ignore": ("(ignore)", "(사용 안 함)"),
     "split_host": ("Contact - Organisation (split)", "담당자 - 소속 (나눠서 저장)"),
+    "free_words": ("Availability in words (PM only, not on day 2)", "참석 가능 시간 (오후만, 둘째 날 불참)"),
     "mode_replace": ("Replace the list", "목록 바꾸기"),
     "mode_add": ("Add to the list", "목록에 추가"),
     "import_n": ("Import {n} rows", "{n}개 가져오기"),
@@ -119,6 +122,9 @@ S = {
     "f_need_name": ("Pick which column holds the startup or organisation name.", "어느 칸이 스타트업 또는 소속 이름인지 골라주세요."),
     "f_imported_s": ("Imported {n} startups.", "스타트업 {n}곳을 가져왔어요."),
     "f_imported_h": ("Imported {n} partners.", "파트너 {n}곳을 가져왔어요."),
+    "f_free": ("Availability read for {n}: please check it in the table.", "참석 가능 시간은 {n}곳을 읽어서 표에 넣었으니 한 번 확인해 주세요."),
+    "f_free_left": ("Not readable: {x}. It waits in the column for blocked times, to be fixed there.",
+                    "{x}: 뜻이 분명하지 않아 불가 시간 칸에 그대로 두었어요. 표에서 고쳐 주세요."),
     "f_loaded_project": ("Loaded project {f}", "{f} 프로젝트를 불러왔어요"),
     "f_project_fail": ("Could not load project: {e}", "프로젝트를 불러오지 못했어요: {e}"),
     # what a cell of the lists cannot be read as
@@ -187,6 +193,8 @@ S = {
     "next_2": ("Everybody is in. Now the schedule.", "참가자가 준비됐어요. 이제 일정을 만들 차례예요."),
     "next_3": ("The schedule is ready. Try the on-site screen before the day. Nothing is saved.",
                "일정이 준비됐어요. 행사 전에 현장 화면을 미리 눌러 보세요. 기록은 남지 않아요."),
+    "next_fix": ("To fix in the lists before a schedule can be made: {n}", "명단에 고칠 곳이 {n}개 있어요. 고치면 일정을 만들 수 있어요."),
+    "next_go_fix": ("Show them", "고칠 곳 보기"),
     "next_go_0": ("Add all from Companies", "회사 정보에서 모두 가져오기"), "next_go_1": ("Add all from Companies", "회사 정보에서 모두 가져오기"),
     "next_go_2": ("Go to the schedule", "일정 만들러 가기"), "next_go_3": ("Practice for the day", "현장 연습하기"),
     "trouble": ("This page could not be opened", "화면을 여는 중에 문제가 생겼어요"),
@@ -203,7 +211,6 @@ S = {
     "why_rules": ("Nobody here fits its domain rules", "분야 조건에 맞는 곳이 없어요"),
     "why_full": ("No seat was left", "남은 자리가 없었어요"),
     "dropped": ("These meetings should have stayed but do not fit the lists any more: ", "그대로 두려고 했지만 지금 명단이나 시간에 맞지 않아 빠진 미팅: "),
-    "last_run": ("Current schedule: {n} meetings", "지금 일정: 미팅 {n}개"),
     # what is wrong with a schedule (validate)
     "v_gone": ("{a} with {b}: not in the lists any more", "{a} · {b}: 지금 명단에 없는 곳이에요"),
     "v_pair": ("{a} with {b}: planned twice", "{a} · {b}: 미팅이 두 번 잡혀 있어요"),
@@ -524,7 +531,7 @@ S = {
                        "데이터베이스가 응답하지 않아요. Supabase 프로젝트가 일시정지 상태면 다시 켜주세요."),
     "ws_db_error": ("Could not connect to the team database: {e}", "팀 데이터베이스에 연결하지 못했어요: {e}"),
     "ws_missing": ("That event no longer exists.", "그 행사는 이미 삭제됐어요."),
-    "ws_created": ("Created {name}", "{name} 행사를 만들었어요"),
+    "ws_created": ("Event created", "행사를 만들었어요"),
 }
 
 # Default headings of the participant tables
