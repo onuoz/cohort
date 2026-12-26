@@ -719,6 +719,11 @@ def eff_status(m: Meeting, cfg: EventConfig, statuses: dict, now: datetime) -> s
     return s if s in STATUSES else auto_status(m.day, m.start, m.end, cfg, now)
 
 
+def missed_meetings(parked, statuses: dict) -> list[dict]:
+    """No-shows whose seat somebody else has by now: no longer on the board, but they were arranged and count as no-shows."""
+    return [m for m in parked or [] if isinstance(m, dict) and statuses.get(f"{m.get('startup')}|{m.get('host')}") == "No-Show"]
+
+
 def pol_status(p: Polish, cfg: EventConfig, statuses: dict, now: datetime) -> str:
     s = statuses.get(p.pid)
     return s if s in STATUSES else auto_status(p.day, p.start, p.end, cfg, now)
@@ -792,7 +797,7 @@ def startup_summary(cfg, startups, hosts, meetings, statuses, now, sep=" • ", 
         by_s[m.startup].append(m)
     recs = []
     for s in startups:
-        ms = sorted(by_s[s.name], key=lambda m: m.k)
+        ms = sorted(by_s[s.name], key=lambda m: (m.day, m.start))
         rec = {
             "Startup Name": s.name,
             "Presenter": s.presenter,
@@ -811,19 +816,19 @@ def startup_summary(cfg, startups, hosts, meetings, statuses, now, sep=" • ", 
     return pd.DataFrame(recs)
 
 
-def host_summary(cfg, hosts, meetings) -> pd.DataFrame:
+def host_summary(cfg, hosts, meetings, statuses, now) -> pd.DataFrame:
     by_h = defaultdict(list)
     for m in meetings:
         by_h[m.host].append(m)
     recs = []
     for h in hosts:
-        ms = sorted(by_h[h.name], key=lambda m: m.k)
+        ms = sorted(by_h[h.name], key=lambda m: (m.day, m.start))
         rec = {"Host": h.name, "Contact": h.contact, "Type": h.kind, "Total Meetings": len(ms)}
         for d, dd in enumerate(cfg.days):
             dm = [m for m in ms if m.day == d]
             rec[f"{dd['label']}"] = (f"{len(dm)} meetings, {fmt(dm[0].start)} to {fmt(dm[-1].end)}"
                                     if dm else "-")
-        rec["Startups Met"] = ", ".join(m.startup for m in ms) or "-"
+        rec["Startups Met"] = ", ".join(m.startup for m in ms if eff_status(m, cfg, statuses, now) != "No-Show") or "-"
         recs.append(rec)
     return pd.DataFrame(recs)
 
@@ -1069,7 +1074,7 @@ def build_practice_sheet(wb, cfg, slots, startups, polish, statuses, now, notes,
     return refs
 
 
-def build_excel(cfg, slots, startups, hosts, meetings, statuses, now, polish=(), pol_notes=None) -> bytes:
+def build_excel(cfg, slots, startups, hosts, meetings, statuses, now, polish=(), pol_notes=None, missed=()) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "Matching Schedule"
@@ -1233,16 +1238,17 @@ def build_excel(cfg, slots, startups, hosts, meetings, statuses, now, polish=(),
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
 
-    sdf = startup_summary(cfg, startups, hosts, meetings, statuses, now, sep="\n", polish=polish)
+    every = sorted([*meetings, *missed], key=lambda m: (m.day, m.start, m.table))   # the lists count a no-show also when its seat was given away
+    sdf = startup_summary(cfg, startups, hosts, every, statuses, now, sep="\n", polish=polish)
     _table_sheet(wb, "Startup Summary", "Startup summary",
-                 f"{len(meetings)} meetings across {sum(not s.absent for s in startups)} attending startups", sdf,
+                 f"{len(every)} meetings across {sum(not s.absent for s in startups)} attending startups", sdf,
                  {"Startup Name": 24, "Presenter": 16, "Attendance": 16, "Domain": 18, "Priority": 9, "Total Meetings": 15,
                   "No-Shows": 11, "Eligible Hosts": 14, "Pitch Polishing": 18,
                   **{c_: 40 for c_ in sdf.columns if c_.endswith("Partners")}},
                  center=("Priority", "Total Meetings", "No-Shows", "Eligible Hosts"),
                  wrap=tuple(c_ for c_ in sdf.columns if c_.endswith("Partners")) + ("Pitch Polishing",),
                  bar="Total Meetings")
-    hdf = host_summary(cfg, hosts, meetings)
+    hdf = host_summary(cfg, hosts, every, statuses, now)
     w, hr = _table_sheet(wb, "Host Summary", "Host summary", f"{len(hosts)} hosts", hdf,
                          {"Host": 26, "Contact": 18, "Type": 12, "Total Meetings": 15, "Startups Met": 60,
                           **{d_["label"]: 26 for d_ in cfg.days}},
@@ -1250,7 +1256,7 @@ def build_excel(cfg, slots, startups, hosts, meetings, statuses, now, polish=(),
     for i, h in enumerate(hosts):
         c = w.cell(hr + 1 + i, 2)
         c.fill, c.font = _fill(hcol[h.name]), _f(10, True, text_on(hcol[h.name]))
-    mdf = meetings_table(cfg, meetings, statuses, now, hosts)
+    mdf = meetings_table(cfg, every, statuses, now, hosts)
     w, hr = _table_sheet(wb, "All Meetings", "All meetings", "One row per meeting. Status can be changed here too",
                          mdf, {"Day": 9, "Date": 12, "Start": 9, "End": 9, "Table": 8, "Startup": 24,
                                "Host": 26, "Contact": 18, "Status": 13},
@@ -2613,7 +2619,7 @@ def board_payload(day, cfg, slots, startups, hosts, r) -> dict:
         "polPrior": dict(prior), "statuses": dict(ss().statuses),
         "notes": attendance_notes(cfg, startups),
         "names": {k_: (cfg.names or {}).get(k_) or T(f"nm_{k_}") for k_ in DEFAULT_NAMES},
-        "lang": lang(),
+        "lang": lang(), "ro": viewer(),
         "contacts": meeting_contacts(startups, hosts), "eventName": cfg.name,
         "sender": me() if me() != "someone" else "",
     }
@@ -2644,7 +2650,7 @@ def board_base(r, day: int, val: dict) -> dict | None:
 
 def apply_board(r, cfg, slots, startups, hosts, day, val) -> bool:
     """Take the edits made on the board (moves, pushes, statuses) into the stored result."""
-    if not isinstance(val, dict) or val.get("day") != day or not val.get("version"):
+    if viewer() or not isinstance(val, dict) or val.get("day") != day or not val.get("version"):
         return False
     if val["version"] == r.get("version") or val["version"] in r.get("applied", []):
         return False
@@ -2652,17 +2658,20 @@ def apply_board(r, cfg, slots, startups, hosts, day, val) -> bool:
     sl = {x.k: x for x in slots if x.day == day}
     base, now_ = board_base(r, day, val), board_state(r, day)
     kept = [m for m in r["meetings"] if m["day"] != day]
+    seat = {(m["startup"], m["host"]): (m["start"], m["end"], m["table"]) for m in r.get("parked", []) + r["meetings"] if m["day"] == day}
     new = [asdict(Meeting(day, x["k"], sl[x["k"]].start, sl[x["k"]].end, x["startup"], x["host"],
                           int(x.get("table") or 0), bool(x.get("lock"))))
            for x in val.get("meetings", []) if x.get("k") in sl]
     r["meetings"] = sorted(kept + new, key=lambda m: (m["k"], m["table"]))
     r["parked"] = [m for m in r.get("parked", []) if m["day"] != day] + [
-        asdict(Meeting(day, -1, 0, 0, x["startup"], x["host"])) for x in val.get("parked", [])]
+        asdict(Meeting(day, -1, a, b, x["startup"], x["host"], t)) for x in val.get("parked", [])
+        for a, b, t in [seat.get((x["startup"], x["host"]), (0, 0, 0))]]   # where it was taken from: the empty seat shows on the floor
     pol = [Polish(**p) for p in r.get("polish", []) if p["day"] != day] + [
         Polish(day, x["k"], sl[x["k"]].start, sl[x["k"]].end, x["startup"])
         for x in val.get("polish", []) if x.get("k") in sl]
     r["polish"] = [asdict(p) for p in number_polish(pol)]
     ss().statuses = {k: v for k, v in (val.get("statuses") or {}).items() if v in STATUSES}
+    ss().absent.update({k: v for k, v in (val.get("absent") or {}).items() if v in ("s", "h")})
     r["version"] = val["version"]
     sent = board_state(r, day)
     r.setdefault("last", {})[day] = {"base": val.get("base"), "state": sent}
@@ -2695,26 +2704,28 @@ def summary_payload(cfg, startups, hosts, r) -> dict:
     hcol = host_colors(hosts)
     days = [{"title": day_text(cfg, d), "short": day_text(cfg, d, True), "date": str(cfg.day_date(d) or "")}
             for d in range(len(cfg.days))]
-    meetings = [{"id": f"{m['startup']}|{m['host']}", "day": m["day"], "start": m["start"], "end": m["end"],
-                 "startup": m["startup"], "host": m["host"], "table": m["table"]} for m in r["meetings"]]
+    meetings, missed = [[{"id": f"{m['startup']}|{m['host']}", "day": m["day"], "start": m["start"], "end": m["end"],
+                          "startup": m["startup"], "host": m["host"], "table": m["table"]} for m in ms]
+                        for ms in (r["meetings"], missed_meetings(r.get("parked"), ss().statuses))]
     polish = [{"id": p.pid, "day": p.day, "start": p.start, "end": p.end, "startup": p.startup, "n": p.n,
                "note": ss().get("pol_notes", {}).get(p.pid, "")} for p in [Polish(**x) for x in r.get("polish", [])]]
     tz_short = (cfg.tz or "").split("/")[-1].replace("_", " ")
     sts = {k: v for k, v in ss().statuses.items() if v in STATUSES}
-    version = hashlib.sha1(json.dumps([sts, meetings, polish], sort_keys=True, default=str).encode()).hexdigest()[:16]
+    version = hashlib.sha1(json.dumps([sts, meetings, missed, polish], sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {
         "version": version, "lang": lang(), "tz": cfg.tz, "tzShort": tz_short, "days": days,
         "startups": [{"name": x.name, "priority": x.priority, "presenter": x.presenter, "days": sorted(x.days)}
                      for x in startups],
         "hosts": [{"name": h.name, "contact": h.contact, "kind": h.kind, "color": hcol[h.name], "days": sorted(h.days),
                    "only": h.only_text, "prefer": h.prefer_text} for h in hosts],
-        "meetings": meetings, "polish": polish, "statuses": sts,
+        "meetings": meetings, "missed": missed, "polish": polish, "statuses": sts, "tables": cfg.tables,
+        "contacts": meeting_contacts(startups, hosts), "ro": viewer(),
     }
 
 
 def apply_summary(r, val) -> bool:
     """Status changes made on the summary dashboard."""
-    if not isinstance(val, dict) or not val.get("version") or val["version"] in r.get("sum_applied", []):
+    if viewer() or not isinstance(val, dict) or not val.get("version") or val["version"] in r.get("sum_applied", []):
         return False
     r.setdefault("sum_applied", []).append(val["version"])
     for k, v in (val.get("set") or {}).items():
@@ -2913,7 +2924,7 @@ def settled(r: dict, cfg: EventConfig, slots: list[Slot]) -> dict:
     kept = {m.mid for m in stay}
     ps = [Polish(**p) for p in r.get("polish", [])]
     ps_stay = [p for p in ps if (p.day, p.start) in past or sts.get(p.pid) in LOCK_STATUSES]
-    missed = {m.mid for m in (Meeting(**x) for x in r.get("parked", [])) if sts.get(m.mid) == "No-Show"}
+    missed = {Meeting(**m).mid for m in missed_meetings(r.get("parked"), sts)}
     return {"stay": stay, "pinned": [m for m in ms if m.lock and m.mid not in kept], "polish_stay": ps_stay, "closed": begun,
             "never": missed}
 
@@ -3123,7 +3134,8 @@ def results_tab():
 
     meetings = [Meeting(**m) for m in r["meetings"]]
     polish = [Polish(**p) for p in r.get("polish", [])]
-    parked = r.get("parked", [])
+    missed = [Meeting(**m) for m in missed_meetings(r.get("parked"), s.statuses)]
+    parked = len(r.get("parked", [])) - len(missed)      # what still needs a seat
 
     if r.get("hash") and r["hash"] != frames_hash(current_cfg(), s.s_df, s.h_df):
         st.warning(T("setup_changed"))
@@ -3138,7 +3150,7 @@ def results_tab():
     with st.container(key="wide_board"):
         BOARD(data=data, key=key, default=None)
 
-    ui.stats([(T("m_meetings"), len(meetings), T("unplaced", n=len(parked)) if parked else ""),
+    ui.stats([(T("m_meetings"), len(meetings), T("unplaced", n=parked) if parked else ""),
               (T("m_with"), f"{sum(1 for x in att if counts[x.name])}/{len(att)}"),
               (T("m_avg"), f"{len(meetings) / max(1, len(att)):.1f}"),
               (T("m_pol"), len(polish) if polish else T("off")), (T("m_clash"), len(hard))])
@@ -3179,12 +3191,13 @@ def results_tab():
         ui.head(T("dl_excel"), T("excel_lang") if lang() == "ko" else "")
         st.download_button(T("dl_go"),
                            build_excel(cfg, slots, startups, hosts, meetings, s.statuses, now, polish,
-                                       s.get("pol_notes", {})),
+                                       s.get("pol_notes", {}), missed),
                            f"matching_schedule_{stamp}.xlsx",
                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary", on_click="ignore", key="dl_xlsx")
         ui.head(T("dl_csv"))
         st.download_button(T("dl_go"),
-                           meetings_table(cfg, meetings, s.statuses, now, hosts).to_csv(index=False).encode("utf-8-sig"),
+                           meetings_table(cfg, sorted([*meetings, *missed], key=lambda m: (m.day, m.start, m.table)), s.statuses, now,
+                                          hosts).to_csv(index=False).encode("utf-8-sig"),
                            f"meetings_{stamp}.csv", "text/csv", on_click="ignore", key="dl_csv")
 
 
@@ -3841,7 +3854,8 @@ def matching_stats(event_ids: list) -> dict:
             except Exception:  # noqa: BLE001
                 cfg = cfg_of(r, None)
             df = ss().get("h_df")
-            add(ss().get("ev_name") or "Business matching", cfg, r.get("meetings") or [], ss().get("statuses", {}),
+            sts = ss().get("statuses", {})
+            add(ss().get("ev_name") or "Business matching", cfg, (r.get("meetings") or []) + missed_meetings(r.get("parked"), sts), sts,
                 df.to_dict("records") if df is not None else ())
         elif S:
             row = S.get(eid)
@@ -3854,7 +3868,8 @@ def matching_stats(event_ids: list) -> dict:
             res = d.get("result") or {}
             items = S.items(eid)
             sts = {i["item_id"]: i["value"] for i in items if i["kind"] == "status" and i["value"] in STATUSES}
-            add(row.get("name") or "?", cfg_of(res, d), res.get("meetings") or [], sts, d.get("hosts") or [])
+            add(row.get("name") or "?", cfg_of(res, d), (res.get("meetings") or []) + missed_meetings(res.get("parked"), sts), sts,
+                d.get("hosts") or [])
     return out
 
 
