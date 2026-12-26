@@ -2965,28 +2965,28 @@ def setup_tab():
             if len(set(dates)) < len(dates):
                 st.warning(T("days_twice"))
 
-    with ui.card("sess"):
-        ui.head(T("sess_pol"))
-        c1, c2 = st.columns([1, 1.6], gap="medium", vertical_alignment="top")
-        with c1:
-            st.text_input(T("sessions"), **box("sessions_txt"), help=T("sessions_help"))
-            if s.get("sess_err"):
-                st.error(s.sess_err)
-            else:
-                st.caption(" · ".join(f"{x['name']} {fmt(x['start'])}–{fmt(x['end'])}" for x in cfg.session_list()))
-        with c2:
-            s.pol_days = [x for x in s.get("pol_days", []) if x in cfg.labels]
-            a, b, c, d = st.columns([1.4, 1, 1, 0.9])
-            a.multiselect(T("pol_days"), cfg.labels, **box("pol_days"), disabled=not s.pol_on, placeholder=T("pick"))
-            b.time_input(T("from"), **box("t_pol_s"), step=timedelta(minutes=5), disabled=not s.pol_on)
-            c.time_input(T("until"), **box("t_pol_e"), step=timedelta(minutes=5), disabled=not s.pol_on)
-            d.number_input(T("coaches"), 1, 20, **box("pol_cap"), disabled=not s.pol_on, help=T("coaches_help"))
-            st.toggle(T("pol_on"), **box("pol_on"), help=T("pol_help"))
-        with st.expander(T("colnames")):
-            st.caption(T("colnames_cap"))
+    with ui.card("folds_sess"):       # what most events leave as it is waits in a fold, with what is set in its line
+        s.pol_days = [x for x in s.get("pol_days", []) if x in cfg.labels]
+        on = s.pol_on and s.pol_days
+        with st.expander(T("sess_pol") + (f" ({T('pol_set', x=', '.join(s.pol_days))})" if on else ""), key="sess_fold"):
+            c1, c2 = st.columns([1, 1.6], gap="medium", vertical_alignment="top")
+            with c1:
+                st.text_input(T("sessions"), **box("sessions_txt"), help=T("sessions_help"))
+                if not s.get("sess_err"):
+                    st.caption(" · ".join(f"{x['name']} {fmt(x['start'])}–{fmt(x['end'])}" for x in cfg.session_list()))
+            with c2:
+                a, b, c, d = st.columns([1.4, 1, 1, 0.9])
+                a.multiselect(T("pol_days"), cfg.labels, **box("pol_days"), disabled=not s.pol_on, placeholder=T("pick"))
+                b.time_input(T("from"), **box("t_pol_s"), step=timedelta(minutes=5), disabled=not s.pol_on)
+                c.time_input(T("until"), **box("t_pol_e"), step=timedelta(minutes=5), disabled=not s.pol_on)
+                d.number_input(T("coaches"), 1, 20, **box("pol_cap"), disabled=not s.pol_on, help=T("coaches_help"))
+                st.toggle(T("pol_on"), **box("pol_on"), help=T("pol_help"))
+            ui.head(T("colnames"), T("colnames_cap"))
             cols_ = st.columns(len(DEFAULT_NAMES))
             for c_, k_ in zip(cols_, DEFAULT_NAMES):
                 c_.text_input(T(f"nm_{k_}"), **box(f"nm_{k_}"))
+        if s.get("sess_err"):
+            st.error(s.sess_err)
 
     people_table("startup")
     people_table("host")
@@ -3140,6 +3140,12 @@ def why_none(p: Party, others: list[Party], slots: list[Slot]) -> str:
     return T("why_full" if fits else "why_rules")
 
 
+def outdated(r: dict) -> bool:
+    """The settings or the lists have changed since the schedule was made."""
+    s = ss()
+    return bool(r.get("hash")) and r["hash"] != frames_hash(current_cfg(), s.s_df, s.h_df)
+
+
 def schedule_card(r: dict, slots: list[Slot], coming: list[Party], there: list[Party], cfg: EventConfig) -> None:
     """What the schedule gives everybody and, after a press, what it changed and the way back."""
     s, made = ss(), r.get("made") or {}
@@ -3164,7 +3170,8 @@ def schedule_card(r: dict, slots: list[Slot], coming: list[Party], there: list[P
             facts.append((T("gen_per_s"), " · ".join(([span(rest)] if rest else []) + ([T("gen_pri", r=span(pri))] if pri else []))))
         if there:
             facts.append((T("gen_per_h"), span(there)))
-        facts.append((T("gen_free"), f"{max(0, len(slots) * cfg.tables - len(r['meetings'])):,}"))
+        was = EventConfig(**r["cfg"])   # the tables and rounds it was made for
+        facts.append((T("gen_free"), f"{max(0, len(build_slots(was)) * was.tables - len(r['meetings'])):,}"))
         none = [f"{p.name} ({why_none(p, others, slots)})" for ps, others in ((coming, there), (there, coming)) for p in ps if not n_of[p.name]]
         if none:
             facts.append((T("gen_without"), ", ".join(none)))
@@ -3219,6 +3226,8 @@ def generate_tab():
             busy = row.empty()
             if not coming or not there:
                 busy.caption(T("gen_need"))
+            elif r and outdated(r):
+                busy.html(ui.dot(T("setup_changed"), "orange"))
             with st.expander(T("more_settings")):
                 a, b = st.columns([1.3, 1], gap="large")
                 a.radio(T("packing"), PACKING, format_func=lambda k: T("pack_" + k), **box("packing_mode"),
@@ -3278,7 +3287,7 @@ def results_tab():
     missed = [Meeting(**m) for m in missed_meetings(r.get("parked"), s.statuses)]
     parked = len(r.get("parked", [])) - len(missed)      # what still needs a seat
 
-    if r.get("hash") and r["hash"] != frames_hash(current_cfg(), s.s_df, s.h_df):
+    if outdated(r):
         st.warning(T("setup_changed"))
     hard, soft = ([text for kind, text in r.get("issues", []) if (kind == "clash") == bad] for bad in (True, False))
 
