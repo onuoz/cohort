@@ -1721,6 +1721,11 @@ def project_json(live: bool = True) -> str:
     return json.dumps(d, default=str, indent=1)
 
 
+def kept_result(r: dict | None) -> dict | None:
+    """The part of the schedule that is saved."""
+    return r and {k: v for k, v in r.items() if k in ("meetings", "polish", "parked", "packing", "status", "hash", "cfg")}
+
+
 def project_dict(live: bool = True) -> dict:
     """Everything needed to restore the event. live=False leaves out statuses and notes, which the team
     workspace stores per item."""
@@ -1741,8 +1746,7 @@ def project_dict(live: bool = True) -> dict:
         "days": cfg.days,
         "startups": s.s_df.to_dict("records"),
         "hosts": s.h_df.to_dict("records"),
-        "result": s.result and {k: v for k, v in s.result.items()
-                                if k in ("meetings", "polish", "parked", "packing", "status", "hash", "cfg")},
+        "result": kept_result(s.result),
     }
     if live:
         d["statuses"], d["absent"], d["pol_notes"] = s.statuses, s.absent, s.pol_notes
@@ -2338,7 +2342,7 @@ def open_event(eid: str) -> bool:
         ss().packing_mode, ss().before = (ss().result or {}).get("packing"), None
     ss().event_id, ss().ev_version = eid, row["version"]
     ss().ev_by, ss().ev_at = row.get("updated_by") or "", row.get("updated_at") or 0
-    ss().saved_hash = None          # the first run after loading sets the baseline
+    ss().saved_hash, ss().ev_read = None, canon(kept_result(ss().result))   # the first run after loading sets the baseline
     ss().ev_pick = eid
     return True
 
@@ -2432,9 +2436,12 @@ def autosave(settings: bool = True):
     txt = canon(d)
     h = hashlib.sha1(txt.encode()).hexdigest()
     again = False
-    if ss().get("saved_hash") is None:
-        ss().saved_hash, ss().ev_base = h, json.loads(txt)
-    elif h != ss().saved_hash:
+    if ss().get("saved_hash") is None:   # just opened: the settings as the page shows them, the schedule as it was read
+        first = txt
+        if ss().get("ev_read") and (not settings or canon(d["result"]) != ss().ev_read):   # a change may have come with the same run
+            first = canon({**(d if settings else ss().ev_base), "result": json.loads(ss().ev_read)})
+        ss().saved_hash, ss().ev_base = hashlib.sha1(first.encode()).hexdigest(), json.loads(first)
+    if h != ss().saved_hash:
         v = S.save(eid, d["config"]["name"], txt, ss().ev_version, me())
         if v:
             ss().ev_version, ss().saved_hash, ss().ev_by, ss().ev_at = v, h, me(), _time.time()
