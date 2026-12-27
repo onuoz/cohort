@@ -66,7 +66,7 @@ ITEMS = sa.Table(
     "bm_event_items", META,
     sa.Column("event_id", sa.String(36), primary_key=True),
     sa.Column("item_id", sa.Text, primary_key=True),
-    sa.Column("kind", sa.String(16), primary_key=True),       # "status" or "note"
+    sa.Column("kind", sa.String(16), primary_key=True),       # "status", "absent" (who was missing) or "note"
     sa.Column("value", sa.Text, nullable=False, default=""),  # "" means cleared
     sa.Column("updated_at", sa.Float, index=True), sa.Column("updated_by", sa.Text),
 )

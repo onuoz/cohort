@@ -29,6 +29,11 @@ button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
 .kpis>div{padding:2px 24px;margin-left:-1px;border-left:1px solid var(--line);min-width:0}
 .lab{color:var(--mut);display:flex;align-items:center;gap:7px;white-space:nowrap}
 .lab i{width:7px;height:7px;border-radius:50%}
+.kpis button{appearance:none;display:flex;flex-direction:column;border:0;border-left:1px solid var(--line);margin-left:-1px;background:none;padding:2px 24px;min-width:0;text-align:left;cursor:pointer}
+.kpis button .lab::after{content:"";width:5px;height:5px;border:solid var(--dim);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin-left:-3px}
+.kpis button:hover .num,.kpis button.on .num,.kpis button.on .lab{color:var(--cob)}
+.kpis button.on .lab::after{border-color:var(--cob)}
+.kpis button:focus-visible{outline:2px solid var(--cob);outline-offset:4px;border-radius:6px}
 .num{font-size:26px;font-weight:600;line-height:1.3;letter-spacing:-.025em;margin-top:2px;font-variant-numeric:tabular-nums}
 .num small{font-size:13px;color:var(--mut);font-weight:400;letter-spacing:-.01em;margin-left:6px}
 .stack{display:flex;gap:2px;height:4px;border-radius:2px;overflow:hidden;background:rgba(43,101,217,.12);margin-top:8px}
@@ -72,9 +77,9 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
 .prog .stack{margin-top:4px}
 
 /* a person's meetings, one line each: when, with whom */
-.chips{columns:250px;column-gap:10px;margin:-3px -8px}   /* in order of time, down and then across */
+.chips{columns:250px;column-gap:10px;margin:-3px 0 -3px -8px}   /* in order of time, down and then across */
 .chips.one{columns:auto}
-.chip{display:flex;align-items:baseline;gap:9px;min-width:0;border:0;background:none;border-radius:8px;padding:4px 8px;cursor:pointer;text-align:left;line-height:1.4}
+.chip{display:flex;align-items:baseline;gap:9px;min-width:0;max-width:100%;border:0;background:none;border-radius:8px;padding:4px 8px;cursor:pointer;text-align:left;line-height:1.4}
 .chip:hover{background:var(--zone)}
 .chip .t{font-variant-numeric:tabular-nums;color:var(--mut);flex:none}
 .chip .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
@@ -86,6 +91,9 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
 .chip.s-No-Show .who{color:var(--dim);font-weight:400;text-decoration:line-through}
 .chip.s-No-Show .ic{color:var(--red)}
 .chip.hit{background:rgba(43,101,217,.1)}
+.ro .chip{cursor:default}
+.only{display:inline-flex;align-items:center;gap:12px;color:var(--ink);font-weight:600}
+.only button{border:0;background:none;padding:6px 0;color:var(--cob);cursor:pointer;font-weight:500}
 .empty{color:var(--dim)}
 .none{padding:44px 16px;text-align:center;color:var(--mut);font-size:15px}
 .note{color:var(--mut);margin-top:6px;line-height:1.5}
@@ -95,13 +103,14 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
 .menu .mh{padding:8px 10px 9px;margin-bottom:4px;border-bottom:1px solid var(--line)}
 .menu .mh b{display:block;font-size:15px;font-weight:600;letter-spacing:-.015em}
 .menu .mh span{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.menu .mh:last-child{margin:0;border:0}
 .menu button{display:flex;align-items:center;gap:9px;width:100%;border:0;background:none;padding:7px 10px;border-radius:9px;cursor:pointer;text-align:left;font-size:14px}
 .menu button:hover{background:var(--zone)}
 .menu button i{width:8px;height:8px;border-radius:50%;flex:none}
 .menu button.cur::after{content:"";width:5px;height:9px;border:solid var(--cob);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-1px);margin-left:auto;margin-right:4px}
 
-@media (max-width:900px){.kpis{grid-template-columns:repeat(5,1fr);row-gap:16px}.kpis>div{padding:0 14px}.kpis .main{grid-column:1/-1;padding:0 24px}}
-@media (max-width:640px){.seg .l{display:none}.seg .s{display:inline}.kpis{grid-template-columns:repeat(3,1fr)}.kpis>div{padding:0 18px}.kpis .main{padding:0 18px}.now{padding:16px 18px}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(5,1fr);row-gap:16px}.kpis>*{padding:0 14px!important}.kpis .main{grid-column:1/-1;padding:0 24px!important}}
+@media (max-width:640px){.seg .l{display:none}.seg .s{display:inline}.kpis{grid-template-columns:repeat(3,1fr)}.kpis>*,.kpis .main{padding:0 18px!important}.now{padding:16px 18px}
  .search{flex:1 1 100%;order:-1}.search input,select{font-size:16px}.spacer{display:none}
  .tr{grid-template-columns:1fr!important;padding:14px 6px}.tr.th{display:none}.td{padding:0 12px}.td+.td{margin-top:10px}.td[data-l]::before{content:attr(data-l);display:block;color:var(--mut);font-size:12px;margin-bottom:5px}
  .menu button{padding:11px 10px}}
@@ -121,6 +130,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
   <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <input id="q" type="search" autocomplete="off"></label>
   <div class="seg" id="filters"></div>
+  <div class="only" id="only"></div>
   <div class="spacer"></div>
   <label class="sort"><select id="sort"></select></label>
 </div>
@@ -137,18 +147,19 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
   };
   const STATUSES = ["Scheduled", "Ongoing", "Done", "No-Show"];
   const KO = {
-    "All days": "전체 일정", "Startups": "스타트업", "Partners": "파트너", "Search": "검색",
+    "All days": "전체 일정", "Startups": "스타트업", "Partners": "파트너", "Find a company, person or table": "회사, 사람, 테이블 번호로 찾기",
     "Meetings": "미팅", "complete": "완료율", "Done": "완료", "Ongoing": "진행 중", "Upcoming": "예정",
     "No-Show": "노쇼", "Scheduled": "예정", "Pitch practice": "피칭 연습", "now": "지금", "Live": "실시간",
     "Now": "지금", "Next": "다음", "until {0}": "{0}까지", "Table": "테이블", "No meeting running right now.": "지금 진행 중인 미팅이 없어요.",
-    "All": "전체", "Priority": "우선", "Has no-show": "노쇼 있음", "In a meeting now": "지금 미팅 중",
-    "Part days": "일부만 참석", "Sort by name": "이름순", "Most meetings": "미팅 많은 순", "Least progress": "진행 적은 순",
+    "All": "전체", "Priority": "우선", "Only {0}": "{0} 미팅만 보는 중", "Show all": "모두 보기",
+    "Part days": "일부만 참석", "Sort by name": "이름순", "Most meetings": "미팅 많은 순", "Fewest meetings": "미팅 적은 순", "Least progress": "진행 적은 순",
     "Most no-shows": "노쇼 많은 순", "Only": "이 분야만", "Prefers": "선호", "Up next first": "다음 미팅 빠른 순", "Startup": "스타트업", "Partner": "파트너", "Progress": "진행",
-    "Practice": "피칭 연습", "No meetings": "미팅 없음", "Not attending": "불참",
+    "Practice": "피칭 연습", "No meetings": "미팅 없음", "Somebody else has this seat now.": "이 자리에는 지금 다른 미팅이 들어가 있어요.", "Not attending": "불참",
     "only": "만 참석", "Nothing matches.": "조건에 맞는 항목이 없어요.", "Auto (follows the clock)": "자동 (시간 따라)",
     "no-show": "노쇼", "practices": "회 연습", "round": "차", "{0} meetings": "미팅 {0}개", "Table ": "테이블 ",
   };
   const tr = (s) => (D && D.lang === "ko" && KO[s]) || s;
+  const nick = (n) => (D.lang === "ko" && (((D.contacts || {}).startup || {})[n] || {}).kr) || n;      // the name people here call it by, as on the floor
   const trf = (s, v) => tr(s).replace("{0}", v);
   const fmt = (m) => { const t = Math.round(m * 60), h = Math.floor(t / 3600), mi = Math.floor((t % 3600) / 60), s = t % 60;
     return String(h).padStart(2, "0") + ":" + String(mi).padStart(2, "0") + (s ? ":" + String(s).padStart(2, "0") : ""); };
@@ -163,7 +174,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
   }
 
   let D = null, statuses = {}, version = null, seq = 0;
-  const ui = { day: -1, view: "s", q: "", f: "all", sort: "next", menu: null };
+  const ui = { day: -1, view: "s", q: "", f: "all", sort: "next", menu: null, only: "" };   // only: the state whose number was pressed
   const ORDER = { Ongoing: 0, Scheduled: 1, "No-Show": 2, Done: 3 };   // what is still to come first, finished ones last
   const byLive = (a, b) => ORDER[a.st] - ORDER[b.st] || a.start - b.start;
 
@@ -190,7 +201,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
   function model() {
     const n = nowInfo();
     const inDay = (x) => ui.day < 0 || x.day === ui.day;
-    const meetings = D.meetings.filter(inDay).map((m) => Object.assign({}, m, { st: statusOf(m, n) }));
+    const meetings = D.meetings.concat(D.missed).filter(inDay).map((m) => Object.assign({}, m, { st: statusOf(m, n) }));
     const polish = D.polish.filter(inDay).map((p) => Object.assign({}, p, { st: statusOf(p, n) }));
     const cnt = { Scheduled: 0, Ongoing: 0, Done: 0, "No-Show": 0 };
     meetings.forEach((m) => cnt[m.st]++);
@@ -212,19 +223,19 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
   function renderKpis(M) {
     const total = M.meetings.length, c = M.cnt;
     const pct = total ? Math.round(100 * (c.Done + c["No-Show"]) / total) : 0;
-    const cell = (lab, num, dot, sub) => `<div><div class="lab">${dot ? `<i style="background:${dot}"></i>` : ""}${esc(lab)}</div><div class="num">${num}${sub ? `<small>${sub}</small>` : ""}</div></div>`;
-    const share = (k) => total ? Math.round(100 * c[k] / total) + "%" : "";
+    const cell = (lab, num, dot, sub, st) => `<${st ? `button data-st="${st}" aria-pressed="${ui.only === st}" class="${ui.only === st ? "on" : ""}"` : "div"}><div class="lab">${dot ? `<i style="background:${dot}"></i>` : ""}${esc(lab)}</div><div class="num">${num}${sub ? `<small>${sub}</small>` : ""}</div></${st ? "button" : "div"}>`;
+    const share = (k) => { const x = total ? 100 * c[k] / total : 0; return !total ? "" : (x >= 1 || !x ? Math.round(x) : Math.max(x, 0.1).toFixed(1)) + "%"; };      // a few of many are not 0%
     document.getElementById("kpis").innerHTML =
       `<div class="main"><div class="lab">${esc(tr("Meetings"))}</div><div class="num">${total}<small>${pct}% ${esc(tr("complete"))}</small></div>${bar(c, total)}</div>` +
-      cell(tr("Done"), c.Done, DOT.Done, share("Done")) + cell(tr("Ongoing"), c.Ongoing, DOT.Ongoing, "") +
-      cell(tr("Upcoming"), c.Scheduled, DOT.Scheduled, share("Scheduled")) + cell(tr("No-Show"), c["No-Show"], DOT["No-Show"], share("No-Show")) +
+      cell(tr("Done"), c.Done, DOT.Done, share("Done"), "Done") + cell(tr("Ongoing"), c.Ongoing, DOT.Ongoing, "", "Ongoing") +
+      cell(tr("Upcoming"), c.Scheduled, DOT.Scheduled, share("Scheduled"), "Scheduled") + cell(tr("No-Show"), c["No-Show"], DOT["No-Show"], share("No-Show"), "No-Show") +
       cell(tr("Pitch practice"), M.pdone, "", "/ " + M.polish.length);
   }
 
   function renderNow(M) {
     const el = document.getElementById("now");
     const todayIdx = D.days.findIndex((d) => d.date === M.n.today);
-    if (todayIdx < 0 || (ui.day >= 0 && ui.day !== todayIdx)) { el.style.display = "none"; return; }
+    if (todayIdx < 0 || ui.only || (ui.day >= 0 && ui.day !== todayIdx)) { el.style.display = "none"; return; }
     el.style.display = "";
     const today = D.meetings.filter((m) => m.day === todayIdx).map((m) => Object.assign({}, m, { st: statusOf(m, M.n) }));
     const on = today.filter((m) => m.st === "Ongoing").sort((a, b) => a.table - b.table);
@@ -236,7 +247,7 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     const note = (ends != null ? [trf("until {0}", fmt(ends))] : []).concat(nextT != null ? [`${tr("Next")} ${fmt(nextT)} ${trf("{0} meetings", nextN)}`] : []).join(" · ");
     el.innerHTML = `<div class="h">${esc(tr("Now"))}<small>${esc(note)}</small></div>` + (on.length ? `<div class="list">` + on.map((m) => {
       const h = H[m.host] || {};
-      return `<div class="on1" style="--c:${tone(h.color)}"><b>${esc(m.startup)}</b><span>${esc([m.host, h.contact].filter(Boolean).join(" · "))}</span><small>${esc(tr("Table "))}${m.table}</small></div>`;
+      return `<div class="on1" style="--c:${tone(h.color)}"><b>${esc(nick(m.startup))}</b><span>${esc([m.host, h.contact].filter(Boolean).join(" · "))}</span><small>${esc(tr("Table "))}${m.table}</small></div>`;
     }).join("") + `</div>` : `<div class="sub">${esc(tr("No meeting running right now."))}</div>`);
   }
 
@@ -255,35 +266,33 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
   }
 
   function rows(M) {
-    const q = ui.q.trim().toLowerCase();
-    const match = (s) => q && String(s || "").toLowerCase().indexOf(q) >= 0;
-    const S = ui.view === "s";
+    const q = ui.q.trim(), S = ui.view === "s", got = q && window.FloorRules ? FloorRules.find(D.who, q) : null, low = q.toLowerCase();   // the search of the board and the on-site screen
+    const found = { startup: new Set(), host: new Set() };
+    if (got && !got.table) got.hits.forEach((x) => found[x.side].add(x.name));
+    else if (q && !got) [["startup", D.startups], ["host", D.hosts]].forEach((x) => x[1].forEach((p) => { if (p.name.toLowerCase().indexOf(low) >= 0) found[x[0]].add(p.name); }));
+    const match = (m) => q && (got && got.table ? m.table === got.table : found[S ? "host" : "startup"].has(m[S ? "host" : "startup"]));
     const people = S ? D.startups : D.hosts;
     const key = S ? "startup" : "host";
-    const other = S ? "host" : "startup";
     const out = people.map((p) => {
       const ms = M.meetings.filter((m) => m[key] === p.name).sort((a, b) => a.day - b.day || a.start - b.start);
       const ps = S ? M.polish.filter((x) => x.startup === p.name).sort((a, b) => a.day - b.day || a.start - b.start) : [];
       const c = { Scheduled: 0, Ongoing: 0, Done: 0, "No-Show": 0 };
       ms.forEach((m) => c[m.st]++);
-      const selfHit = match(p.name) || match(p.contact) || match(p.presenter);
-      const chipHit = ms.some((m) => match(m[other]) || (!S ? false : match((D.hostsBy[m.host] || {}).contact)));
-      return { p: p, ms: ms, ps: ps, c: c, hit: !q || selfHit || chipHit };
+      return { p: p, ms: ms, ps: ps, c: c, hit: !q || found[key].has(p.name) || ms.some(match) };
     }).filter((r) => {
-      if (!r.hit) return false;
+      if (!r.hit || (ui.only && !r.c[ui.only])) return false;
       if (ui.f === "pri") return r.p.priority;
-      if (ui.f === "ns") return r.c["No-Show"] > 0;
-      if (ui.f === "on") return r.c.Ongoing > 0;
       if (ui.f === "part") return r.p.days.length < D.days.length;
       return true;
     });
     const prog = (r) => r.ms.length ? (r.c.Done + r.c["No-Show"]) / r.ms.length : 1;
-    const byName = (a, b) => a.p.name.localeCompare(b.p.name);
+    const byName = (a, b) => nick(a.p.name).localeCompare(nick(b.p.name));
     const nextAt = (r) => { const u = r.ms.filter((m) => m.st === "Ongoing" || m.st === "Scheduled"); return u.length ? Math.min.apply(null, u.map((m) => m.day * 100000 + m.start)) : Infinity; };
     const sorters = {
       next: (a, b) => { const x = nextAt(a), y = nextAt(b); return x === y ? byName(a, b) : x < y ? -1 : 1; },
       name: byName,
       most: (a, b) => b.ms.length - a.ms.length || byName(a, b),
+      few: (a, b) => a.ms.length - b.ms.length || byName(a, b),
       least: (a, b) => prog(a) - prog(b) || byName(a, b),
       ns: (a, b) => b.c["No-Show"] - a.c["No-Show"] || byName(a, b),
     };
@@ -304,8 +313,8 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
       const p = r.p, n = r.ms.length;
       let name;
       if (S) {
-        name = `<div class="nm">${esc(p.name)}${p.priority ? `<span class="star" title="${esc(tr("Priority"))}">★</span>` : ""}</div>` +
-          (p.presenter ? `<div class="sub">${esc(p.presenter)}</div>` : "") + attendance(p.days);
+        name = `<div class="nm">${esc(nick(p.name))}${p.priority ? `<span class="star" title="${esc(tr("Priority"))}">★</span>` : ""}</div>` +
+          ((x) => (x ? `<div class="sub">${esc(x)}</div>` : ""))([nick(p.name) === p.name ? "" : p.name, p.presenter].filter(Boolean).join(" · ")) + attendance(p.days);
       } else {
         name = `<div class="nm"><span class="hc" style="background:${tone(p.color)}"></span>${esc(p.name)}</div>` +
           `<div class="sub">${esc([p.contact, p.kind].filter(Boolean).join(" · "))}</div>` +
@@ -314,12 +323,12 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
       const progress = `<div class="prog"><div class="txt"><span><b>${r.c.Done}</b> / ${n}</span>` +
         (r.c["No-Show"] ? `<span class="ns">${esc(tr("no-show"))} ${r.c["No-Show"]}</span>` : "") + `</div>${bar(r.c, n)}</div>`;
       const dayCells = dayIdx.map((d) => {
-        const ms = r.ms.filter((m) => m.day === d).sort(byLive);
-        if (!ms.length) return `<div class="td" data-l="${esc(D.days[d].title)}"><span class="empty">${p.days.indexOf(d) < 0 ? "–" : esc(tr("No meetings"))}</span></div>`;
+        const ms = r.ms.filter((m) => m.day === d && (!ui.only || m.st === ui.only)).sort(byLive);
+        if (!ms.length) return `<div class="td" data-l="${esc(D.days[d].title)}"><span class="empty">${ui.only ? "" : p.days.indexOf(d) < 0 ? "–" : esc(tr("No meetings"))}</span></div>`;
         return `<div class="td" data-l="${esc(D.days[d].title)}"><div class="chips">` + ms.map((m) => {
-          if (!S) return chip(m, m.startup, "", R.match(m.startup));
+          if (!S) return chip(m, nick(m.startup), "", R.match(m));
           const hh = D.hostsBy[m.host] || {};
-          return chip(m, m.host, hh.contact || "", R.match(m.host) || R.match(hh.contact));
+          return chip(m, m.host, hh.contact || "", R.match(m));
         }).join("") + `</div></div>`;
       }).join("");
       const prac = showPrac ? `<div class="td" data-l="${esc(tr("Practice"))}"><div class="chips one">` + (r.ps.length ? r.ps.map((x) =>
@@ -335,15 +344,16 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     const dayItems = [[-1, tr("All days")]].concat(D.days.map((d, i) => [i, d.title, d.short]));
     seg(document.getElementById("days"), dayItems, ui.day, (v) => { ui.day = +v; render(); });
     seg(document.getElementById("view"), [["s", tr("Startups") + " " + D.startups.filter((s) => s.days.length).length], ["h", tr("Partners") + " " + D.hosts.length]], ui.view,
-      (v) => { ui.view = v; if (v === "h" && (ui.f === "pri")) ui.f = "all"; render(); });
+      (v) => { ui.view = v; if (v === "h" && ui.f === "pri") ui.f = "all"; render(); });
     const fl = [["all", tr("All")]].concat(ui.view === "s" ? [["pri", tr("Priority")]] : [])
-      .concat([["ns", tr("Has no-show")], ["on", tr("In a meeting now")], ["part", tr("Part days")]]);
+      .concat([["part", tr("Part days")]]);
     seg(document.getElementById("filters"), fl, ui.f, (v) => { ui.f = v; render(); });
     const so = document.getElementById("sort");
-    const opts = [["next", tr("Up next first")], ["name", tr("Sort by name")], ["most", tr("Most meetings")], ["least", tr("Least progress")], ["ns", tr("Most no-shows")]];
+    const opts = [["next", tr("Up next first")], ["name", tr("Sort by name")], ["most", tr("Most meetings")], ["few", tr("Fewest meetings")], ["least", tr("Least progress")], ["ns", tr("Most no-shows")]];
     so.innerHTML = opts.map((o) => `<option value="${o[0]}" ${ui.sort === o[0] ? "selected" : ""}>${esc(o[1])}</option>`).join("");
+    document.getElementById("only").innerHTML = ui.only ? `<span>${esc(trf("Only {0}", tr(ui.only)))}</span><button>${esc(tr("Show all"))}</button>` : "";
     const q = document.getElementById("q");
-    q.placeholder = tr("Search");
+    q.placeholder = tr("Find a company, person or table");
     if (document.activeElement !== q) q.value = ui.q;
   }
 
@@ -366,11 +376,11 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     const it = D.byId[id]; if (!it) return;
     const cur = statuses[id];
     const head = it.kind === "p"
-      ? `<b>${esc(it.startup)}</b><span>${esc(tr("Practice"))} · ${esc(D.days[it.day].short)} ${fmt(it.start)}</span>`
-      : `<b>${esc(it.startup)} × ${esc(it.host)}</b><span>${esc(D.days[it.day].short)} ${fmt(it.start)} – ${fmt(it.end)} · ${esc(tr("Table "))}${it.table}</span>`;
-    menu.innerHTML = `<div class="mh">${head}</div>` +
+      ? `<b>${esc(nick(it.startup))}</b><span>${esc(tr("Practice"))} · ${esc(D.days[it.day].short)} ${fmt(it.start)}</span>`
+      : `<b>${esc(nick(it.startup))} × ${esc(it.host)}</b><span>${esc(D.days[it.day].short)} ${fmt(it.start)} – ${fmt(it.end)} · ${esc(tr("Table "))}${it.table}</span>`;
+    menu.innerHTML = `<div class="mh">${head}${it.out ? `<span>${esc(tr("Somebody else has this seat now."))}</span>` : ""}</div>` + (it.out || D.ro ? "" :
       `<button data-s="" class="${cur ? "" : "cur"}"><i style="background:#D1D1D6"></i>${esc(tr("Auto (follows the clock)"))}</button>` +
-      STATUSES.map((s) => `<button data-s="${s}" class="${cur === s ? "cur" : ""}"><i style="background:${DOT[s]}"></i>${esc(tr(s))}</button>`).join("");
+      STATUSES.map((s) => `<button data-s="${s}" class="${cur === s ? "cur" : ""}"><i style="background:${DOT[s]}"></i>${esc(tr(s))}</button>`).join(""));
     menu.classList.add("on");
     const r = menu.getBoundingClientRect();
     let bottom = window.innerHeight;           // the part of this frame that is on screen
@@ -389,6 +399,8 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     const set = {}; set[id] = s || "";
     ST.value({ version: "sum-" + Date.now() + "-" + (++seq), set: set });
   });
+  document.getElementById("kpis").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { ui.only = ui.only === b.dataset.st ? "" : b.dataset.st; render(); const x = document.querySelector(`#kpis [data-st="${b.dataset.st}"]`); if (x) x.focus({ preventScroll: true }); } });
+  document.getElementById("only").addEventListener("click", (e) => { if (e.target.closest("button")) { ui.only = ""; render(); } });
   document.getElementById("tbl").addEventListener("click", (e) => {
     const c = e.target.closest(".chip"); if (!c) return;
     e.stopPropagation();
@@ -410,14 +422,20 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:10px;backg
     const data = typeof args.data === "string" ? JSON.parse(args.data) : args.data;
     if (!data) return;
     D = data;
+    D.missed = (D.missed || []).map((m) => Object.assign({ out: true }, m));   // a no-show whose seat somebody else has: still a no-show
+    D.who = { startups: D.startups.map((x) => ({ name: x.name, who: x.presenter })), hosts: D.hosts.map((x) => ({ name: x.name, who: x.contact })), contacts: D.contacts, tables: D.tables };
+    document.body.classList.toggle("ro", !!D.ro);
     D.hostsBy = {}; D.byId = {};
     D.hosts.forEach((h) => (D.hostsBy[h.name] = h));
-    D.meetings.forEach((m) => (D.byId[m.id] = Object.assign({ kind: "m" }, m)));
+    D.missed.concat(D.meetings).forEach((m) => (D.byId[m.id] = Object.assign({ kind: "m" }, m)));
     D.polish.forEach((p) => (D.byId[p.id] = Object.assign({ kind: "p" }, p)));
     if (ui.day >= D.days.length) ui.day = -1;
     if (data.version !== version) { version = data.version; statuses = Object.assign({}, data.statuses || {}); }
     if (!ui.menu) render();
   });
+  const finder = document.createElement("script");
+  finder.src = location.pathname.replace("bizmatch_summary", "bizmatch_onsite").replace(/[^/]*$/, "") + "rules.js?v=1";   // one way to find somebody on every screen
+  document.head.appendChild(finder);
   window.__sum = { state: () => ({ ui: ui, statuses: statuses }), model: () => model(), data: () => D, render: () => render() };
   ST.ready();
 })();

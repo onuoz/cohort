@@ -26,7 +26,15 @@ KO_CSS = """
 [data-testid="stFileUploaderDropzoneInstructions"] span::after{content:"끌어다 놓아도 돼요 · 20MB까지";font-size:13px}
 [class*="st-key-fr_ck_"] [data-testid="stFileUploaderDropzoneInstructions"] span::after{content:"끌어다 놓아도 돼요 · 100MB까지"}
 """
+# What its "Is Streamlit still running?" box says here instead (static/cohort.css makes it a small note)
+LOST = {"ko": "인터넷 연결이 끊겼어요. 다시 연결하는 중이에요.", "en": "The connection is lost. Trying again."}
 
+
+# On a phone the list of pages lies over the page it opens: it closes by itself after a choice
+MENU_JS = """<script>if (!window.cohortMenu) { window.cohortMenu = true; document.addEventListener("click", (e) => {
+  const link = e.target.closest && e.target.closest('[data-testid="stSidebarNavLink"]');
+  const shut = document.querySelector('[data-testid="stSidebarCollapseButton"] button');
+  if (link && shut) setTimeout(() => shut.click(), 80); }); }</script>"""
 
 # While someone only looks: what needs the edit mode is not there (its key starts with ed_, or it is a button that is
 # switched off), and the fields read as text
@@ -58,7 +66,8 @@ def distinct(names: dict) -> dict:
 
 def style() -> None:
     """The shared look; call once per run, before anything is drawn."""
-    st.html(f"<style>{CSS.read_text(encoding='utf-8')}{KO_CSS if lang() == 'ko' else ''}</style>")
+    st.html(f"<style>{CSS.read_text(encoding='utf-8')}{KO_CSS if lang() == 'ko' else ''}"
+            f":root{{--lost:\"{LOST['ko' if lang() == 'ko' else 'en']}\"}}</style>")
 
 
 def view_style() -> None:
@@ -173,7 +182,7 @@ def facts(items, where=None) -> None:
 
 def stats(items, where=None) -> None:
     """Numbers side by side in one card: (label, value) or (label, value, note)."""
-    cells = "".join(f"<div><span>{esc(i[0])}</span><b>{esc(i[1])}</b>" + (f"<i>{esc(i[2])}</i>" if len(i) > 2 and i[2] else "")
+    cells = "".join(f"<div><span>{esc(i[0])}</span><b{' class=\"long\"' if len(str(i[1])) > 12 else ''}>{esc(i[1])}</b>" + (f"<i>{esc(i[2])}</i>" if len(i) > 2 and i[2] else "")
                     + "</div>" for i in items)
     (where or st).html(f'<div class="u-stats">{cells}</div>')
 

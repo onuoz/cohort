@@ -162,6 +162,7 @@ COUNTS = {
               ("deals", "계약 추진액(USD)", "Deals under way (USD)"), ("note", "비고", "Notes")],
 }
 TYPED = ("item", "note")                      # the columns that hold words, not numbers
+MONEY = ("value", "deals")                    # the ones that hold amounts
 COUNTS_IN = {"f_mentoring": "mentoring", "f_attendance": "attendance", "f_booth": "booth"}
 
 WORKSHOP = re.compile(r"워크숍|워크샵|교육|세미나|특강|클리닉|강연|패널|workshop|seminar|clinic|lecture|panel|bootcamp", re.I)
@@ -427,6 +428,9 @@ class Data:
         """The program has ended, so a target below its goal is a miss and not work in progress."""
         return bool(self.end and self.asof and self.asof >= self.end)
 
+    def late(self, s: dict) -> bool:
+        return docgen.late(s, self.asof)
+
     def per_startup(self) -> list[tuple]:
         """Goals set per startup: (what, ko, en, startups that reached it, the goal)."""
         out = []
@@ -538,6 +542,8 @@ def _schedule(x: Data) -> str:
         items = [c.get("text") for c in s.get("checklist") or [] if c.get("text")]
         status = {"todo": ("예정", "Planned"), "doing": ("진행 중", "In progress"), "done": ("완료", "Done"), "hold": ("보류", "On hold")}[
             s.get("status") if s.get("status") in ("doing", "done", "hold") else "todo"]
+        if status[1] in ("Planned", "In progress") and x.late(s):
+            status = ("지연", "Late")
         rows.append([s.get("name"), x.span(s.get("start"), s.get("due")), ", ".join(items) or s.get("note") or "", status[0 if x.ko else 1]])
     out = [x.table([("단계", "Stage"), ("일정", "Dates"), ("주요 내용", "What was done"), ("진행 상황", "Status")], rows, 1)]
     if not rows:
@@ -872,6 +878,9 @@ def _demo(x: Data) -> str:
 def _demo_guests(x: Data) -> str:
     kinds = [("Investor", "투자자", "Investors"), ("Corporate", "대기업·기업", "Corporates"), ("Agency", "기관", "Agencies"),
              ("Startup", "스타트업", "Startups"), ("", "기타", "Others")]
+    # what people type under "type", tried in this order: 투자기관 is an investor, 참여기업 a startup
+    said = [("Startup", r"start|스타트업|창업|참가사|참여\s*기업"), ("Investor", r"invest|\bvcs?\b|angel|투자|엔젤|벤처캐피"),
+            ("Agency", r"agenc|gov|public|기관|정부|공공|협회|공사|재단"), ("Corporate", r"corp|compan|buyer|대기업|기업|회사|바이어")]
     out = []
     for ev in x.sides():
         people = list((ev.get("people") or {}).values())
@@ -879,8 +888,7 @@ def _demo_guests(x: Data) -> str:
             continue
         by = {k: [0, 0, 0] for k, _, _ in kinds}
         for g in people:
-            t = str(g.get("type") or "")
-            k = next((k for k, ko, en in kinds if k and (t == k or ko[:3] in t or en[:6].lower() in t.lower())), "")
+            k = next((k for k, pat in said if re.search(pat, str(g.get("type") or ""), re.I)), "")
             by[k][0] += 1
             by[k][1] += g.get("rsvp") == "yes" or bool(g.get("came"))
             by[k][2] += bool(g.get("came"))
@@ -995,9 +1003,10 @@ def _issues(x: Data) -> str:
     rows, m = [], x.c["matching"]
     no = m["by"].get("No-Show", 0) if m["events"] else 0
     if no and m["total"]:
-        rows.append([x.t(f"비즈매칭 노쇼 {no}건 발생 (전체의 {no / m['total'] * 100:.0f}%)", f"{no} no-shows ({no / m['total'] * 100:.0f}% of meetings)"), MARK])
+        part = docgen.share(no, m["total"])
+        rows.append([x.t(f"비즈매칭 노쇼 {no}건 발생 (전체의 {part}%)", f"{no} no-shows ({part}% of meetings)"), MARK])
     for s in x.p.get("stages") or []:
-        if s.get("status") != "done" and x.asof and _date(s.get("due")) and _date(s.get("due")) < x.asof:
+        if x.late(s):
             rows.append([x.t(f"{s.get('name')} 일정 지연 (예정 {x.day(s.get('due'))})", f"{s.get('name')} ran late (due {x.day(s.get('due'))})"), MARK])
     return "\n".join([x.table([("문제점", "Issue"), ("개선방안", "Improvement")], rows, 3), "",
                       x.ask("어려웠던 점마다 다음에 어떻게 할지 짝지어 적기", "For each thing that was hard, what to do next time")])
@@ -1005,7 +1014,8 @@ def _issues(x: Data) -> str:
 
 def _next(x: Data) -> str:
     rest = [s for s in x.p.get("stages") or [] if s.get("status") not in ("done",) and _date(s.get("due"))]
-    out = [x.t(f"- {esc(s.get('name'))} ({x.full(s.get('due'))}) 예정", f"- {esc(s.get('name'))} ({x.full(s.get('due'))})") for s in rest]
+    out = [x.t(f"- {esc(s.get('name'))} (당초 {x.full(s.get('due'))}, 아직 끝나지 않음) {MARK}", f"- {esc(s.get('name'))} (was due {x.full(s.get('due'))}, not finished) {MARK}")
+           if x.late(s) else x.t(f"- {esc(s.get('name'))} ({x.full(s.get('due'))}) 예정", f"- {esc(s.get('name'))} ({x.full(s.get('due'))})") for s in rest]
     return "\n".join(out + ([""] if out else []) + [x.ask("후속 미팅, 투자 연계, 현지 진출 지원을 언제까지 누가 할지 적기",
                                                          "Follow-up meetings, investor links and market entry support: who, and until when")])
 

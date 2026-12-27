@@ -82,7 +82,18 @@ STR = {
     "past_head": ("Date passed, not marked done", "날짜가 지났는데 완료 표시가 안 된 단계"),
     "past_hint": ("If it already happened, mark it done. If it moved, change the date in the program.",
                   "이미 끝났다면 완료로, 일정이 바뀌었다면 프로그램에서 날짜를 고쳐 주세요."),
-    "mark_done": ("Done", "완료"), "marked_done": ("Marked '{s}' done.", "'{s}' 완료로 표시했어요."),
+    "hi_t": ("New here? The work goes in this order", "처음이라면 이 순서로 써요"), "hi_close": ("Close", "닫기"),
+    "hi_1": ("Make a program", "프로그램 만들기"), "hi_1n": ("Its steps, deadlines and startups in one place.", "단계와 마감, 참가사를 한곳에 모아요."),
+    "hi_2": ("Plan the meetings", "미팅 일정 짜기"),
+    "hi_2n": ("Matching builds the schedule from the two lists.", "비즈매칭에 참가사와 파트너 명단을 넣으면 자동으로 짜 줘요."),
+    "hi_3": ("Run the day", "현장에서 진행하기"),
+    "hi_3n": ("On a phone: done, no-show, and who takes the empty seat.", "휴대폰으로 완료와 노쇼를 누르고, 빈자리에 들어갈 팀을 골라요."),
+    "hi_4": ("Get the report", "보고서 받기"),
+    "hi_4n": ("The final report fills itself from what was recorded.", "쌓인 기록으로 채운 결과보고서를 한글 파일로 받아요."),
+    "today_t": ("Today", "오늘"), "today_match": ("{day} · {n} meetings", "{day} · 미팅 {n}개"),
+    "today_side": ("Guest check-in · {n} coming", "게스트 체크인 · 참석 확정 {n}명"),
+    "undo_done": ("Undo", "되돌리기"), "undone": ("'{s}' is open again.", "'{s}' 완료 표시를 지웠어요."),
+    "mark_done": ("Mark done", "완료로 표시"), "marked_done": ("Marked '{s}' done.", "'{s}' 완료로 표시했어요."),
     "late_n": ("{n} past date, not marked done", "날짜 지난 단계 {n}개"),
     "open_x": ("Open {n}", "{n} 열기"), "back": ("Programs", "프로그램"), "pick": ("Choose", "고르기"),
     "n_startups": ("{n} startups", "{n}개사"),
@@ -155,10 +166,11 @@ STR = {
                                                         "후속 미팅, MOU, PoC, 투자 등을 한 줄씩 적어요."),
     "o_date": ("Date", "일자"), "o_startup": ("Startup", "스타트업"), "o_partner": ("Partner", "파트너"),
     "o_type": ("Type", "유형"), "o_amount": ("Amount", "금액"), "o_note": ("Notes", "메모"),
+    "amount_bad": ("Not read as an amount, so it is left out of the total: {x}", "금액으로 읽지 못해서 합계에서 뺐어요: {x}"),
     "m_pick": ("Pick this program's matching event in Overview and its meetings are counted here.",
                "개요 탭에서 비즈매칭 일정을 고르면 미팅 수가 여기에 나와요."),
     "m_title": ("Business matching", "비즈매칭"), "m_total": ("Meetings", "전체 미팅"), "m_done": ("Done", "완료"),
-    "m_noshow": ("No-shows", "노쇼"), "m_up": ("Upcoming", "예정"), "m_partners": ("Partners", "파트너"),
+    "m_noshow": ("No-shows", "노쇼"), "m_up": ("Upcoming", "예정"), "m_partners": ("Partners met", "만난 파트너"), "m_open": ("See the meetings", "미팅 보기"),
     "rp_kind": ("Document", "문서"), "rp_proposal": ("Proposal", "제안서"), "rp_quote": ("Quote", "견적서"),
     "rp_interim": ("Interim report", "중간 보고서"), "rp_final": ("Final report", "결과보고서"),
     "rp_doc_proposal": ("Proposal", "사업 제안서"), "rp_doc_interim": ("Interim report", "중간 보고서"),
@@ -233,7 +245,7 @@ STR = {
     "qt_cat": ("Category", "구분"), "qt_item": ("Item", "품명"), "qt_price": ("Unit price", "단가"),
     "qt_qty": ("Qty", "수량"), "qt_unit": ("Unit", "단위"), "qt_note": ("Notes", "비고"),
     "qt_sub": ("Subtotal", "소계"), "qt_vatv": ("VAT", "부가세"), "qt_total": ("Total", "합계"),
-    "rp_sections": ("Contents", "내용"), "rp_title": ("Title", "제목"), "rp_asof": ("As of", "기준일"), "rp_byline": ("Byline (under the title)", "제목 아래 줄"),
+    "rp_late": ("Late", "지연"), "rp_sections": ("Contents", "내용"), "rp_title": ("Title", "제목"), "rp_asof": ("As of", "기준일"), "rp_byline": ("Byline (under the title)", "제목 아래 줄"),
     "rp_fill_all": ("Refill every section from the data", "모든 섹션 데이터로 다시 채우기"),
     "rp_ai_all": ("Draft every section with AI", "모든 섹션 AI 초안"),
     "rp_fill": ("Refill from data", "데이터로 채우기"), "rp_ai": ("AI draft", "AI 초안"),
@@ -631,6 +643,27 @@ def num(v):
     return int(f) if f == int(f) else f
 
 
+def amount(v):
+    """An amount typed in a table ('1,200.50', '$25k', '3천만', '-500') as a number; None when it says none."""
+    if not isinstance(v, str):
+        return num(v)
+    n = sides.amount(v)
+    return None if n is None else num(-n if re.match(r"\s*[-−△▲]", v) else n)
+
+
+def amount_col(label: str, **kw):
+    """A column for amounts. It takes them the way people write them: Streamlit's number column leaves a cell
+    empty when it is given a comma. Rows are shown with num_text and read with amount."""
+    return st.column_config.TextColumn(label, alignment="right", **kw)
+
+
+def unread(recs: list[dict], *cols: str) -> None:
+    """Names the amounts of a table that say no number, since they are left out of every total."""
+    bad = [txt(r.get(c)) for r in recs for c in cols if txt(r.get(c)) and amount(r.get(c)) is None]
+    if bad:
+        st.html(f'<p class="u-note u-red">{ui.esc(T("amount_bad", x=", ".join(bad[:4])))}</p>')
+
+
 def num_text(v) -> str:
     """A number shown in a text cell: '' when empty, thousands separated."""
     n = num(v)
@@ -714,10 +747,25 @@ def text_box(slot: str, where, label: str, f: str, area: bool = False, **kw) -> 
     return v
 
 
-def date_box(slot: str, where, label: str, f: str, data: dict) -> str:
-    v = where.date_input(label, value=pdate(data.get(f)), key=wkey(slot, f))
-    data[f] = v.isoformat() if isinstance(v, date) else ""
-    return data[f]
+def bind(slot: str, key: str, put) -> None:
+    """For a box that holds no text: put(document, value) also keeps what was typed right before a click elsewhere,
+    which cuts the run of the box short (see capture)."""
+    w = ss()[slot]
+    w.reg[key] = {"kind": "set", "put": put, "gen": w.gen}
+
+
+def date_box(slot: str, where, label: str, f: str) -> str:
+    """A date bound to field `f` of the working copy, or to a field of a side event (side/<event id>/<field>)."""
+    def put(data: dict, v) -> None:
+        if "/" in f:
+            _put(slot, data, f, iso(v))
+        else:
+            data[f] = iso(v)
+    data, key = ss()[slot].data, wkey(slot, f)
+    v = where.date_input(label, value=pdate(_get(slot, data, f) if "/" in f else data.get(f)), key=key)
+    put(data, v)
+    bind(slot, key, put)
+    return iso(v)
 
 
 def drop_if_invalid(key: str, ok) -> None:
@@ -788,7 +836,7 @@ def table_box(slot: str, where, f: str, rows_of, cols: list[str], to_doc, **kw) 
         w.epochs[f] = w.epochs.get(f, 0) + 1
         key, e = f"{wkey(slot, f)}_{w.epochs[f]}", None
     rows = e["rows"] if e and key in ss() else rows_of(w.data)
-    ed = where.data_editor(pd.DataFrame(rows, columns=cols), key=key, **kw)
+    ed = where.data_editor(pd.DataFrame(rows, columns=cols), key=key, **{"placeholder": "", **kw})
     recs = ed.to_dict("records")
     to_doc(w.data, recs)
     w.reg[key] = {"kind": "table", "to_doc": to_doc, "rows": rows, "cols": cols, "rows_of": rows_of, "gen": w.gen,
@@ -871,6 +919,8 @@ def capture(slots=SLOTS) -> None:
             if e["kind"] == "text":
                 if isinstance(v, str):
                     _put(slot, w.data, e["f"], v)
+            elif e["kind"] == "set":
+                e["put"](w.data, v)
             elif isinstance(v, dict):
                 cur = _delta(v)
                 try:
@@ -895,6 +945,7 @@ def on_page_switch():
     """Called by app.py when the person moves between pages: keep what was typed last, then give every widget a
     new key so it is drawn again from the live document (the browser may have dropped its own copy)."""
     capture()
+    ss()["pg_done"] = {}
     for slot in SLOTS:
         w = ss().get(slot)
         if isinstance(w, Working) and w.data is not None:
@@ -965,6 +1016,11 @@ def when_tag(due: date) -> str:
     """How far away a date is, at the left of a row: red once it has passed, orange when it is close."""
     n = (due - today()).days
     return f'<span class="u-when {"u-red" if n < 0 else "u-orange" if n <= 3 else ""}">{ui.esc(dday(due))}</span>'
+
+
+def done_tag() -> str:
+    """In place of when_tag, for what was marked done a moment ago."""
+    return f'<span class="u-when">{ui.dot(T("m_done"), "green")}</span>'
 
 
 def directory_startups() -> list[dict]:
@@ -1189,7 +1245,7 @@ def outcomes_to_doc(g: int, oinv: dict):
         data["outcomes"] = [{"id": _rid(r, "o", g, i), "date": iso(r.get("date")), "startup": txt(r.get("startup")),
                              "partner": txt(r.get("partner")),
                              "type": oinv.get(txt(r.get("type")), txt(r.get("type")) or "other"),
-                             "amount": num(r.get("amount")), "note": txt(r.get("note"))}
+                             "amount": amount(r.get("amount")), "note": txt(r.get("note"))}
                             for i, r in enumerate(recs) if txt(r.get("startup")) or txt(r.get("partner"))]
     return conv
 
@@ -1198,7 +1254,7 @@ def quote_to_doc(g: int):
     def conv(data: dict, recs: list[dict]) -> None:
         q = data.setdefault("quote", {"currency": "KRW", "vat": True, "items": []})
         q["items"] = [{"id": _rid(r, "i", g, i), "cat": txt(r.get("cat")), "item": txt(r.get("item")),
-                       "spec": txt(r.get("spec")), "price": num(r.get("price")), "qty": num(r.get("qty")),
+                       "spec": txt(r.get("spec")), "price": amount(r.get("price")), "qty": num(r.get("qty")),
                        "unit": txt(r.get("unit")), "note": txt(r.get("note"))}
                       for i, r in enumerate(recs) if txt(r.get("item")) or txt(r.get("cat"))]
     return conv
@@ -1226,8 +1282,23 @@ def page():
         st.rerun()
 
 
+def flip_done(pid: str, stage: dict) -> None:
+    """A stage is done, or, pressed again, what it was before. The way back stays on its row until the page is left."""
+    was, key = ss().setdefault("pg_done", {}), f"{pid}|{stage.get('id')}"
+    if key in was and stage.get("status") == "done":
+        stage["status"] = was.pop(key)
+        ss()["pg_flash"] = ("success", T("undone", s=say(stage.get("name"))))
+    else:
+        was[key], stage["status"] = stage.get("status") or "todo", "done"
+        ss()["pg_flash"] = ("success", T("marked_done", s=say(stage.get("name"))))
+
+
+def just_done(pid: str, stage: dict) -> bool:
+    return stage.get("status") == "done" and f"{pid}|{stage.get('id')}" in ss().get("pg_done", {})
+
+
 def cb_stage_done(pid: str, sid: str):
-    """Mark one stage done straight from the list of programs (a workshop that already took place)."""
+    """Mark one stage done straight from the list of programs (a workshop that already took place), or take that back."""
     docs = Docs()
     for _ in range(3):   # someone may be saving the same program right now: read again and retry
         d, v, _m = docs.get("program", pid)
@@ -1236,21 +1307,24 @@ def cb_stage_done(pid: str, sid: str):
         hit = next((s_ for s_ in d.get("stages") or [] if s_.get("id") == sid), None)
         if not hit:
             return
-        hit["status"] = "done"
+        was = dict(ss().get("pg_done", {}))
+        flip_done(pid, hit)
         if docs.put("program", pid, d, v, name=d.get("name", "")) is not None:
-            ss()["pg_flash"] = ("success", T("marked_done", s=hit.get("name") or ""))
             return
+        ss()["pg_done"] = was
     ss()["pg_flash"] = ("warning", T("conflict", who="?"))
 
 
 def cb_open(pid: str):
     ss().pg_open = pid
     ss().pg_closed = False
+    ss()["pg_done"] = {}
     st.query_params["program"] = pid
 
 
 def cb_close():
     harvest_all()
+    ss()["pg_done"] = {}
     ss().pg_open = None
     ss().pg_closed = True
     st.query_params.pop("program", None)
@@ -1367,6 +1441,48 @@ def program_card(p: dict, alone: bool = False) -> str:
             f'<p class="u-note">{foot}</p></div></div>')
 
 
+def cb_door(pid: str, eid: str):
+    """Straight to the guest check-in of a side event."""
+    cb_open(pid)
+    ss().setdefault("pg_tab_mem", {})[pid] = TAB_KEYS.index("tab_sides")
+    for code in ("en", "ko"):   # the tabs are drawn anew, with this one in front
+        ss().get("pg_tab_first", {}).pop(f"pg_tab_{pid}_{code}", None)
+        ss().pop(f"pg_tab_{pid}_{code}", None)
+        ss().pop(f"sd_sec_{eid}_{code}", None)
+    sides.show_door(pid, eid)
+
+
+def today_list(progs: list[dict]) -> None:
+    """What is on today, each a press away: meetings on the on-site screen, side events at their guest check-in."""
+    every = [(e["start"], f"m_{e['id']}", e["name"], T("today_match", day=e["day"], n=e["n"]), API["open_floor"], (e["id"],))
+             for e in (API["today_events"]() if API.get("today_events") else [])]
+    for p in progs:
+        for eid, ev in sides.on_day(p["data"], today()):
+            n = sum(1 for r in (ev.get("people") or {}).values() if r.get("rsvp") == "yes")
+            every.append((sides.start_text(ev), f"s_{eid}", ev.get("name") or "", T("today_side", n=n), cb_door, (p["id"], eid)))
+    if every:
+        ui.section(T("today_t"))
+        box = ui.rows("today")
+        for at, key, name, note, go, args in sorted(every, key=lambda x: x[0]):
+            ui.tap(f"today_{key}", ui.row(name, note, wide=True, left=f'<span class="u-when">{ui.esc(at)}</span>'), T("open_x", n=name), go, args,
+                   where=box)
+
+
+def cb_hello():
+    ss()["hello_done"] = True       # app.py keeps it with this person's last place, for every device
+
+
+def hello() -> None:
+    """The order the work goes in, for someone who is here for the first time. Once closed it stays away."""
+    if ss().get("hello_done", True):
+        return
+    with ui.card("hello"):
+        with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+            ui.head(T("hi_t"))
+            st.button(T("hi_close"), key="hi_close", type="tertiary", on_click=cb_hello)
+        st.html('<ol class="u-order">' + "".join(f"<li><b>{ui.esc(T(f'hi_{i}'))}</b>{ui.esc(T(f'hi_{i}n'))}</li>" for i in range(1, 5)) + "</ol>")
+
+
 def hub():
     docs = Docs()
     progs = docs.list("program", with_data=True)
@@ -1384,6 +1500,8 @@ def hub():
         sm = stage_summary(p["data"])
         return bool(sm["n"]) and sm["done"] == sm["n"]
 
+    today_list(progs)
+    hello()
     progs = sorted(progs, key=finished)   # what is still running first; otherwise the order stays
     per_row = min(3, len(progs))   # one or two programs use the whole width
     for i in range(0, len(progs), per_row):
@@ -1396,7 +1514,7 @@ def hub():
     for p in progs:
         for s_ in p["data"].get("stages") or []:
             dd = pdate(s_.get("due"))
-            if s_.get("status") == "done" or not dd:
+            if not dd or (s_.get("status") == "done" and not just_done(p["id"], s_)):
                 continue
             if dd < t:
                 past.append((dd, p, s_))
@@ -1405,13 +1523,13 @@ def hub():
         soon += [(dd, p, x) for dd, x in sides.due_soon(p, t)]   # side events and their to-dos
 
     def due_row(box, dd, p, s_, late: bool):
-        key, name = f"{p['id']}_{s_.get('id')}", say(s_.get("name"))
+        key, name, done = f"{p['id']}_{s_.get('id')}", say(s_.get("name")), just_done(p["id"], s_)
         act = late and not (API.get("viewer") and API["viewer"]())   # its own button, instead of the arrow
         body = ui.row(name, " · ".join(x for x in (p["data"].get("name"), s_.get("owner")) if x), wide=True, chevron=not act,
-                      left=when_tag(dd), act=act)
+                      left=done_tag() if done else when_tag(dd), act=act)
         r = ui.tap(f"due_{key}", body, T("open_x", n=name), cb_open, (p["id"],), where=box)
         if act:
-            r.button(T("mark_done"), key=f"act_done_{key}", on_click=cb_stage_done, args=(p["id"], s_.get("id")), type="tertiary")
+            r.button(T("undo_done" if done else "mark_done"), key=f"act_done_{key}", on_click=cb_stage_done, args=(p["id"], s_.get("id")), type="tertiary")
 
     if past:
         ui.section(T("past_head"), T("past_hint"))
@@ -1442,7 +1560,7 @@ def cb_todo_done(pid: str, sid: str):
 
 
 def apply_done(pid: str, d: dict) -> None:
-    """Mark the stage a Done button asked for in the open program, before anything of it is drawn."""
+    """Mark the stage whose button was pressed in the open program, before anything of it is drawn."""
     op = ss().pop("pg_op", None)
     if not op or op[0] != pid or (API.get("viewer") and API["viewer"]()):
         return
@@ -1450,21 +1568,21 @@ def apply_done(pid: str, d: dict) -> None:
     hit = next((s_ for s_ in stages if s_.get("id") == op[1]), None)
     if hit is None:
         return
-    hit["status"] = "done"
+    flip_done(pid, hit)
     d["stages"] = stages
     for key, e in ss()["pg_w"].reg.items():
         if key.startswith(wkey("pg_w", "stages")):
             e["restart"] = True
-    ss()["pg_flash"] = ("success", T("marked_done", s=say(hit.get("name"))))
     ss()["_pg_rerun"] = True
 
 
 def todo_list(pid: str, d: dict) -> None:
-    """Stages already due, and the next two coming up, each with a button that marks it done."""
+    """Stages already due, and the next two coming up, each with a button that marks it done and then takes that back."""
     t = today()
-    open_ = sorted((s_ for s_ in d.get("stages") or [] if s_.get("status") != "done" and pdate(s_.get("due"))),
-                   key=lambda s_: pdate(s_["due"]))
-    show = [s_ for s_ in open_ if pdate(s_["due"]) <= t] + [s_ for s_ in open_ if pdate(s_["due"]) > t][:2]
+    dated = sorted((s_ for s_ in d.get("stages") or [] if pdate(s_.get("due"))), key=lambda s_: pdate(s_["due"]))
+    open_ = [s_ for s_ in dated if s_.get("status") != "done"]
+    near = [s_["id"] for s_ in open_ if pdate(s_["due"]) <= t] + [s_["id"] for s_ in open_ if pdate(s_["due"]) > t][:2]
+    show = [s_ for s_ in dated if s_["id"] in near or just_done(pid, s_)]
     if not show:
         return
     with ui.card("pg_todo"):
@@ -1474,8 +1592,9 @@ def todo_list(pid: str, d: dict) -> None:
                 due = pdate(s_["due"])
                 with st.container(key=f"line_{s_.get('id')}", horizontal=True, vertical_alignment="center",
                                   horizontal_alignment="distribute"):
-                    st.html(ui.row(say(s_.get("name")), docgen.kdate(s_["due"]), left=when_tag(due), chevron=False))
-                    st.button(T("mark_done"), key=f"td_{pid}_{s_.get('id')}", on_click=cb_todo_done, args=(pid, s_.get("id")),
+                    done = just_done(pid, s_)
+                    st.html(ui.row(say(s_.get("name")), docgen.kdate(s_["due"]), left=done_tag() if done else when_tag(due), chevron=False))
+                    st.button(T("undo_done" if done else "mark_done"), key=f"td_{pid}_{s_.get('id')}", on_click=cb_todo_done, args=(pid, s_.get("id")),
                               type="tertiary")
 
 
@@ -1537,8 +1656,8 @@ def tab_overview(pid: str, d: dict):
         text_box("pg_w", c1, T("p_name"), "name")
         text_box("pg_w", c2, T("p_client"), "client")
         c3, c4, c5, c6 = st.columns(4)
-        date_box("pg_w", c3, T("p_start"), "start", d)
-        date_box("pg_w", c4, T("p_end"), "end", d)
+        date_box("pg_w", c3, T("p_start"), "start")
+        date_box("pg_w", c4, T("p_end"), "end")
         text_box("pg_w", c5, T("p_pm"), "pm")
         text_box("pg_w", c6, T("p_team"), "team")
         text_box("pg_w", st, T("p_summary"), "summary", area=True, height=110)
@@ -1808,7 +1927,7 @@ def tab_intake(pid: str, d: dict, g: int):
     r, rg = w.data, w.gen
     with ui.card("ik_form"):
         a1, a2, a3, a4 = st.columns([1, 1.2, 2, 1])
-        date_box("ik_w", a1, T("ik_date"), "date", r)
+        date_box("ik_w", a1, T("ik_date"), "date")
         text_box("ik_w", a2, T("ik_by"), "by")
         text_box("ik_w", a3, T("ik_with"), "with")
         stl = {"todo": T("ik_todo"), "done": T("ik_done")}
@@ -1994,9 +2113,11 @@ def how(text: str) -> str:
 def tab_kpi(pid: str, d: dict, g: int):
     match = matching_for(d)
     intakes = intake_map(pid)
+    top = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
     ui.section(T("m_title"), "" if match["events"] else T("no_events") if not (
-        API.get("event_choices") and API["event_choices"]()) else T("m_pick"))
+        API.get("event_choices") and API["event_choices"]()) else T("m_pick"), where=top)
     if match["events"]:
+        top.button(T("m_open"), key="kpi_meetings", type="tertiary", on_click=API["open_summary"], args=(d["events"][0],))
         by = match["by"]
         ui.stats([(T("m_total"), match["total"]), (T("m_done"), by.get("Done", 0)), (T("m_noshow"), by.get("No-Show", 0)),
                   (T("m_up"), by.get("Scheduled", 0) + by.get("Ongoing", 0)), (T("m_partners"), len(match["partners"]))])
@@ -2012,14 +2133,15 @@ def tab_kpi(pid: str, d: dict, g: int):
     ui.section(T("out_title"), how(T("out_help")))
     olab = {k: L2(v) for k, v in OUTCOMES.items()}
     oinv = {v: k for k, v in olab.items()}
-    table_box("pg_w", st, "outcomes", outcome_rows(olab), ["id", "date", "startup", "partner", "type", "amount", "note"],
-              outcomes_to_doc(g, oinv), num_rows="dynamic", hide_index=True, width="stretch", height="content",
-              column_config={"id": None, "date": st.column_config.DateColumn(T("o_date"), format="YYYY-MM-DD"),
-                             "startup": st.column_config.SelectboxColumn(T("o_startup"), options=d.get("startups") or []),
-                             "partner": st.column_config.TextColumn(T("o_partner")),
-                             "type": st.column_config.SelectboxColumn(T("o_type"), options=list(olab.values())),
-                             "amount": st.column_config.TextColumn(T("o_amount")),
-                             "note": st.column_config.TextColumn(T("o_note"), width="large")})
+    recs = table_box("pg_w", st, "outcomes", outcome_rows(olab), ["id", "date", "startup", "partner", "type", "amount", "note"],
+                     outcomes_to_doc(g, oinv), num_rows="dynamic", hide_index=True, width="stretch", height="content",
+                     column_config={"id": None, "date": st.column_config.DateColumn(T("o_date"), format="YYYY-MM-DD"),
+                                    "startup": st.column_config.SelectboxColumn(T("o_startup"), options=d.get("startups") or []),
+                                    "partner": st.column_config.TextColumn(T("o_partner")),
+                                    "type": st.column_config.SelectboxColumn(T("o_type"), options=list(olab.values())),
+                                    "amount": amount_col(T("o_amount")),
+                                    "note": st.column_config.TextColumn(T("o_note"), width="large")})
+    unread(recs, "amount")
 
 
 # ---------------------------------------------------------------- reports
@@ -2028,7 +2150,8 @@ def report_context(pid: str, d: dict, kind: str, asof: date) -> dict:
     intakes = intake_map(pid)
     outs = [{**o, "startup_key": norm(o.get("startup")), "type_label": label_of(OUTCOMES, o.get("type", "other"))}
             for o in d.get("outcomes") or []]
-    stages = [{**s_, "status_label": label_of(STATUS, s_.get("status", "todo"))} for s_ in d.get("stages") or []]
+    stages = [{**s_, "status_label": T("rp_late") if docgen.late(s_, asof) else label_of(STATUS, s_.get("status", "todo"))}
+              for s_ in d.get("stages") or []]
     return {"lang": lang(), "asof": asof.isoformat(), "kind": kind, "program": d, "startups": startup_rows(d),
             "stages": stages, "kpis": kpi_values(d, match, intakes), "matching": match, "outcomes": outs,
             "intake": intakes}
@@ -2291,9 +2414,11 @@ def quote_fields(q: dict) -> None:
         q["no"] = f"PNP-{today():%Y%m%d}-01"
     box(c2, T("qt_no"), "no")
     v = c3.date_input(T("qt_date"), value=pdate(q.get("date")) or today(), key=wkey("pg_w", "q_date"))
-    q["date"] = v.isoformat() if isinstance(v, date) else today().isoformat()
+    q["date"] = iso(v) or today().isoformat()
+    bind("pg_w", wkey("pg_w", "q_date"), lambda doc, x: doc.setdefault("quote", {}).update(date=iso(x) or today().isoformat()))
     q["valid_days"] = int(c4.number_input(T("qt_valid"), min_value=1, max_value=365, step=1,
                                           value=int(q.get("valid_days") or 30), key=wkey("pg_w", "q_valid")))
+    bind("pg_w", wkey("pg_w", "q_valid"), lambda doc, x: doc.setdefault("quote", {}).update(valid_days=int(x or 30)))
     c1, c2, c3 = st.columns([3, 2, 2])
     box(c1, T("qt_titlef"), "title")
     box(c2, T("qt_period"), "period")
@@ -2311,16 +2436,17 @@ def quote_items(d: dict, g: int) -> None:
     q["currency"] = c1.selectbox(T("qt_currency"), curs, index=curs.index(q.get("currency")) if q.get("currency") in curs else 0,
                                  key=k, label_visibility="collapsed")
     q["vat"] = c2.toggle(T("qt_vat"), value=bool(q.get("vat", True)), key=wkey("pg_w", "qvat"))
-    table_box("pg_w", st, "quote", lambda data: (data.get("quote") or {}).get("items") or [],
-              ["id", "cat", "item", "spec", "qty", "unit", "price", "note"], quote_to_doc(g),
-              num_rows="dynamic", hide_index=True, width="stretch",
-              column_config={"id": None, "cat": st.column_config.TextColumn(T("qt_cat"), width="small"),
-                             "item": st.column_config.TextColumn(T("qt_item"), width="large"),
-                             "spec": st.column_config.TextColumn(T("qt_spec"), width="small"),
-                             "qty": st.column_config.NumberColumn(T("qt_qty"), width="small"),
-                             "unit": st.column_config.TextColumn(T("qt_unit"), width="small"),
-                             "price": st.column_config.NumberColumn(T("qt_price"), format="localized"),
-                             "note": st.column_config.TextColumn(T("qt_note"), width="medium")})
+    recs = table_box("pg_w", st, "quote", lambda data: [{**x, "price": num_text(x.get("price"))} for x in (data.get("quote") or {}).get("items") or []],
+                     ["id", "cat", "item", "spec", "qty", "unit", "price", "note"], quote_to_doc(g),
+                     num_rows="dynamic", hide_index=True, width="stretch",
+                     column_config={"id": None, "cat": st.column_config.TextColumn(T("qt_cat"), width="small"),
+                                    "item": st.column_config.TextColumn(T("qt_item"), width="large"),
+                                    "spec": st.column_config.TextColumn(T("qt_spec"), width="small"),
+                                    "qty": st.column_config.NumberColumn(T("qt_qty"), width="small"),
+                                    "unit": st.column_config.TextColumn(T("qt_unit"), width="small"),
+                                    "price": amount_col(T("qt_price"), width=130),
+                                    "note": st.column_config.TextColumn(T("qt_note"), width="medium")})
+    unread(recs, "price")
     sub, vat, tot = docgen.quote_totals(q)
     cur = q["currency"]
     unit = docgen.CURRENCY.get(cur, ("", ""))[0 if lang() == "ko" else 1]
@@ -2421,41 +2547,39 @@ def gov_front_box(r: dict, d: dict) -> dict:
     for k_, v in base.items():
         if not str(fr.get(k_) or "").strip():
             fr[k_] = v
-    g = ss()["rp_w"].gen
     with st.expander(T("gv_front")):
         st.caption(T("gv_front_cap"))
         c1, c2 = st.columns([3, 2])
-        fr["title"] = c1.text_input(T("gv_title"), value=fr.get("title", ""), key=f"gv_{g}_title")
-        fr["to"] = c2.text_input(T("gv_to"), value=fr.get("to", ""), key=f"gv_{g}_to", placeholder=T("gv_to_ph"))
+        text_box("rp_w", c1, T("gv_title"), "front/title")
+        text_box("rp_w", c2, T("gv_to"), "front/to", placeholder=T("gv_to_ph"))
         c1, c2, c3 = st.columns([2, 2, 1.3])
-        fr["org"] = c1.text_input(T("gv_org"), value=fr.get("org", ""), key=f"gv_{g}_org")
-        fr["ceo"] = c2.text_input(T("gv_ceo"), value=fr.get("ceo", ""), key=f"gv_{g}_ceo")
-        v = c3.date_input(T("gv_date"), value=pdate(fr.get("date")) or today(), key=f"gv_{g}_date")
-        fr["date"] = v.isoformat() if isinstance(v, date) else fr.get("date")
+        text_box("rp_w", c1, T("gv_org"), "front/org")
+        text_box("rp_w", c2, T("gv_ceo"), "front/ceo")
+        date_box("rp_w", c3, T("gv_date"), "front/date")
     return {**fr, "doc_name": T("rp_doc_final"), "toc": True, "letter": True}
 
 
 def spend_rows(d: dict):
     def rows_of(data: dict) -> list[dict]:
         spend = data.get("spend") or {}
-        return [{"id": it.get("id"), "item": it.get("item") or it.get("cat") or "", "budget": it["amount"],
-                 "spent": spend.get(it.get("id"))} for it in docgen.quote_lines(d.get("quote") or {})]
+        return [{"id": it.get("id"), "item": it.get("item") or it.get("cat") or "", "budget": num_text(it["amount"]),
+                 "spent": num_text(spend.get(it.get("id")))} for it in docgen.quote_lines(d.get("quote") or {})]
     return rows_of
 
 
 def spend_to_doc(data: dict, recs: list[dict]) -> None:
-    data["spend"] = {r_["id"]: num(r_.get("spent")) for r_ in recs if r_.get("id") and num(r_.get("spent")) is not None}
+    data["spend"] = {r_["id"]: amount(r_.get("spent")) for r_ in recs if r_.get("id") and amount(r_.get("spent")) is not None}
 
 
 def spend_box(d: dict) -> None:
     if not docgen.quote_lines(d.get("quote") or {}):
         return
     ui.head(T("gv_spend"), T("gv_spend_cap"))
-    table_box("rp_w", st, "spend", spend_rows(d), ["id", "item", "budget", "spent"], spend_to_doc,
-              num_rows="fixed", hide_index=True, width="stretch",
-              column_config={"id": None, "item": st.column_config.TextColumn(T("qt_item"), disabled=True, width="large"),
-                             "budget": st.column_config.NumberColumn(T("gv_budget"), disabled=True, format="localized"),
-                             "spent": st.column_config.NumberColumn(T("gv_spent"), format="localized", min_value=0)})
+    recs = table_box("rp_w", st, "spend", spend_rows(d), ["id", "item", "budget", "spent"], spend_to_doc,
+                     num_rows="fixed", hide_index=True, width="stretch",
+                     column_config={"id": None, "item": st.column_config.TextColumn(T("qt_item"), disabled=True, width="large"),
+                                    "budget": amount_col(T("gv_budget"), disabled=True), "spent": amount_col(T("gv_spent"))})
+    unread(recs, "spent")
 
 
 def tab_report(pid: str, d: dict, g: int):
@@ -2504,13 +2628,13 @@ def sections_view(pid: str, d: dict, kind: str) -> None:
             front = None
             a1, a2 = st.columns([4, 1])
             text_box("rp_w", a1, T("rp_title"), "title")
-            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
+            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof")) or today()
             front = gov_front_box(r, d)
         else:
             front = None
             a1, a2, a3 = st.columns([3, 1, 2])
             text_box("rp_w", a1, T("rp_title"), "title")
-            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof", r)) or today()
+            asof = pdate(date_box("rp_w", a2, T("rp_asof"), "asof")) or today()
             text_box("rp_w", a3, T("rp_byline"), "byline")
     c = context(asof)
 

@@ -27,6 +27,7 @@ L = {  # (ko, en)
     "no_match": ("연결된 비즈매칭 일정이 없음", "No business matching event is linked"),
     "no_kpi": ("설정된 성과 지표 없음", "No indicators set"),
     "pending": ("{s} ({d}) 예정", "{s} ({d})"),
+    "pending_late": ("{s} (당초 {d}, 아직 끝나지 않음)", "{s} (was due {d}, not finished)"),
     "no_pending": ("남은 단계 없음", "No remaining stages"),
     "write_here": ("※ 성과 분석과 제언을 작성해 주세요 (AI 초안 사용 가능)",
                    "※ Write the analysis and recommendations here (AI draft available)"),
@@ -121,6 +122,23 @@ def kor_amount(n) -> str:
         n //= 10000
         g += 1
     return "".join(reversed(out))
+
+
+def share(n, total) -> str:
+    """How much of the whole, for a sentence: '12', but '0.5' and never '0' for a few of many."""
+    r = n / total * 100 if total else 0
+    return f"{r:.0f}" if r >= 1 or not r else f"{max(r, 0.1):.1f}"
+
+
+def late(s: dict, asof) -> bool:
+    """A step whose last day has gone by without it being ticked off. One put on hold is not late."""
+    due = str(s.get("due") or "")
+    return bool(due and asof and due < str(asof) and s.get("status") not in ("done", "hold"))
+
+
+def left_line(s: dict, asof, lg: str) -> str:
+    """One step that is still to be done. One whose day has gone by is not called planned."""
+    return "- " + tr("pending_late" if late(s, asof) else "pending", lg, s=esc(s.get("name")), d=kdate(s.get("due")) or "-")
 
 
 def pct(a, b) -> str:
@@ -318,7 +336,7 @@ def build_section(key: str, c: dict) -> str:
         rest = [s for s in c["stages"] if s.get("status") != "done"]
         if not rest:
             return f"- {tr('no_pending', lg)}"
-        return "\n".join(f"- {tr('pending', lg, s=esc(s.get('name')), d=kdate(s.get('due')) or '-')}" for s in rest)
+        return "\n".join(left_line(s, c.get("asof"), lg) for s in rest)
     if key == "lessons":
         lines = [f"- {esc(k['name'])} : {k['actual_s']} / {k['target_s']} ({k['rate_s']})" for k in c["kpis"]]
         return "\n".join(lines + ["", tr("write_here", lg)])
@@ -537,16 +555,15 @@ def build_gov(key: str, c: dict) -> str:
         m = c["matching"]
         x = m["by"].get("No-Show", 0) if m["events"] else 0
         if x and m["total"]:
-            hints.append(f"- {tr('g_noshow', lg, x=x, r=round(x / m['total'] * 100))}")
-        today = c.get("asof") or ""
+            hints.append(f"- {tr('g_noshow', lg, x=x, r=share(x, m['total']))}")
         for s_ in c["stages"]:
-            if s_.get("status") != "done" and s_.get("due") and str(s_["due"]) < str(today):
+            if late(s_, c.get("asof")):
                 hints.append(f"- {tr('g_delay', lg, s=esc(s_.get('name')), d=kdate(s_.get('due')))}")
         return "\n".join([f"### {tr('g_problems', lg)}", ""] + hints + [tr("g_problem_write", lg), "",
                          f"### {tr('g_improve', lg)}", "", tr("g_improve_write", lg)])
     if key == "g_next":
         rest = [s_ for s_ in c["stages"] if s_.get("status") != "done"]
-        lines = [f"- {tr('pending', lg, s=esc(s_.get('name')), d=kdate(s_.get('due')) or '-')}" for s_ in rest]
+        lines = [left_line(s_, c.get("asof"), lg) for s_ in rest]
         return "\n".join(lines + ([""] if lines else []) + [tr("g_follow_write", lg)])
     if key == "g_annex":
         rows = []
