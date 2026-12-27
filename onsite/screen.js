@@ -382,7 +382,7 @@
     put: (v) => {
       const top = stack[stack.length - 1], c = (top.list || [])[+v.i], seat = seatOf(top), st = R.copy(S); if (!c || sitting(seat)) return;
       R.put(D, st, seat, c); const name = c.side ? nick(c.side, c.who) : nick("startup", c.startup), hole = c.pull && D.slots[c.pull.k], lost = c.back && nick(c.side, R.split(seat.mid)[c.side]);
-      commit(st, { text: c.back ? T(jo(name, "을", "를") + " 넣고, " + jo(lost, "은", "는") + " " + when(hole) + "로 옮겼어요", name + " is in, and " + lost + " moved to " + when(hole))
+      commit(st, { text: c.back ? T(jo(name, "을", "를") + " 넣고, " + jo(lost, "은", "는") + " " + when(hole) + (hole.start % 60 ? "으로" : "로") + " 옮겼어요", name + " is in, and " + lost + " moved to " + when(hole))
         : hole ? T(jo(name, "을", "를") + " 넣었어요. " + when(hole) + " 자리가 비었어요", name + " is in. The seat at " + when(hole) + " is open now")
         : T(seatText(seat) + "에 " + jo(name, "을", "를") + " 넣었어요", name + " is in at " + seatText(seat)) }); close();
       if (practice && !practice.step) practice.step = 1;

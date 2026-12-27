@@ -204,7 +204,16 @@ main::-webkit-scrollbar{display:none}
  .big{grid-template-columns:1fr 1fr}.big .full{grid-column:1/-1}
  #toast{top:auto;bottom:26px}.on #toast{top:14px;bottom:auto}
 }
-@media (max-width:759px){.wideonly{display:none}}
+@media (max-width:759px){.wideonly{display:none}#page{padding-bottom:58px}}
+
+/* the hosting service lays its mark, 137 by 46, over the lower right corner of every window: nothing to press may lie under it */
+main{padding-bottom:0}main:not(:has(.table)){padding-bottom:58px}
+.foot{position:sticky;bottom:0;min-height:46px;padding:7px 142px 4px 4px;background:var(--bg);font-size:12.5px;line-height:1.4}
+@media (min-width:760px){.foot{padding:12px 142px 0 22px;font-size:13px}}
+
+/* a browser that shows its bars leaves less: a flatter head, and ten tables still fit */
+@media (max-width:759px) and (max-height:690px){header{padding-top:4px}#clock{font-size:27px;line-height:40px}#find{margin-top:4px}#nav{height:38px}.row{flex-basis:42px}.acts .b{min-height:38px}}
+@media (min-width:760px) and (max-height:690px){header{padding-top:6px}#clock{line-height:42px}#nav{height:40px;margin-top:2px}.th{height:28px}.row{flex-basis:42px}.acts .b{min-height:38px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
 <div id="app">
@@ -219,5 +228,5 @@ main::-webkit-scrollbar{display:none}
 <div id="toast" role="status"></div>
 <div id="wall"></div>
 <script src="rules.js?v=1"></script>
-<script src="screen.js?v=1"></script>
+<script src="screen.js?v=2"></script>
 </body></html>
