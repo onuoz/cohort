@@ -4422,7 +4422,7 @@ def dir_list(kind: str, view: pd.DataFrame, where) -> str:
                        " · ".join(x for x in (r.get("Contact"), r.get("Country")) if x))
                 side = outreach_label(r.get("Outreach") or "") if r.get("Outreach") else ""
             ava = ui.avatar(name, thumbs.get(rid, ""), logos.get(str(r.get("Logo") or "").strip(), ""), company=True)
-            body = ui.pick_row(name, sub, kr, ava, esc(side), rid == cur, i)
+            body = ui.pick_row(name, sub, kr, ava, esc(side), rid == cur, i, of=len(ids))
             ui.tap(f"dl_{rid}", body, name, cb_dir_pick, (kind, rid))
     return cur
 

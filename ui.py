@@ -125,10 +125,11 @@ def picks(key: str, n: int, where=None):
 
 
 def pick_row(text: str, note: str = "", small: str = "", left: str = "", right: str = "", on: bool = False,
-             num: int | None = None, slim: bool = False) -> str:
+             num: int | None = None, slim: bool = False, of: int = 0) -> str:
     """The inside of a row in picks(). `left` and `right` are HTML, the rest is plain text; on: this one is open; slim: one
-    line, for a long list under headings."""
-    return (f'<div class="u-row pick{" slim" if slim else ""}{" on" if on else ""}">' + ("" if num is None else f'<span class="num">{num}</span>')
+    line, for a long list under headings; num: its number, of: how many there are, so every row leaves the same room."""
+    no = "" if num is None else f'<span class="num{" long" if of > 99 else ""}">{num}</span>'
+    return (f'<div class="u-row pick{" slim" if slim else ""}{" on" if on else ""}">{no}'
             + f'{left}<div class="grow"><div class="t">{esc(text)}' + (f"<small>{esc(small)}</small>" if small else "") + "</div>"
             + (f'<div class="d">{esc(note)}</div>' if note else "") + "</div>"
             + (f'<div class="r">{right}</div>' if right else "") + "</div>")
