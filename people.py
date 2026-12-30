@@ -333,17 +333,27 @@ def split(v) -> list[str]:
     return [x.strip() for x in str(v or "").split(",") if x.strip()]
 
 
-def draft(r: dict, sender: str, ev: dict, startups: int = 0) -> str:
-    """The message as imported, or a first one. LinkedIn takes at most 300 characters with an invitation."""
+def draft(r: dict, sender: str, ev: dict, startups: int = 0, line=None) -> str:
+    """The message as imported, or a first one about the single best startup. LinkedIn takes at most 300 characters
+    with an invitation, so the startup's own line (`line(name)`) and the post are left out when they do not fit."""
     if r.get("message"):
         return r["message"]
     first, show = (r["name"].split() or ["there"])[0], ev.get("name") or "the event"
     saw = f"I saw your post about {show}. " if "linkedin.com" in r.get("source", "") else ""
-    who = (split(r.get("asked")) + split(r.get("maybe")))[:2]
-    intro = f" {' and '.join(who)} may be a good fit for {r['company'] or 'you'}." if who else ""
+    asked, maybe = split(r.get("asked")), split(r.get("maybe"))
+    one, firm = (asked + maybe + [""])[0], r["company"] or "you"
+    what = " ".join(str((line(one) if line and one else "") or "").split()).rstrip(".")
+    fit = f"hopes to meet {firm}" if asked else f"may be a good fit for {firm}"   # only say so when it did ask
     team = f"{startups} startups" if startups > 1 else "startups"
-    head, end = f"Hi {first}, {saw}I'm {sender}, supporting {team} at {show}.", f" Could we set up 20 minutes{when(ev)}?"
-    return head + intro + end if len(head + intro + end) <= 300 else (head + end)[:300]
+    end = f" Could you spare 20 minutes{when(ev).replace(',', '', 1)}, or point me to the right person?"
+    msg = ""
+    for post, about, name in ((saw, what, one), (saw, "", one), ("", "", one), ("", "", "")):
+        about = f" ({about})" if about else ""
+        pitch = f" One of them, {name}{about}, {fit}." if name else ""
+        msg = f"Hi {first}, {post}I'm {sender}, supporting {team} at {show}.{pitch}{end}"
+        if len(msg) <= 300:
+            break
+    return msg[:300]
 
 
 # ---------------------------------------------------------------- the open list
@@ -597,6 +607,16 @@ def _finder(ev: dict) -> None:
         acts.button(T("clear"), key="ppl_found_clear", type="tertiary", on_click=cb_clear_found)
 
 
+def _line(name: str) -> str:
+    """The startup's English one-liner from Companies, or nothing."""
+    api = programs.API
+    for r in api["dir_rows"]("startup"):
+        if api["norm"](name) in {api["norm"](n) for n in (api["dir_name"]("startup", r), r.get("Company (EN)"),
+                                                          r.get("Company (KR)")) if n}:
+            return str(r.get("One-liner") or "").strip()
+    return ""
+
+
 def _person(pid: str, r: dict, sender: str, ev: dict, n_startups: int, where) -> None:
     """The open person: who they are and why, the message ready to copy, and the ways to send it."""
     ro, label = programs.API["viewer"](), programs.API["outreach_label"]
@@ -611,7 +631,7 @@ def _person(pid: str, r: dict, sender: str, ev: dict, n_startups: int, where) ->
             ui.facts(about)
         if looks_old(r["posted"], first_day(ev)):
             st.warning(T("old", d=r["posted"]))
-        msg = draft(r, sender, ev, n_startups)
+        msg = draft(r, sender, ev, n_startups, _line)
         ss()[f"ppl_draft_{pid}"] = "" if r["message"] else msg
         st.code(msg, language=None, wrap_lines=True)
         foot = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")

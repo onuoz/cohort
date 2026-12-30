@@ -143,6 +143,7 @@ Companies.
   many recent posts), and the copied text of a results page can be pasted instead of links.
 * The date of a post is read from its link. Posts from more than nine months before the event are marked as old.
 * Each person has a message to copy, LinkedIn and email buttons and a status. Nothing is sent by the app.
+  A first message names the one startup that fits best and stays within LinkedIn's 300 characters.
 * **Save as partner** copies someone into Companies. **Event** holds the event's name and days for the messages.
 
 ## Look and feel
