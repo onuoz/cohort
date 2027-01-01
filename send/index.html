@@ -37,7 +37,7 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
   const box = document.getElementById("c");
   const send = (type, d) => window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, d || {}), "*");
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  let D = null, naming = false, form = null, seen = "", K = { ops: [], skip: [], text: {}, opened: "", more: false, way: "inmail" }, said = "", last = null, key = "";
+  let D = null, naming = false, form = null, seen = "", K = { ops: [], skip: [], text: {}, opened: "", more: false, how: "note" }, said = "", last = null, key = "";
   const T = (ko, en) => (D && D.lang === "ko" ? ko : en);
   let me = "", back = 0;   // who sends, asked once on each device; when this page was last looked at again
   const whose = () => "cohort-sender|" + D.program;
@@ -47,7 +47,7 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
   let tall = 0, due = 0;
   const size = () => { if (!due) due = requestAnimationFrame(() => { due = 0; const n = Math.ceil(document.body.getBoundingClientRect().height) + 2; if (n !== tall) { tall = n; send("streamlit:setFrameHeight", { height: n }); } }); };
   const sent = (p) => { const o = K.ops.filter((x) => x.pid === p.id).pop(); return o ? o.to !== "" : p.sent; };
-  const note = (p) => !!p.short && K.way === "note", slot = (p) => p.id + (note(p) ? "|note" : ""), made = (p) => (note(p) ? p.short : put(p.seg, words()));
+  const note = (p) => !!p.short && K.how === "note", slot = (p) => p.id + (note(p) ? "|note" : ""), made = (p) => (note(p) ? p.short : put(p.seg, words()));
   const text = (p) => (slot(p) in K.text ? K.text[slot(p)] : made(p));
 
   // the sender's own parts (opening, introduction, request, closing), written once and put into everyone's message
@@ -105,7 +105,7 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
       + (D.ro ? "" : '<div class="who"><span>' + (D.tally.length > 1 ? D.tally.map((x) => esc(x[0]) + " " + x[1] + T("명", "")).join(" · ") : T(esc(me) + " 이름으로 보내요", "Sending as " + esc(me))) + '</span><button class="l" data-a="name">' + T(D.tally.length > 1 ? "보내는 사람 바꾸기" : "이름 바꾸기", "Change name") + "</button></div>")
       + "<h2>" + esc(p.name) + "</h2><p>" + esc(p.sub) + "</p>" + (p.fit ? '<p class="fit">' + T("소개할 스타트업: ", "Introducing ") + esc(p.fit) + "</p>" : "")
       + (p.sure ? "" : '<p class="warn">' + T("프로필을 확인하지 못했어요. 검색 결과에서 이름과 회사가 맞는지 보고 보내세요.", "Their profile is not confirmed. Check the name and company in the results first.") + "</p>")
-      + (p.short ? '<div class="sg" role="group">' + [["inmail", "InMail"], ["note", T("연결 메모", "Invitation note")]].map((w) => '<button data-a="way" data-w="' + w[0] + '" aria-pressed="' + (w[0] === (note(p) ? "note" : "inmail")) + '">' + w[1] + "</button>").join("") + "</div>" : "")
+      + (p.short ? '<div class="sg" role="group">' + [["note", T("연결 메모", "Invitation note")], ["inmail", "InMail"]].map((w) => '<button data-a="way" data-w="' + w[0] + '" aria-pressed="' + (w[0] === (note(p) ? "note" : "inmail")) + '">' + w[1] + "</button>").join("") + "</div>" : "")
       + '<div class="acts">' + done + go + '</div><p class="say" role="status"></p>'
       + '<div class="sj" hidden><span><small>' + T("InMail 제목", "InMail subject") + "</small>" + esc(subject(p)) + '</span><button class="l" data-a="subject">' + T("복사", "Copy") + "</button></div>"
       + (note(p) ? "" : '<div class="ct"><span></span><button class="l" data-a="plain" hidden>' + T("되돌리기", "Undo edits") + "</button>" + (D.ro || !D.base.length ? "" : '<button class="l" data-a="words">' + T("내 공통 문구 고치기", "Edit my wording") + "</button>") + "</div>")
@@ -183,7 +183,7 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
     }
     if (a === "plain") { delete K.text[slot(p)]; said = ""; keep(); draw(); }
     if (a === "take") { K.all = true; said = ""; keep(); draw(); }
-    if (a === "way") { K.way = b.dataset.w; said = ""; keep(); draw(); }
+    if (a === "way") { K.how = b.dataset.w; said = ""; keep(); draw(); }
     if (a === "subject") {
       const t = subject(p), ok = (y) => { said = y ? T("제목을 복사했어요.", "Subject copied.") : T("복사하지 못했어요. 제목을 길게 눌러 복사해 주세요.", "Could not copy. Hold the subject to copy it."); tell(); };
       if (copyNow(t)) ok(true); else (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false)).then(ok);
