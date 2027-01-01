@@ -21,6 +21,7 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
 .b:active{transform:scale(.98)}.b.pri{background:var(--cob);color:#fff}.b:disabled{opacity:.35}
 :is(.b,.l,.sg button):focus-visible{outline:3px solid rgba(43,101,217,.4);outline-offset:2px}
 .sj{display:flex;align-items:center;gap:12px;margin-top:14px;padding:0 6px 0 15px;border-radius:12px;background:#F5F5F7;font-size:16px}.sj span{flex:1;min-width:0;padding:10px 0}.sj small{display:block;font-size:12px;color:var(--mut)}.sj .l{padding:0 9px}.sj+textarea{margin-top:8px}
+.who{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:2px 0 -14px;font-size:13px;color:var(--mut)}.who .l{font-size:13px}.nm h2{margin-top:6px}.nm input{width:100%;height:50px;margin-top:16px;padding:0 15px;border:0;border-radius:12px;background:#F5F5F7;color:var(--ink);font:inherit;font-size:16px;outline:0}.nm input:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}.nm .b{margin-bottom:8px}
 .sg{display:flex;gap:2px;margin-top:16px;padding:2px;border-radius:10px;background:var(--zone)}.sg button{flex:1;min-height:36px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}.sg [aria-pressed=true]{background:#fff;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.14)}
 .acts{margin-top:4px}.say{min-height:20px;margin-top:9px;font-size:13px;text-align:center}
 .ft{display:flex;justify-content:space-between;gap:12px;margin-top:4px}
@@ -34,10 +35,12 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
   const box = document.getElementById("c");
   const send = (type, d) => window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, d || {}), "*");
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  let D = null, seen = "", K = { ops: [], skip: [], text: {}, opened: "", more: false, way: "inmail" }, said = "", last = null, key = "";
+  let D = null, naming = false, seen = "", K = { ops: [], skip: [], text: {}, opened: "", more: false, way: "inmail" }, said = "", last = null, key = "";
   const T = (ko, en) => (D && D.lang === "ko" ? ko : en);
+  let me = "", back = 0;   // who sends, asked once on each device; when this page was last looked at again
+  const whose = () => "cohort-sender|" + D.program;
   const keep = () => { try { localStorage.setItem(key, JSON.stringify(K)); } catch (e) { /* private window */ } };
-  const push = () => send("streamlit:setComponentValue", { value: { ops: K.ops }, dataType: "json" });
+  const push = () => send("streamlit:setComponentValue", { value: { ops: K.ops, me: me, t: back }, dataType: "json" });
   // one height per press, and only a new one: every height sent makes the app draw this frame again
   let tall = 0, due = 0;
   const size = () => { if (!due) due = requestAnimationFrame(() => { due = 0; const n = Math.ceil(document.body.getBoundingClientRect().height) + 2; if (n !== tall) { tall = n; send("streamlit:setFrameHeight", { height: n }); } }); };
@@ -47,11 +50,14 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
 
   const subject = (p) => (p.fit ? "Intro to " + p.fit : "Quick hello") + (D.event ? " at " + D.event : "");
 
+  // a list written for several senders is split between them: each sees their own part, until they take on the rest
+  const owners = () => Array.from(new Set(D.people.map((p) => p.own).filter(Boolean)));
+  const mine = (p) => D.ro || K.all || !p.own || p.own === me || owners().indexOf(me) < 0;
   function line() {   // the chosen first ones, then everyone else
-    const first = D.people.filter((p) => p.first), use = first.length && (!K.more || first.some((p) => !sent(p))) ? first : D.people;
+    const part = D.people.filter(mine), first = part.filter((p) => p.first), use = first.length && (!K.more || first.some((p) => !sent(p))) ? first : part;
     const open = use.filter((p) => !sent(p)), late = (p) => K.skip.indexOf(p.id);
     open.sort((a, b) => late(a) - late(b));   // those put off come last; the sort keeps the order of the others
-    return { all: use, open: open, rest: D.people.filter((p) => !sent(p)).length };
+    return { all: use, open: open, others: D.people.filter((p) => !mine(p) && !sent(p)), rest: part.filter((p) => !sent(p)).length };
   }
   function copyNow(t) {   // inside the press itself: the only way that also works in a frame on an iPhone
     const a = document.createElement("textarea"); a.value = t; a.readOnly = true; a.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
@@ -62,6 +68,21 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
     const q = line(), p = q.open[0], n = q.all.length - q.open.length;
     box.hidden = false;
     const undo = last ? '<button class="l" data-a="undo">' + T(esc(last.name) + " 되돌리기", "Undo " + esc(last.name)) + "</button>" : "<span></span>";
+    if (!D.ro && (naming || !me)) {
+      const all = owners();
+      if (all.length > 1) {
+        box.innerHTML = '<div class="nm"><h2>' + T("누가 보내시나요?", "Who is sending?") + "</h2><p>" + T("고른 사람의 몫만 그 이름으로 보여드려요.", "You see only that person's part, in their name.") + "</p>" + all.map((x) => '<button class="b' + (x === me ? " pri" : "") + '" data-a="as" data-w="' + esc(x) + '">' + esc(x) + " · " + D.people.filter((p) => p.own === x).length + T("명", "") + "</button>").join("") + "</div>";
+        size(); return;
+      }
+      box.innerHTML = '<form class="nm"><h2>' + T("누구 이름으로 보낼까요?", "Who is sending?") + "</h2><p>" + T("메시지의 소개와 서명에 들어갈 영어 이름이에요.", "The name in the introduction and the sign-off.") + '</p><input maxlength="20" autocomplete="given-name" autocapitalize="words" spellcheck="false" placeholder="Jay" aria-label="' + T("영어 이름", "Your name") + '" value="' + esc(me || D.guess) + '"><button class="b pri">' + T("시작하기", "Start") + "</button></form>";
+      size(); return;
+    }
+    if (!D.ro && (D.me !== me)) { box.innerHTML = '<div class="end"><p>' + T("준비하고 있어요.", "One moment.") + "</p></div>"; size(); return; }
+    if (!p && q.others.length) {
+      const who = Array.from(new Set(q.others.map((x) => x.own))).join(", ");
+      box.innerHTML = '<div class="end"><h2>' + T("내 몫은 다 보냈어요", "Your part is done") + "</h2><p>" + T(esc(who) + " 몫은 " + q.others.length + "명이 남았어요.", q.others.length + " left with " + esc(who) + ".") + '</p><button class="b" data-a="take">' + T("남은 사람도 내가 보내기", "Send to them myself") + '</button></div><div class="ft">' + undo + "</div>";
+      size(); return;
+    }
     if (!p) {
       box.innerHTML = '<div class="end"><h2>' + T("다 보냈어요", "All sent") + "</h2>" + (q.rest ? "<p>" + T("먼저 보낼 " + q.all.length + "명을 마쳤어요.", "The first " + q.all.length + " are done.") + '</p><button class="b pri" data-a="more">' + T("나머지 " + q.rest + "명도 이어서 보내기", "Go on with the other " + q.rest) + "</button>" : "") + '</div><div class="ft">' + undo + "</div>";
       size(); return;
@@ -70,6 +91,7 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
     const go = '<a class="b' + (was ? "" : " pri") + '" data-a="go" target="_blank" rel="noopener noreferrer" href="' + esc(p.link) + '">' + (was ? T("다시 복사하고 열기", "Copy and open again") : p.sure ? T("복사하고 LinkedIn 열기", "Copy and open LinkedIn") : T("복사하고 LinkedIn에서 찾기", "Copy and find on LinkedIn")) + "</a>";
     const done = was ? '<button class="b pri" data-a="done"' + on + ">" + T("보냈어요, 다음 사람", "Sent, next person") + "</button>" : "";
     box.innerHTML = '<div class="top"><span>' + T(n + "명 보냄", n + " sent") + "</span><span>" + T(q.open.length + "명 남음", q.open.length + " left") + '</span></div><div class="bar"><i style="width:' + (100 * n / q.all.length) + '%"></i></div>'
+      + (D.ro ? "" : '<div class="who"><span>' + (D.tally.length > 1 ? D.tally.map((x) => esc(x[0]) + " " + x[1] + T("명", "")).join(" · ") : T(esc(me) + " 이름으로 보내요", "Sending as " + esc(me))) + '</span><button class="l" data-a="name">' + T(D.tally.length > 1 ? "보내는 사람 바꾸기" : "이름 바꾸기", "Change name") + "</button></div>")
       + "<h2>" + esc(p.name) + "</h2><p>" + esc(p.sub) + "</p>" + (p.fit ? '<p class="fit">' + T("소개할 스타트업: ", "Introducing ") + esc(p.fit) + "</p>" : "")
       + (p.sure ? "" : '<p class="warn">' + T("프로필을 확인하지 못했어요. 검색 결과에서 이름과 회사가 맞는지 보고 보내세요.", "Their profile is not confirmed. Check the name and company in the results first.") + "</p>")
       + (p.short ? '<div class="sg" role="group">' + [["inmail", "InMail"], ["note", T("연결 메모", "Invitation note")]].map((w) => '<button data-a="way" data-w="' + w[0] + '" aria-pressed="' + (w[0] === (note(p) ? "note" : "inmail")) + '">' + w[1] + "</button>").join("") + "</div>" : "")
@@ -94,7 +116,13 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
     K.ops.push(o); K.opened = ""; said = ""; keep(); push(); draw();
   }
 
-  box.addEventListener("input", (e) => { const p = line().open[0]; if (p) { K.text[slot(p)] = e.target.value; keep(); said = ""; fit(); tell(); } });
+  function become(n) { me = n; naming = false; last = null; K.opened = ""; try { localStorage.setItem(whose(), me); } catch (x) { /* private window */ } keep(); push(); draw(); }
+  box.addEventListener("submit", (e) => {
+    e.preventDefault(); const n = box.querySelector(".nm input").value.replace(/["|]/g, "").trim().replace(/\s+/g, " "); if (!n) return;
+    if (me && n !== me) Object.keys(K.text).forEach((k) => { K.text[k] = K.text[k].replace("I'm " + me + " at ", () => "I'm " + n + " at "); if (K.text[k].endsWith("\n" + me)) K.text[k] = K.text[k].slice(0, -me.length) + n; });
+    become(n);
+  });
+  box.addEventListener("input", (e) => { if (!e.target.matches("textarea")) return; const p = line().open[0]; if (p) { K.text[slot(p)] = e.target.value; keep(); said = ""; fit(); tell(); } });
   box.addEventListener("click", (e) => {
     const b = e.target.closest("[data-a]"); if (!b || b.disabled) return;
     const a = b.dataset.a, p = line().open[0];
@@ -106,6 +134,9 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
       (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false)).then((ok) => {
         then(ok); const g = box.querySelector('[data-a="go"]'); g.dataset.a = "open"; g.textContent = T("LinkedIn 열기", "Open LinkedIn"); });
     }
+    if (a === "name") { naming = true; draw(); const i = box.querySelector(".nm input"); if (i) { i.focus(); i.select(); } }
+    if (a === "as") { K.all = false; become(b.dataset.w); }
+    if (a === "take") { K.all = true; said = ""; keep(); draw(); }
     if (a === "way") { K.way = b.dataset.w; said = ""; keep(); draw(); }
     if (a === "subject") {
       const t = subject(p), ok = (y) => { said = y ? T("제목을 복사했어요.", "Subject copied.") : T("복사하지 못했어요. 제목을 길게 눌러 복사해 주세요.", "Could not copy. Hold the subject to copy it."); tell(); };
@@ -122,12 +153,13 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
     if (now === seen) return;   // only the frame changed
     seen = now;
     const fresh = !D || D.program !== d.program; D = d;
-    if (fresh) { key = "cohort-send|" + D.program; try { K = Object.assign(K, JSON.parse(localStorage.getItem(key) || "{}")); } catch (x) { /* nothing kept */ } if (K.ops.length) push(); }
+    if (fresh) { key = "cohort-send|" + D.program; try { K = Object.assign(K, JSON.parse(localStorage.getItem(key) || "{}")); } catch (x) { /* nothing kept */ } try { me = localStorage.getItem(whose()) || ""; } catch (x) { /* asked again */ } if (K.ops.length || me) push(); }
     K.ops = K.ops.filter((o) => D.acks.indexOf(o.id) < 0); keep();
     document.documentElement.lang = D.lang;
     if (document.activeElement && document.activeElement.tagName === "TEXTAREA" && !fresh) return;   // typing goes on undisturbed
     draw();
   });
+  document.addEventListener("visibilitychange", () => { if (D && me && !document.hidden) { back = Date.now(); push(); } });   // see what a colleague did meanwhile
   setInterval(() => { if (D && K.ops.length && !D.ro) push(); }, 4000);
   let wide = 0;   // the frame's own height follows the card, so only a new width asks for a new fit
   window.addEventListener("resize", () => { if (D && window.innerWidth !== wide) { wide = window.innerWidth; fit(); } });
