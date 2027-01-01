@@ -2,7 +2,8 @@
 
 The Companies directory keeps one contact per partner. Here there can be many people per company, most of whom
 never answer, so each program has a document of its own (kind `people`, same id as the program):
-{"event": {name, start, end}, "people": {id: row}}. Rows are keyed by id so two people marking different rows at
+{"event": {name, start, end}, "people": {id: row}, "words <sender>": [four shared parts of a message]}. Rows are
+keyed by id, and each sender's words have a key of their own, so two people marking different rows at
 the same moment both keep their change (programs.merge3). Once someone is worth keeping, `cb_partner` copies them
 into the directory, which stays the one place for contact details.
 
@@ -420,18 +421,59 @@ FROM = re.compile(r"\bI'm ([^\n,.]{1,40}?) at ")
 def owner(r: dict) -> str:
     """Whose part of the list someone is in: the name their message was written for, or nothing."""
     m = FROM.search(r.get("message") or "")
-    return m[1] if m else ""
+    return r.get("own") or (m[1] if m else "")
 
 
-def named(msg: str, name: str) -> str:
+def signed(msg: str, name: str) -> str:
+    """How a message ends when it is signed by `name`: "Jay", "Jay Park", or nothing."""
+    last = msg.rstrip().rsplit("\n", 1)[-1].strip()
+    return last if name and (last == name or last.startswith(f"{name} ")) and len(last) <= 40 else ""
+
+
+def named(msg: str, name: str, sign: str = "") -> str:
     """The same message from another sender: "I'm … at" and the name it is signed with. Nobody else's name changes."""
     m = FROM.search(msg)
     if not m or not name or m[1] == name:
         return msg
-    end = f"\n{m[1]}"
-    if msg.rstrip().endswith(end):
-        msg = msg.rstrip()[:-len(m[1])] + name
+    end = signed(msg, m[1])
+    if end:
+        msg = msg.rstrip()[:-len(end)] + (sign or name)
     return msg[:m.start(1)] + name + msg[m.end(1):]
+
+
+# A message in the usual form is: greeting / opening / introduction + the startup / request / closing. Everything but
+# the greeting and the startup is the sender's own, and is written once for all of their people.
+def pieces(msg: str) -> tuple[list, list] | None:
+    """([greeting, startup], [opening, introduction, request, closing]), or nothing for a text in another form."""
+    ps = msg.strip().split("\n\n")
+    cut = re.search(r"(?<=\S) (?=(?:One|Two|Three) of them\b)", ps[2]) if len(ps) == 5 else None
+    return ([ps[0], ps[2][cut.end():]], [ps[1], ps[2][:cut.start()], ps[3], ps[4]]) if cut else None
+
+
+def usual(msgs: list[tuple[str, str]], me: str) -> tuple[list, list]:
+    """From (owner, message) pairs: the shared parts `me` starts from, and per part every wording they may replace.
+    A part somebody rewrote for one person is not among them, so it stays."""
+    by: dict = {}
+    for own, msg in msgs:
+        got = pieces(msg)
+        if got:
+            for i, x in enumerate(got[1]):
+                by.setdefault(own, [Counter() for _ in range(4)])[i][x] += 1
+    if not by:
+        return [], []
+    top = {own: [c.most_common(1)[0][0] for c in cs] for own, cs in by.items()}
+    base = top.get(me) or top[max(by, key=lambda o: sum(by[o][0].values()))]
+    return base, [{t[i] for t in top.values()} for i in range(4)]
+
+
+def segments(msg: str, known: list) -> list:
+    """The message as texts and, where the sender's own words go, the number of the part."""
+    got = pieces(msg) if known else None
+    if not got:
+        return [msg]
+    (hi, fit), own = got
+    a, b, c, d = (i if x in known[i] else x for i, x in enumerate(own))
+    return [f"{hi}\n\n", a, "\n\n", b, f" {fit}\n\n", c, "\n\n", d]
 
 
 def note_of(r: dict, name: str) -> str:
@@ -440,13 +482,28 @@ def note_of(r: dict, name: str) -> str:
     return t if len(t) <= 300 else t.replace("Do you have 20 minutes", "Free for 20 minutes").replace("know who I should ask", "know who to ask")
 
 
-def apply_sent(people: dict, ops: list, done: list, name: str = "") -> bool:
+def apply_words(doc: dict, op: dict) -> bool:
+    """A sender's own wording of the shared parts; an empty list goes back to the usual one."""
+    who, new = " ".join(str(op.get("who") or "").split())[:20], op.get("words")
+    if not who or not isinstance(new, list) or len(new) not in (0, 4):
+        return False
+    new, key = [str(x).strip()[:600] for x in new], f"words {who}"
+    if (doc.get(key) or []) == new:
+        return False
+    doc[key] = new
+    return True
+
+
+def apply_sent(people: dict, ops: list, done: list, name: str = "", doc: dict | None = None) -> bool:
     """Presses from the sending screen; each is applied once, and never over an answer already noted."""
     changed = False
     for op in ops:
         if not isinstance(op, dict) or op.get("id") in done:
             continue
         done.append(op.get("id"))
+        if "words" in op:
+            changed = (doc is not None and apply_words(doc, op)) or changed
+            continue
         r, to = people.get(op.get("pid")), op.get("to")
         if r is None or to not in ("", "Contacted") or r["status"] not in ("", "Contacted") or r["status"] == to:
             continue
@@ -454,7 +511,10 @@ def apply_sent(people: dict, ops: list, done: list, name: str = "") -> bool:
         if str(op.get("msg") or "").strip():
             f = "short" if op.get("short") else "message"
             was = FROM.search(r.get(f) or "")   # kept under the name it was written for
-            r[f] = named(str(op["msg"]).strip()[:2000], was[1] if was else "")
+            own = owner(r)
+            r[f] = named(str(op["msg"]).strip()[:2000], was[1] if was else "", signed(r.get(f) or "", was[1] if was else ""))
+            if own and owner(r) != own:   # their own introduction need not say "I'm … at"
+                r["own"] = own
     return changed
 
 
@@ -466,21 +526,24 @@ def _send(people: dict, ev: dict, sender: str, n_startups: int) -> None:
     if me:
         sender = f"{me} at {sender.split(' at ', 1)[1]}" if " at " in sender else me
         s.ppl_sender = sender
-    if not ro and apply_sent(people, val.get("ops") or [], done, me):
+    if not ro and apply_sent(people, val.get("ops") or [], done, me, _w().data):
         _save()
         people = _people()
+    sign = next((x for x in (signed(r.get("message") or "", me) for r in people.values() if owner(r) == me) if x), "") if me else ""
+    base, known = usual([(owner(r), named(r["message"], me, sign)) for r in people.values() if r.get("message") and not r["status"]], me)
     rows = []
     for pid, r in in_order(people):
         who = split(r["asked"]) + split(r["maybe"])
-        msg = named(draft(r, sender, ev, n_startups, _line), me)
+        msg = named(draft(r, sender, ev, n_startups, _line), me, sign)
         rows.append({"id": pid, "name": r["name"], "sub": " · ".join(x for x in (r["title"], r["company"]) if x),
-                     "fit": next((x for x in who if f"One of them, {x}" in msg), ""), "msg": msg, "short": note_of(r, me),
+                     "fit": next((x for x in who if f"One of them, {x}" in msg), ""), "msg": msg,   # for a page opened before an update
+                     "seg": segments(msg, known), "short": note_of(r, me),
                      "own": owner(r), "sure": bool(r["linkedin"]),
                      "link": r["linkedin"] or find_link(r), "first": first_of(r) > 0, "sent": bool(r["status"])})
     guess = (programs.API["me"]().split("@")[0].split() or [""])[0]
     with st.container(key="ppl_send_box"):
         SEND(data={"program": s.get("ppl_pid") or "main", "people": rows, "acks": done[-400:], "ro": ro, "lang": lang(),
-                   "event": ev["name"], "me": me, "guess": guess if guess.isascii() and guess != "someone" else "",
+                   "event": ev["name"], "me": me, "base": base, "words": _w().data.get(f"words {me}") or [], "guess": guess if guess.isascii() and guess != "someone" else "",
                    "tally": Counter(r.get("by") or "" for r in people.values() if r["status"] and r.get("by")).most_common()},
              key="ppl_send", default=None)
 

@@ -149,6 +149,10 @@ Companies.
   with a second text of their own (`short`) can be written to either way. People with a `first` number come first, in that order.
   The sender gives their name once per device; it goes into the introduction and the sign-off. When the messages are
   written for several senders ("I'm … at"), each picks their name and sees only their part. The list shows who sent to whom.
+  **내 공통 문구 고치기** lets a sender write the opening, introduction, request and closing of an InMail once for
+  everyone they have left; the greeting and the startup stay as written. It is kept per sender (`words <name>` in the
+  people document) and put in when the message is shown, so the messages themselves, the other sender's and those
+  already sent do not change. A part rewritten for one person stays.
 * **Save as partner** copies someone into Companies. **Event** holds the event's name and days for the messages.
 
 ## Look and feel
