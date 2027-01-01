@@ -145,7 +145,8 @@ Companies.
 * Each person has a message to copy, LinkedIn and email buttons and a status. Nothing is sent by the app.
   A first message names the one startup that fits best and stays within LinkedIn's 300 characters.
 * **Send one by one** (`/people?send=1`, made for a phone) shows one person at a time: one press copies the message and
-  opens their LinkedIn, one more marks them as contacted. People with a `first` number come first, in that order.
+  opens their LinkedIn, one more marks them as contacted. A message over 300 characters goes as an InMail, so a subject is offered too; someone
+  with a second text of their own (`short`) can be written to either way. People with a `first` number come first, in that order.
 * **Save as partner** copies someone into Companies. **Event** holds the event's name and days for the messages.
 
 ## Look and feel

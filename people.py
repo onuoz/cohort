@@ -425,7 +425,7 @@ def apply_sent(people: dict, ops: list, done: list) -> bool:
             continue
         r["status"], changed = to, True
         if str(op.get("msg") or "").strip():
-            r["message"] = str(op["msg"]).strip()[:2000]
+            r["short" if op.get("short") else "message"] = str(op["msg"]).strip()[:2000]
     return changed
 
 
@@ -440,10 +440,11 @@ def _send(people: dict, ev: dict, sender: str, n_startups: int) -> None:
         who = split(r["asked"]) + split(r["maybe"])
         msg = draft(r, sender, ev, n_startups, _line)
         rows.append({"id": pid, "name": r["name"], "sub": " · ".join(x for x in (r["title"], r["company"]) if x),
-                     "fit": next((x for x in who if f"One of them, {x}" in msg), ""), "msg": msg, "sure": bool(r["linkedin"]),
+                     "fit": next((x for x in who if f"One of them, {x}" in msg), ""), "msg": msg, "short": r.get("short") or "", "sure": bool(r["linkedin"]),
                      "link": r["linkedin"] or find_link(r), "first": first_of(r) > 0, "sent": bool(r["status"])})
     with st.container(key="ppl_send_box"):
-        SEND(data={"program": s.get("ppl_pid") or "main", "people": rows, "acks": done[-400:], "ro": ro, "lang": lang()},
+        SEND(data={"program": s.get("ppl_pid") or "main", "people": rows, "acks": done[-400:], "ro": ro, "lang": lang(),
+                   "event": ev["name"]},
              key="ppl_send", default=None)
 
 
