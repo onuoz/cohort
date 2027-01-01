@@ -2067,6 +2067,16 @@ def cb_edit_start():
     ss()._edit_locked = False
 
 
+def edit_on() -> bool:
+    """Start editing for a screen whose whole point is a change; False where a passcode has to be typed first."""
+    if can_edit():
+        return True
+    if not store() or edit_passcode():
+        return False
+    cb_edit_start()
+    return True
+
+
 def cb_edit_unlock():
     if str(ss().get("edit_pass") or "") == edit_passcode() and edit_passcode():
         cb_edit_start()
@@ -2083,7 +2093,7 @@ def cb_edit_lock():
 
 # Callbacks that only change what is shown, so they stay clickable for viewers.
 VIEW_SAFE = {"cb_more", "cb_dir_pick", "cb_pf_more", "cb_or_pick", "cb_dir_clear", "cb_lang", "cb_open", "cb_close", "cb_pick",
-             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched", "cb_section", "cb_tab", "cb_floor", "cb_summary", "cb_door", "cb_hello"}
+             "cb_edit_start", "cb_edit_unlock", "cb_edit_lock", "dir_commit", "page_switched", "cb_section", "cb_tab", "cb_floor", "cb_summary", "cb_door", "cb_hello", "cb_send"}
 VIEW_SAFE_KEYS = ("dir_q_", "dir_bk_", "edit_pass", "pf_lang_view", "dir_tag_", "dir_stage_", "or_sender", "or_booths",
                   "ppl_q", "ppl_sender", "sd_find_", "fr_ck_")
 RO_INPUTS = ("text_input", "text_area", "number_input", "date_input", "time_input", "data_editor",
@@ -5274,7 +5284,7 @@ def main():
     programs.API.update(store=store, me=me, norm=norm, viewer=viewer, dir_rows=dir_rows, dir_name=dir_display_name,
                         dir_update=dir_update, matching_stats=matching_stats, event_choices=event_choices, pages=PAGES,
                         today_events=today_events, open_floor=cb_floor, open_summary=cb_summary,
-                        md_safe=md_safe, outreach_label=outreach_label, outreach_dot=outreach_dot, save_contact=dir_save_contact)
+                        md_safe=md_safe, outreach_label=outreach_label, outreach_dot=outreach_dot, edit_on=edit_on, save_contact=dir_save_contact)
     dir_apply_renames()   # a name typed in a profile right before this run
     PAGES["programs"] = st.Page(programs.page, title=T("nav_programs"), url_path="programs", default=True)
     PAGES["companies"] = st.Page(companies_page, title=T("nav_companies"), url_path="companies")

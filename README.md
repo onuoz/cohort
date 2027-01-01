@@ -143,6 +143,9 @@ Companies.
   many recent posts), and the copied text of a results page can be pasted instead of links.
 * The date of a post is read from its link. Posts from more than nine months before the event are marked as old.
 * Each person has a message to copy, LinkedIn and email buttons and a status. Nothing is sent by the app.
+  A first message names the one startup that fits best and stays within LinkedIn's 300 characters.
+* **Send one by one** (`/people?send=1`, made for a phone) shows one person at a time: one press copies the message and
+  opens their LinkedIn, one more marks them as contacted. People with a `first` number come first, in that order.
 * **Save as partner** copies someone into Companies. **Event** holds the event's name and days for the messages.
 
 ## Look and feel
