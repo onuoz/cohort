@@ -105,7 +105,7 @@ STR = {
                      "{o}에는 이미 담당자가 있어서 {n} 님은 메모에 넣었어요."),
     "need_co": ("Add their company first.", "회사를 먼저 적어주세요."),
     "asked": ("Asked to meet them", "만나고 싶다고 한 곳"), "maybe": ("May fit", "맞을 만한 곳"),
-    "f_status": ("Status", "연락 상태"), "f_message": ("Message", "메시지"), "sender": ("Sender", "보내는 사람"), "export": ("Export", "내보내기"), "csv": ("Download the list (CSV)", "명단 받기 (CSV)"),
+    "f_status": ("Status", "연락 상태"), "f_message": ("Message", "메시지"), "sender": ("Sender", "보내는 사람"), "by": ("Sent by", "보낸 사람"), "by_x": ("Sent by {n}", "{n} 보냄"), "export": ("Export", "내보내기"), "csv": ("Download the list (CSV)", "명단 받기 (CSV)"),
     "sender_cap": ("The name the messages start with.", "메시지 첫머리에 들어가는 이름이에요."),
 }
 FIELDS = ("name", "title", "company", "linkedin", "email", "source", "posted", "asked", "maybe", "message", "status", "note")
@@ -391,6 +391,7 @@ def cb_status(pid: str, value: str | None = None, key: str = ""):
     r = _people().get(pid)
     if r is not None:
         r["status"] = value if value is not None else ss().get(key) or ""
+        r["by"] = (r.get("by") or owner(r) or str(ss().get("ppl_sender") or "").split(" at ")[0]) if r["status"] else ""
         _save()
 
 
@@ -413,7 +414,33 @@ def in_order(people: dict) -> list[tuple[str, dict]]:
     return sorted(people.items(), key=lambda kr: (first_of(kr[1]) or 10**6, not kr[1]["asked"], kr[1].get("at", 0)))
 
 
-def apply_sent(people: dict, ops: list, done: list) -> bool:
+FROM = re.compile(r"\bI'm ([^\n,.]{1,40}?) at ")
+
+
+def owner(r: dict) -> str:
+    """Whose part of the list someone is in: the name their message was written for, or nothing."""
+    m = FROM.search(r.get("message") or "")
+    return m[1] if m else ""
+
+
+def named(msg: str, name: str) -> str:
+    """The same message from another sender: "I'm … at" and the name it is signed with. Nobody else's name changes."""
+    m = FROM.search(msg)
+    if not m or not name or m[1] == name:
+        return msg
+    end = f"\n{m[1]}"
+    if msg.rstrip().endswith(end):
+        msg = msg.rstrip()[:-len(m[1])] + name
+    return msg[:m.start(1)] + name + msg[m.end(1):]
+
+
+def note_of(r: dict, name: str) -> str:
+    """The note of an invitation; a long sender's name may not push it over 300 characters."""
+    t = named(r.get("short") or "", name)
+    return t if len(t) <= 300 else t.replace("Do you have 20 minutes", "Free for 20 minutes").replace("know who I should ask", "know who to ask")
+
+
+def apply_sent(people: dict, ops: list, done: list, name: str = "") -> bool:
     """Presses from the sending screen; each is applied once, and never over an answer already noted."""
     changed = False
     for op in ops:
@@ -421,29 +448,40 @@ def apply_sent(people: dict, ops: list, done: list) -> bool:
             continue
         done.append(op.get("id"))
         r, to = people.get(op.get("pid")), op.get("to")
-        if r is None or to not in ("", "Contacted") or r["status"] not in ("", "Contacted"):
+        if r is None or to not in ("", "Contacted") or r["status"] not in ("", "Contacted") or r["status"] == to:
             continue
-        r["status"], changed = to, True
+        r["status"], r["by"], changed = to, name if to else "", True
         if str(op.get("msg") or "").strip():
-            r["message"] = str(op["msg"]).strip()[:2000]
+            f = "short" if op.get("short") else "message"
+            was = FROM.search(r.get(f) or "")   # kept under the name it was written for
+            r[f] = named(str(op["msg"]).strip()[:2000], was[1] if was else "")
     return changed
 
 
 def _send(people: dict, ev: dict, sender: str, n_startups: int) -> None:
     s, ro = ss(), programs.API["viewer"]()
     done, val = s.setdefault("ppl_sent", []), s.get("ppl_send")
-    if not ro and isinstance(val, dict) and apply_sent(people, val.get("ops") or [], done):
+    val = val if isinstance(val, dict) else {}
+    me = " ".join(str(val.get("me") or "").split())[:20]
+    if me:
+        sender = f"{me} at {sender.split(' at ', 1)[1]}" if " at " in sender else me
+        s.ppl_sender = sender
+    if not ro and apply_sent(people, val.get("ops") or [], done, me):
         _save()
         people = _people()
     rows = []
     for pid, r in in_order(people):
         who = split(r["asked"]) + split(r["maybe"])
-        msg = draft(r, sender, ev, n_startups, _line)
+        msg = named(draft(r, sender, ev, n_startups, _line), me)
         rows.append({"id": pid, "name": r["name"], "sub": " · ".join(x for x in (r["title"], r["company"]) if x),
-                     "fit": next((x for x in who if f"One of them, {x}" in msg), ""), "msg": msg, "sure": bool(r["linkedin"]),
+                     "fit": next((x for x in who if f"One of them, {x}" in msg), ""), "msg": msg, "short": note_of(r, me),
+                     "own": owner(r), "sure": bool(r["linkedin"]),
                      "link": r["linkedin"] or find_link(r), "first": first_of(r) > 0, "sent": bool(r["status"])})
+    guess = (programs.API["me"]().split("@")[0].split() or [""])[0]
     with st.container(key="ppl_send_box"):
-        SEND(data={"program": s.get("ppl_pid") or "main", "people": rows, "acks": done[-400:], "ro": ro, "lang": lang()},
+        SEND(data={"program": s.get("ppl_pid") or "main", "people": rows, "acks": done[-400:], "ro": ro, "lang": lang(),
+                   "event": ev["name"], "me": me, "guess": guess if guess.isascii() and guess != "someone" else "",
+                   "tally": Counter(r.get("by") or "" for r in people.values() if r["status"] and r.get("by")).most_common()},
              key="ppl_send", default=None)
 
 
@@ -602,10 +640,10 @@ def _actions(bar, people: dict, startups: list[str], ev: dict) -> None:
         if people:
             out = io.StringIO()
             w = csv.writer(out)
-            w.writerow(FIELDS)
+            w.writerow(FIELDS + ("sent by",))
             for r in people.values():
                 # a cell that starts like a formula is kept as text when the file is opened in Excel
-                w.writerow([("'" + v if v[:1] in "=+-@" else v) for v in (str(r.get(f) or "") for f in FIELDS)])
+                w.writerow([("'" + v if v[:1] in "=+-@" else v) for v in (str(r.get(f) or "") for f in FIELDS + ("by",))])
             ui.head(T("export"))
             st.download_button(T("csv"), out.getvalue().encode("utf-8-sig"), "people.csv", mime="text/csv",
                                on_click="ignore", key="ppl_csv")
@@ -690,7 +728,8 @@ def _person(pid: str, r: dict, sender: str, ev: dict, n_startups: int, where) ->
         key = f"ppl_st_{pid}_{r['status']}"
         top.selectbox(T("f_status"), STATUSES, index=STATUSES.index(r["status"]), key=key, format_func=label, width=150,
                       label_visibility="collapsed", on_change=cb_status, args=(pid, None, key), disabled=ro)
-        about = [(T(f), r[f]) for f in ("asked", "maybe") if r[f]] + ([(T("f_note"), r["note"])] if r["note"] else [])
+        about = [(T("by"), r["by"])] if r["status"] and r.get("by") else []
+        about += [(T(f), r[f]) for f in ("asked", "maybe") if r[f]] + ([(T("f_note"), r["note"])] if r["note"] else [])
         if about:
             ui.facts(about)
         if looks_old(r["posted"], first_day(ev)):
@@ -783,7 +822,7 @@ def page():
     q = bar.text_input(T("search"), key="ppl_q", icon=":material/search:", placeholder=T("search"), type="search",
                        live="300ms", label_visibility="collapsed", width=280).strip().lower()
     rows = [(k, r) for k, r in people.items() if (flt == "*" or r["status"] == flt)
-            and (not q or any(q in str(r[f]).lower() for f in ("name", "company", "title", "asked", "maybe", "note")))]
+            and (not q or any(q in str(r[f]).lower() for f in ("name", "company", "title", "asked", "maybe", "note")) or q in str(r.get("by") or "").lower())]
     rows.sort(key=lambda kr: (not kr[1]["asked"], kr[1].get("at", 0)))   # companies our startups asked for come first
     if not rows:
         with ui.card("ppl_none"):
@@ -794,7 +833,8 @@ def page():
     left, right = st.columns([5, 7], gap="medium")
     with ui.picks("ppl", len(shown) + (len(rows) > len(shown)), left):
         for pid, r in shown:
-            body = ui.pick_row(r["name"], " · ".join(x for x in (r["title"], r["company"]) if x), "", ui.avatar(r["name"]),
+            sent_by = T("by_x", n=r["by"]) if r["status"] and r.get("by") else ""
+            body = ui.pick_row(r["name"], " · ".join(x for x in (sent_by, r["title"], r["company"]) if x), "", ui.avatar(r["name"]),
                                programs.API["outreach_dot"](r["status"]), pid == cur)
             ui.tap(f"ppl_{pid}", body, r["name"], cb_pick, (pid,))
         if len(rows) > len(shown):
