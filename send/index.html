@@ -23,6 +23,8 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
 .sj{display:flex;align-items:center;gap:12px;margin-top:14px;padding:0 6px 0 15px;border-radius:12px;background:#F5F5F7;font-size:16px}.sj span{flex:1;min-width:0;padding:10px 0}.sj small{display:block;font-size:12px;color:var(--mut)}.sj .l{padding:0 9px}.sj+textarea{margin-top:8px}
 .who{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:2px 0 -14px;font-size:13px;color:var(--mut)}.who .l{font-size:13px}.nm h2{margin-top:6px}.nm input{width:100%;height:50px;margin-top:16px;padding:0 15px;border:0;border-radius:12px;background:#F5F5F7;color:var(--ink);font:inherit;font-size:16px;outline:0}.nm input:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}.nm .b{margin-bottom:8px}
 .sg{display:flex;gap:2px;margin-top:16px;padding:2px;border-radius:10px;background:var(--zone)}.sg button{flex:1;min-height:36px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}.sg [aria-pressed=true]{background:#fff;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.ct{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px;font-size:13px;color:var(--mut)}.ct span{flex:1}.ct .l{font-size:13px}.ct+textarea,.ct+.pv{margin-top:0}.over{color:var(--orange)!important}
+.fm label{display:block;margin-top:14px;font-size:13px;color:var(--mut)}.fm label textarea{margin-top:5px}.pv{margin-top:14px;padding:13px 15px;border-radius:12px;border:1px solid rgba(60,60,67,.18);white-space:pre-wrap;font-size:14px}.pv i{font-style:normal;color:var(--mut)}
 .acts{margin-top:4px}.say{min-height:20px;margin-top:9px;font-size:13px;text-align:center}
 .ft{display:flex;justify-content:space-between;gap:12px;margin-top:4px}
 .l{min-height:44px;padding:0;border:0;background:none;color:var(--cob);font:inherit;font-size:14px;font-weight:500;cursor:pointer;text-align:left}
@@ -35,7 +37,7 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
   const box = document.getElementById("c");
   const send = (type, d) => window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, d || {}), "*");
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  let D = null, naming = false, seen = "", K = { ops: [], skip: [], text: {}, opened: "", more: false, way: "inmail" }, said = "", last = null, key = "";
+  let D = null, naming = false, form = null, seen = "", K = { ops: [], skip: [], text: {}, opened: "", more: false, way: "inmail" }, said = "", last = null, key = "";
   const T = (ko, en) => (D && D.lang === "ko" ? ko : en);
   let me = "", back = 0;   // who sends, asked once on each device; when this page was last looked at again
   const whose = () => "cohort-sender|" + D.program;
@@ -45,8 +47,15 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
   let tall = 0, due = 0;
   const size = () => { if (!due) due = requestAnimationFrame(() => { due = 0; const n = Math.ceil(document.body.getBoundingClientRect().height) + 2; if (n !== tall) { tall = n; send("streamlit:setFrameHeight", { height: n }); } }); };
   const sent = (p) => { const o = K.ops.filter((x) => x.pid === p.id).pop(); return o ? o.to !== "" : p.sent; };
-  const note = (p) => !!p.short && K.way === "note", slot = (p) => p.id + (note(p) ? "|note" : ""), made = (p) => (note(p) ? p.short : p.msg);
+  const note = (p) => !!p.short && K.way === "note", slot = (p) => p.id + (note(p) ? "|note" : ""), made = (p) => (note(p) ? p.short : put(p.seg, words()));
   const text = (p) => (slot(p) in K.text ? K.text[slot(p)] : made(p));
+
+  // the sender's own parts (opening, introduction, request, closing), written once and put into everyone's message
+  const MAX = 500;
+  const words = () => { const o = K.ops.filter((x) => x.words && x.who === me).pop(), w = o ? o.words : D.words; return w.length ? w : D.base; };
+  const put = (seg, w, f) => seg.map((x) => (typeof x === "number" ? w[x] : f ? f(x) : x)).join("").replace(/\n{3,}/g, "\n\n").replace(/\n +/g, "\n").trim();
+  const whole = (p) => !p.seg.some((x) => typeof x === "number");
+  const touched = (p) => slot(p) in K.text && K.text[slot(p)] !== made(p);
 
   const subject = (p) => (p.fit ? "Intro to " + p.fit : "Quick hello") + (D.event ? " at " + D.event : "");
 
@@ -78,6 +87,8 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
       size(); return;
     }
     if (!D.ro && (D.me !== me)) { box.innerHTML = '<div class="end"><p>' + T("준비하고 있어요.", "One moment.") + "</p></div>"; size(); return; }
+    if (form && p) { drawForm(p); return; }
+    form = null;
     if (!p && q.others.length) {
       const who = Array.from(new Set(q.others.map((x) => x.own))).join(", ");
       box.innerHTML = '<div class="end"><h2>' + T("내 몫은 다 보냈어요", "Your part is done") + "</h2><p>" + T(esc(who) + " 몫은 " + q.others.length + "명이 남았어요.", q.others.length + " left with " + esc(who) + ".") + '</p><button class="b" data-a="take">' + T("남은 사람도 내가 보내기", "Send to them myself") + '</button></div><div class="ft">' + undo + "</div>";
@@ -97,22 +108,47 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
       + (p.short ? '<div class="sg" role="group">' + [["inmail", "InMail"], ["note", T("연결 메모", "Invitation note")]].map((w) => '<button data-a="way" data-w="' + w[0] + '" aria-pressed="' + (w[0] === (note(p) ? "note" : "inmail")) + '">' + w[1] + "</button>").join("") + "</div>" : "")
       + '<div class="acts">' + done + go + '</div><p class="say" role="status"></p>'
       + '<div class="sj" hidden><span><small>' + T("InMail 제목", "InMail subject") + "</small>" + esc(subject(p)) + '</span><button class="l" data-a="subject">' + T("복사", "Copy") + "</button></div>"
+      + (note(p) ? "" : '<div class="ct"><span></span><button class="l" data-a="plain" hidden>' + T("되돌리기", "Undo edits") + "</button>" + (D.ro || !D.base.length ? "" : '<button class="l" data-a="words">' + T("내 공통 문구 고치기", "Edit my wording") + "</button>") + "</div>")
       + '<textarea rows="1" spellcheck="false" aria-label="' + T("메시지", "Message") + '">' + esc(t) + "</textarea>"
       + '<div class="ft">' + undo + '<button class="l" data-a="skip">' + T("나중에 보내기", "Later") + "</button></div>";
     fit(); tell();
+  }
+  function drawForm(p) {
+    const names = [T("첫인사", "Opening"), T("내 소개", "Introduction"), T("만남 요청", "Request"), T("맺음말과 이름", "Closing and name")];
+    box.innerHTML = '<div class="fm"><h2>' + T("내 공통 문구", "My wording") + '</h2><p class="n"></p>'
+      + names.map((n, i) => "<label>" + n + '<textarea rows="1" spellcheck="false" maxlength="600" data-i="' + i + '">' + esc(form[i]) + "</textarea></label>").join("")
+      + '<div class="ct"><span>' + T("미리보기: ", "Preview: ") + esc(p.name) + '</span></div><div class="pv"></div><p class="say" role="status"></p><button class="b pri" data-a="save">' + T("저장하고 모두 적용하기", "Save for all of them") + '</button></div>'
+      + '<div class="ft"><button class="l" data-a="close">' + T("취소", "Cancel") + '</button><button class="l" data-a="base">' + T("처음 문구로", "Back to the original") + "</button></div>";
+    fit(); tellForm(p);
+  }
+  function tellForm(p) {
+    const own = D.people.filter((x) => mine(x) && !sent(x)), cut = own.filter((x) => whole(x) || (x.id in K.text && K.text[x.id] !== put(x.seg, words()))), use = own.filter((x) => cut.indexOf(x) < 0);
+    const show = use.indexOf(p) < 0 && use[0] || p, len = use.map((x) => put(x.seg, form).length), top = Math.max(0, ...len), over = len.filter((n) => n > MAX).length, s = box.querySelector(".say");
+    box.querySelector(".n").textContent = T("아직 안 보낸 " + use.length + "명의 InMail에 모두 들어가요. 받는 분 이름과 스타트업 소개는 그대로예요." + (cut.length ? " 따로 고친 " + cut.length + "명은 바뀌지 않아요." : ""),
+      "Goes into the InMail of the " + use.length + " people left. Their name and the startup stay." + (cut.length ? " " + cut.length + " edited by hand stay as they are." : ""));
+    box.querySelector(".ct span").textContent = T("미리보기: ", "Preview: ") + show.name + " · " + put(show.seg, form).length + T("자", " characters");
+    box.querySelector(".pv").innerHTML = put(show.seg, form.map(esc), (x) => "<i>" + esc(x) + "</i>");
+    s.classList.toggle("over", over > 0);
+    s.textContent = over ? T(over + "명의 글이 " + MAX + "자를 넘어요. 가장 긴 글은 " + top + "자예요.", over + " messages are over " + MAX + " characters. The longest has " + top + ".") : T("가장 긴 글은 " + top + "자예요. " + MAX + "자까지 괜찮아요.", "The longest has " + top + " characters, of " + MAX + ".");
+    size();
   }
   function tell() {
     const s = box.querySelector(".say"), a = box.querySelector("textarea"); if (!s) return;
     const long = a.value.length > 300;   // too long for the note of an invitation, so it goes as an InMail, which has a subject
     box.querySelector(".sj").hidden = !long || note(line().open[0]);
-    const p = line().open[0], over = note(p) ? a.value.length - 300 : 0;
+    const p = line().open[0], over = note(p) ? a.value.length - 300 : 0, ct = box.querySelector(".ct"), n = a.value.length;
+    if (ct) {
+      const t = ct.firstChild; t.classList.toggle("over", n > MAX);
+      t.textContent = (n > MAX ? T(n + "자, " + (n - MAX) + "자를 줄여주세요", n + " characters, cut " + (n - MAX)) : n + T("자", " characters")) + (touched(p) ? T(" · 이 사람만 고침", " · edited") : "");
+      ct.querySelector("[data-a=plain]").hidden = !touched(p);
+    }
     s.textContent = over > 0 ? T("연결 메모는 300자까지예요. " + over + "자를 줄여주세요.", "A note takes 300 characters. Cut " + over + ".") : D.ro ? T("보냈다고 표시하려면 위에서 편집을 켜주세요.", "Turn on Edit above to mark people as sent.")
       : said || (long ? T("프로필에서 메시지를 누르고 InMail로 보내세요.", "Press Message on their profile and send it as an InMail.") : T("연결할 때 메모 추가를 누르고 붙여넣으세요.", "When you connect, choose to add a note and paste.")); size();
   }
-  function fit() { const a = box.querySelector("textarea"); if (a) { a.style.height = "0"; a.style.height = a.scrollHeight + "px"; } size(); }
+  function fit() { box.querySelectorAll("textarea").forEach((a) => { a.style.height = "0"; a.style.height = a.scrollHeight + "px"; }); size(); }
   function op(p, to) {
     const o = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), pid: p.id, to: to };
-    if (to && text(p).trim() && text(p) !== made(p)) { o.msg = text(p); if (note(p)) o.short = true; }
+    if (to && text(p).trim() && (text(p) !== made(p) || (!note(p) && !whole(p) && words() !== D.base))) { /* what was sent is kept */ o.msg = text(p); if (note(p)) o.short = true; }
     K.ops.push(o); K.opened = ""; said = ""; keep(); push(); draw();
   }
 
@@ -122,7 +158,9 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
     if (me && n !== me) Object.keys(K.text).forEach((k) => { K.text[k] = K.text[k].replace("I'm " + me + " at ", () => "I'm " + n + " at "); if (K.text[k].endsWith("\n" + me)) K.text[k] = K.text[k].slice(0, -me.length) + n; });
     become(n);
   });
-  box.addEventListener("input", (e) => { if (!e.target.matches("textarea")) return; const p = line().open[0]; if (p) { K.text[slot(p)] = e.target.value; keep(); said = ""; fit(); tell(); } });
+  box.addEventListener("input", (e) => { if (!e.target.matches("textarea")) return; const p = line().open[0];
+    if (form) { form[e.target.dataset.i] = e.target.value; fit(); if (p) tellForm(p); return; }
+    if (p) { K.text[slot(p)] = e.target.value; keep(); said = ""; fit(); tell(); } });
   box.addEventListener("click", (e) => {
     const b = e.target.closest("[data-a]"); if (!b || b.disabled) return;
     const a = b.dataset.a, p = line().open[0];
@@ -136,6 +174,14 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
     }
     if (a === "name") { naming = true; draw(); const i = box.querySelector(".nm input"); if (i) { i.focus(); i.select(); } }
     if (a === "as") { K.all = false; become(b.dataset.w); }
+    if (a === "words") { form = words().slice(); said = ""; draw(); }
+    if (a === "close") { form = null; draw(); }
+    if (a === "base") { form = D.base.slice(); draw(); }
+    if (a === "save") {
+      const w = form.map((x) => x.trim()), same = w.every((x, i) => x === D.base[i]);
+      K.ops.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), who: me, words: same ? [] : w }); form = null; said = T("저장했어요. 남은 글에 모두 적용했어요.", "Saved for everyone left."); keep(); push(); draw();
+    }
+    if (a === "plain") { delete K.text[slot(p)]; said = ""; keep(); draw(); }
     if (a === "take") { K.all = true; said = ""; keep(); draw(); }
     if (a === "way") { K.way = b.dataset.w; said = ""; keep(); draw(); }
     if (a === "subject") {
@@ -153,6 +199,7 @@ textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
     if (now === seen) return;   // only the frame changed
     seen = now;
     const fresh = !D || D.program !== d.program; D = d;
+    D.base = D.base || []; D.words = D.words || []; D.people.forEach((p) => { p.seg = p.seg || [p.msg]; });
     if (fresh) { key = "cohort-send|" + D.program; try { K = Object.assign(K, JSON.parse(localStorage.getItem(key) || "{}")); } catch (x) { /* nothing kept */ } try { me = localStorage.getItem(whose()) || ""; } catch (x) { /* asked again */ } if (K.ops.length || me) push(); }
     K.ops = K.ops.filter((o) => D.acks.indexOf(o.id) < 0); keep();
     document.documentElement.lang = D.lang;
