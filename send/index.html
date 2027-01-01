@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Pretendard;font-weight:400;font-display:swap;src:url("../../app/static/fonts/Pretendard-Regular.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:500;font-display:swap;src:url("../../app/static/fonts/Pretendard-Medium.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:600;font-display:swap;src:url("../../app/static/fonts/Pretendard-SemiBold.subset.woff2") format("woff2")}
+@font-face{font-family:Pretendard;font-weight:700;font-display:swap;src:url("../../app/static/fonts/Pretendard-Bold.subset.woff2") format("woff2")}
+:root{--ink:#1D1D1F;--mut:#6E6E73;--zone:rgba(118,118,128,.12);--cob:#2B65D9;--orange:#A35200}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;color:var(--ink);font:15px/1.45 Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+ letter-spacing:-.01em;word-break:keep-all;overflow-wrap:break-word;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+#c{background:#fff;border-radius:18px;padding:18px 20px 12px;max-width:620px;margin:0 auto}
+.top{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--mut)}
+.bar{height:4px;border-radius:4px;background:var(--zone);margin:8px 0 16px;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px;background:var(--cob);transition:width .25s}
+h2{margin:0;font-size:22px;font-weight:700;letter-spacing:-.022em;line-height:1.25}
+p{margin:3px 0 0;color:var(--mut);font-size:14px}p.warn{color:var(--orange);margin-top:10px}p.fit{margin-top:10px;color:var(--ink)}
+textarea{display:block;width:100%;margin:14px 0 0;padding:13px 15px;border:0;border-radius:12px;background:#F5F5F7;color:var(--ink);font:inherit;font-size:16px;line-height:1.42;resize:none;outline:none;overflow:hidden}
+textarea:focus{box-shadow:0 0 0 3px rgba(43,101,217,.16)}
+.b{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;margin-top:12px;padding:6px 14px;border:0;border-radius:14px;background:var(--zone);color:var(--ink);font:inherit;font-size:16px;font-weight:600;
+ text-align:center;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .15s}
+.b:active{transform:scale(.98)}.b.pri{background:var(--cob);color:#fff}.b:disabled{opacity:.35}
+:is(.b,.l):focus-visible{outline:3px solid rgba(43,101,217,.4);outline-offset:2px}
+.say{min-height:20px;margin-top:10px;font-size:13px;text-align:center}
+.ft{display:flex;justify-content:space-between;gap:12px;margin-top:4px}
+.l{min-height:44px;padding:0;border:0;background:none;color:var(--cob);font:inherit;font-size:14px;font-weight:500;cursor:pointer;text-align:left}
+.end{text-align:center;padding:26px 0 14px}
+</style></head><body><div id="c" hidden></div>
+<script>
+// One person at a time: copy the message, open their LinkedIn, come back, mark it sent. Every press is kept here
+// until the app confirms it, because a phone may drop the connection while LinkedIn is open.
+(function () {
+  const box = document.getElementById("c");
+  const send = (type, d) => window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, d || {}), "*");
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let D = null, K = { ops: [], skip: [], text: {}, opened: "", more: false }, said = "", last = null, key = "";
+  const T = (ko, en) => (D && D.lang === "ko" ? ko : en);
+  const keep = () => { try { localStorage.setItem(key, JSON.stringify(K)); } catch (e) { /* private window */ } };
+  const push = () => send("streamlit:setComponentValue", { value: { ops: K.ops }, dataType: "json" });
+  const size = () => send("streamlit:setFrameHeight", { height: Math.ceil(document.body.getBoundingClientRect().height) + 2 });
+  const sent = (p) => { const o = K.ops.filter((x) => x.pid === p.id).pop(); return o ? o.to !== "" : p.sent; };
+  const text = (p) => (p.id in K.text ? K.text[p.id] : p.msg);
+
+  function line() {   // the chosen first ones, then everyone else
+    const first = D.people.filter((p) => p.first), use = first.length && (!K.more || first.some((p) => !sent(p))) ? first : D.people;
+    const open = use.filter((p) => !sent(p)), late = (p) => K.skip.indexOf(p.id);
+    open.sort((a, b) => late(a) - late(b));   // those put off come last; the sort keeps the order of the others
+    return { all: use, open: open, rest: D.people.filter((p) => !sent(p)).length };
+  }
+  function copyNow(t) {   // inside the press itself: the only way that also works in a frame on an iPhone
+    const a = document.createElement("textarea"); a.value = t; a.readOnly = true; a.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+    document.body.appendChild(a); a.select(); a.setSelectionRange(0, t.length); let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { /* not allowed */ } a.remove(); return ok;
+  }
+  function draw() {
+    const q = line(), p = q.open[0], n = q.all.length - q.open.length;
+    box.hidden = false;
+    const undo = last ? '<button class="l" data-a="undo">' + T(esc(last.name) + " 되돌리기", "Undo " + esc(last.name)) + "</button>" : "<span></span>";
+    if (!p) {
+      box.innerHTML = '<div class="end"><h2>' + T("다 보냈어요", "All sent") + "</h2>" + (q.rest ? "<p>" + T("먼저 보낼 " + q.all.length + "명을 마쳤어요.", "The first " + q.all.length + " are done.") + '</p><button class="b pri" data-a="more">' + T("나머지 " + q.rest + "명도 이어서 보내기", "Go on with the other " + q.rest) + "</button>" : "") + '</div><div class="ft">' + undo + "</div>";
+      size(); return;
+    }
+    const was = K.opened === p.id, t = text(p), on = D.ro ? " disabled" : "";
+    const go = '<a class="b' + (was ? "" : " pri") + '" data-a="go" target="_blank" rel="noopener noreferrer" href="' + esc(p.link) + '">' + (was ? T("다시 복사하고 열기", "Copy and open again") : p.sure ? T("복사하고 LinkedIn 열기", "Copy and open LinkedIn") : T("복사하고 LinkedIn에서 찾기", "Copy and find on LinkedIn")) + "</a>";
+    const done = was ? '<button class="b pri" data-a="done"' + on + ">" + T("보냈어요, 다음 사람", "Sent, next person") + "</button>" : "";
+    box.innerHTML = '<div class="top"><span>' + T(n + "명 보냄", n + " sent") + "</span><span>" + T(q.open.length + "명 남음", q.open.length + " left") + '</span></div><div class="bar"><i style="width:' + (100 * n / q.all.length) + '%"></i></div>'
+      + "<h2>" + esc(p.name) + "</h2><p>" + esc(p.sub) + "</p>" + (p.fit ? '<p class="fit">' + T("소개할 스타트업: ", "Introducing ") + esc(p.fit) + "</p>" : "")
+      + (p.sure ? "" : '<p class="warn">' + T("프로필을 확인하지 못했어요. 검색 결과에서 이름과 회사가 맞는지 보고 보내세요.", "Their profile is not confirmed. Check the name and company in the results first.") + "</p>")
+      + '<textarea rows="1" spellcheck="false" aria-label="' + T("메시지", "Message") + '">' + esc(t) + "</textarea>"
+      + '<p class="say" role="status"></p>' + done + go
+      + '<div class="ft">' + undo + '<button class="l" data-a="skip">' + T("나중에 보내기", "Later") + "</button></div>";
+    fit(); tell();
+  }
+  function tell() {
+    const s = box.querySelector(".say"), a = box.querySelector("textarea"); if (!s) return;
+    const over = a.value.length - 300;
+    s.textContent = over > 0 ? T("LinkedIn 메모는 300자까지예요. " + over + "자를 줄여주세요.", "A LinkedIn note takes 300 characters. Cut " + over + ".")
+      : D.ro ? T("보냈다고 표시하려면 위에서 편집을 켜주세요.", "Turn on Edit above to mark people as sent.")
+      : said || T("연결할 때 메모 추가를 누르고 붙여넣으세요.", "When you connect, choose to add a note and paste."); size();
+  }
+  function fit() { const a = box.querySelector("textarea"); if (a) { a.style.height = "0"; a.style.height = a.scrollHeight + "px"; } size(); }
+  function op(p, to) {
+    const o = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), pid: p.id, to: to };
+    if (to && p.id in K.text && K.text[p.id].trim() && K.text[p.id] !== p.msg) o.msg = K.text[p.id];
+    K.ops.push(o); K.opened = ""; said = ""; keep(); push(); draw();
+  }
+
+  box.addEventListener("input", (e) => { const p = line().open[0]; if (p) { K.text[p.id] = e.target.value; keep(); said = ""; fit(); tell(); } });
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-a]"); if (!b || b.disabled) return;
+    const a = b.dataset.a, p = line().open[0];
+    if (a === "go") {
+      const t = text(p), opened = (ok) => { K.opened = p.id; keep(); said = ok ? T("복사했어요. 메모 추가를 누르고 붙여넣으세요.", "Copied. Add a note and paste it.") : T("복사하지 못했어요. 위의 글을 길게 눌러 복사해 주세요.", "Could not copy. Hold the text above to copy it."); };
+      if (copyNow(t)) { opened(true); setTimeout(draw, 60); return; }   // the link itself opens LinkedIn
+      e.preventDefault();   // stay here until the text is copied, one way or the other
+      const then = (ok) => { opened(ok); draw(); if (!ok) { const x = box.querySelector("textarea"); x.focus(); x.select(); } };
+      (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false)).then((ok) => {
+        then(ok); const g = box.querySelector('[data-a="go"]'); g.dataset.a = "open"; g.textContent = T("LinkedIn 열기", "Open LinkedIn"); });
+    }
+    if (a === "done") { last = p; op(p, "Contacted"); }
+    if (a === "undo") { const x = last; last = null; op(x, ""); K.opened = x.id; K.skip = K.skip.filter((i) => i !== x.id); keep(); draw(); }
+    if (a === "skip") { K.skip = K.skip.filter((i) => i !== p.id).concat(p.id); K.opened = ""; said = ""; keep(); draw(); }
+    if (a === "more") { K.more = true; keep(); draw(); }
+  });
+  window.addEventListener("message", (e) => {
+    const m = e.data; if (!m || m.type !== "streamlit:render") return;
+    const d = (m.args || {}).data, fresh = !D || D.program !== d.program; D = d;
+    if (fresh) { key = "cohort-send|" + D.program; try { K = Object.assign(K, JSON.parse(localStorage.getItem(key) || "{}")); } catch (x) { /* nothing kept */ } if (K.ops.length) push(); }
+    K.ops = K.ops.filter((o) => D.acks.indexOf(o.id) < 0); keep();
+    document.documentElement.lang = D.lang;
+    if (document.activeElement && document.activeElement.tagName === "TEXTAREA" && !fresh) return;   // typing goes on undisturbed
+    draw();
+  });
+  setInterval(() => { if (D && K.ops.length && !D.ro) push(); }, 4000);
+  window.addEventListener("resize", () => { if (D) fit(); });
+  if (document.fonts) document.fonts.ready.then(() => { if (D) fit(); });
+  send("streamlit:componentReady", { apiVersion: 1 });
+})();
+</script></body></html>

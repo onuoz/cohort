@@ -390,3 +390,5 @@ body:has([data-testid="stStatusWidgetRunningIcon"]) .stApp::after{content:"";pos
 @media (hover:none){[data-testid="stDataFrame"]:not(:focus-within) [data-testid="stElementToolbar"]{display:none}}
 @media (prefers-reduced-motion:reduce){.stApp *{transition:none !important;animation:none !important}
   .stApp button{transform:none !important}}
+/* sending one by one: the title and the way back share a line, so the big button is in reach on a phone */
+.st-key-ppl_send_top{flex-wrap:nowrap !important;max-width:620px;margin:0 auto}.st-key-ppl_send_top>:first-child{flex:1 1 auto;min-width:0}

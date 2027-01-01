@@ -18,10 +18,12 @@ import re
 import uuid
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import quote, unquote
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 import ai
 import company
@@ -29,10 +31,13 @@ import programs
 import ui
 from i18n import lang
 
+SEND = components.declare_component("cohort_send", path=str(Path(__file__).parent / "send"))
+
 STR = {
     "title": ("People to reach", "연락할 사람"),
     "cap": ("People who are going to {e}. Send the message, then mark where it stands.",
             "{e}에 오는 사람들이에요. 메시지를 보내고 어디까지 됐는지 표시하세요."),
+    "send": ("Send one by one", "한 명씩 보내기"), "send_back": ("Back to the list", "명단으로"),
     "add": ("Add a person", "사람 추가"), "import": ("Import", "가져오기"),
     "add_cap": ("Paste the link of their LinkedIn post. The date it was written is read from the link.",
                 "LinkedIn 글 링크를 붙여넣으면 글을 쓴 날짜를 링크에서 읽어요."),
@@ -389,6 +394,63 @@ def cb_status(pid: str, value: str | None = None, key: str = ""):
         _save()
 
 
+def cb_send(on: bool):
+    """The sending screen has an address of its own (?send=1), so a phone that reloads the page comes back to it."""
+    if on:
+        st.query_params["send"] = "1"
+        programs.API["edit_on"]()
+    else:
+        st.query_params.pop("send", None)
+
+
+def first_of(r: dict) -> int:
+    """Place among the people chosen to be written to first (1, 2, …), 0 for everyone else."""
+    return int(r.get("first") or 0) if str(r.get("first") or "").isdigit() else 0
+
+
+def in_order(people: dict) -> list[tuple[str, dict]]:
+    """Who to write to, in turn: the chosen ones, then companies our startups asked for, then the rest."""
+    return sorted(people.items(), key=lambda kr: (first_of(kr[1]) or 10**6, not kr[1]["asked"], kr[1].get("at", 0)))
+
+
+def apply_sent(people: dict, ops: list, done: list) -> bool:
+    """Presses from the sending screen; each is applied once, and never over an answer already noted."""
+    changed = False
+    for op in ops:
+        if not isinstance(op, dict) or op.get("id") in done:
+            continue
+        done.append(op.get("id"))
+        r, to = people.get(op.get("pid")), op.get("to")
+        if r is None or to not in ("", "Contacted") or r["status"] not in ("", "Contacted"):
+            continue
+        r["status"], changed = to, True
+        if str(op.get("msg") or "").strip():
+            r["message"] = str(op["msg"]).strip()[:2000]
+    return changed
+
+
+def _send(people: dict, ev: dict, sender: str, n_startups: int) -> None:
+    s, ro = ss(), programs.API["viewer"]()
+    done, val = s.setdefault("ppl_sent", []), s.get("ppl_send")
+    if not ro and isinstance(val, dict) and apply_sent(people, val.get("ops") or [], done):
+        _save()
+        people = _people()
+    rows = []
+    for pid, r in in_order(people):
+        who = split(r["asked"]) + split(r["maybe"])
+        msg = draft(r, sender, ev, n_startups, _line)
+        rows.append({"id": pid, "name": r["name"], "sub": " · ".join(x for x in (r["title"], r["company"]) if x),
+                     "fit": next((x for x in who if f"One of them, {x}" in msg), ""), "msg": msg, "sure": bool(r["linkedin"]),
+                     "link": r["linkedin"] or find_link(r), "first": first_of(r) > 0, "sent": bool(r["status"])})
+    with st.container(key="ppl_send_box"):
+        SEND(data={"program": s.get("ppl_pid") or "main", "people": rows, "acks": done[-400:], "ro": ro, "lang": lang()},
+             key="ppl_send", default=None)
+
+
+def find_link(r: dict) -> str:
+    return "https://www.linkedin.com/search/results/people/?keywords=" + quote(f"{r['name']} {r['company']}".strip())
+
+
 def cb_add():
     s = ss()
     r = {f: s.get(f"ppl_new_{f}") for f in ("name", "company", "title", "linkedin", "email", "note")}
@@ -523,8 +585,10 @@ def cb_finder():
 
 
 def _actions(bar, people: dict, startups: list[str], ev: dict) -> None:
-    """At the right of the title: settings and export behind the dots, then the three ways to add people."""
+    """At the right of the title: settings and export behind the dots, then sending and the three ways to add people."""
     ro = programs.API["viewer"]()
+    if people:
+        bar.button(T("send"), key="ppl_send_go", type="primary" if ro else "secondary", on_click=cb_send, args=(True,))
     with bar.popover("", icon=":material/more_horiz:", help=T("more_menu"), key="dots_ppl"):
         if not ro:
             with st.form("ppl_event", border=False):
@@ -640,8 +704,7 @@ def _person(pid: str, r: dict, sender: str, ev: dict, n_startups: int, where) ->
         if r["linkedin"]:
             acts.link_button(T("li"), r["linkedin"], type="primary")
         else:
-            acts.link_button(T("li_find"), "https://www.linkedin.com/search/results/people/?keywords="
-                             + quote(f"{r['name']} {r['company']}".strip()), type="secondary" if mail else "primary")
+            acts.link_button(T("li_find"), find_link(r), type="secondary" if mail else "primary")
         if mail:
             acts.link_button(T("mail"), f"mailto:{r['email']}?subject={quote(ev['name'])}&body={quote(msg)}",
                              type="secondary" if r["linkedin"] else "primary")
@@ -690,11 +753,21 @@ def page():
     else:
         s.ppl_pid, s.ppl_program = "", {}
     people, ev = _people(), _event()
+    if "ppl_sender" not in s:
+        s.ppl_sender = s.get("or_sender") or "Jay at Plug and Play"
+    if people and st.query_params.get("send"):
+        if programs.API["viewer"]() and programs.API["edit_on"]():
+            st.rerun()
+        with top.container(key="ppl_send_top", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+            ui.title(T("send"))
+            st.button(T("send_back"), key="ppl_send_x", type="tertiary", on_click=cb_send, args=(False,))
+        _send(people, ev, s.ppl_sender.strip() or "Jay", len(progs.get(s.ppl_pid, {}).get("startups") or []))
+        if s.pop("_pg_rerun", False):
+            st.rerun()
+        return
     ui.title(T("title"), T("cap", e=ev["name"] or T("the_event")), where=top)
     mine = progs.get(s.ppl_pid, {}).get("startups") or []
     startups = sorted(mine) or sorted({n for n in (programs.API["dir_name"]("startup", r) for r in programs.API["dir_rows"]("startup")) if n})
-    if "ppl_sender" not in s:
-        s.ppl_sender = s.get("or_sender") or "Jay at Plug and Play"
     _actions(top.container(horizontal=True, vertical_alignment="center", width="content"), people, startups, ev)
     if s.get("ppl_finding") and not programs.API["viewer"]():
         with finder:
