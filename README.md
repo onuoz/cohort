@@ -135,12 +135,14 @@ The people to contact before a program's event, one list per program, apart from
 Companies.
 
 * **Import a sheet** (Excel or CSV with a header row) or **Add a person**. People already on the list are skipped.
-* **LinkedIn search** (free): type a keyword, **Open on LinkedIn** shows the newest posts there, and the links
-  of the posts worth following up are pasted back, many at once. Names and dates are read from the links, and the
-  people are listed to tick. The app never opens or reads LinkedIn itself, because collecting from a signed-in account
-  breaks its terms and can get the account restricted.
+* **LinkedIn search** (free): type a keyword and **Open on LinkedIn** shows the newest posts there. Scroll, select all, copy,
+  and paste the page: everyone on it is listed with title, company, date and profile link, to tick. People already on the list
+  are left out. Links to posts or profiles can be pasted too, which is the way on a phone. The box (`paste/`) keeps the links
+  that an ordinary text box drops; `from_page` in people.py reads the text and leaves empty what it does not recognise.
+  The app never opens or reads LinkedIn itself, because collecting from a signed-in account breaks its terms and can get
+  the account restricted.
 * With an AI key there is also a **Search** button that looks the keyword up in public web results (paid, and it misses
-  many recent posts), and the copied text of a results page can be pasted instead of links.
+  many recent posts).
 * The date of a post is read from its link. Posts from more than nine months before the event are marked as old.
 * Each person has a message to copy, LinkedIn and email buttons and a status. Nothing is sent by the app.
   A first message names the one startup that fits best and stays within LinkedIn's 300 characters.
