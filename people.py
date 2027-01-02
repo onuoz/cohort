@@ -33,6 +33,7 @@ import ui
 from i18n import lang
 
 SEND = components.declare_component("cohort_send", path=str(Path(__file__).parent / "send"))
+PASTE = components.declare_component("cohort_paste", path=str(Path(__file__).parent / "paste"))
 
 STR = {
     "title": ("People to reach", "연락할 사람"),
@@ -61,21 +62,23 @@ STR = {
                  "open the search on LinkedIn and paste what you find below.",
                  "찾기는 웹에 공개된 결과만 보여줘서 최근 글은 빠질 때가 많아요. 최신 글은 LinkedIn에서 열어 보고 아래에 붙여넣으세요."),
     "find_free": ("1. Open the search on LinkedIn (newest posts of the last month; sign in there first).  \n"
-                  "2. On a post by someone worth meeting, press ⋯ and copy the link to the post.  \n"
-                  "3. Paste the links below, as many as you like. Names and dates are filled in from them.",
+                  "2. Scroll down as far as you want to read, then select all (⌘A) and copy (⌘C).  \n"
+                  "3. Paste it below (⌘V). Everyone on the page is listed with their title, company and link.  \n"
+                  "On a phone a whole page is hard to copy: paste links to posts instead (⋯ on a post, copy link).",
                   "1. LinkedIn에서 열기를 누르세요. 최근 한 달 글이 최신순으로 나와요. LinkedIn에 먼저 로그인하세요.  \n"
-                  "2. 만나고 싶은 사람의 글에서 ⋯를 누르고 글 링크를 복사하세요.  \n"
-                  "3. 아래에 링크를 여러 개 붙여넣으세요. 이름과 쓴 날짜가 자동으로 채워져요."),
-    "need_links": ("No links to posts or profiles were found. Copy the link from the ⋯ menu of a post.",
-                   "글이나 프로필 링크를 찾지 못했어요. 글의 ⋯ 메뉴에서 링크를 복사해 붙여넣어 주세요."),
+                  "2. 보고 싶은 만큼 아래로 내린 다음, 전체 선택(⌘A)하고 복사(⌘C)하세요.  \n"
+                  "3. 아래 칸에 붙여넣으세요(⌘V). 화면에 있던 사람이 직함, 회사, 링크와 함께 한 번에 정리돼요.  \n"
+                  "휴대폰에서는 화면 전체를 복사하기 어려워요. 글의 ⋯ 메뉴에서 링크를 복사해 붙여넣으세요."),
+    "p_links": ("{n} profiles in it", "프로필 {n}개가 들어 있어요"), "p_chars": ("{n} characters", "{n}자"),
+    "here": ("{n} already on the list were left out.", "이미 명단에 있는 {n}명은 뺐어요."),
+    "all_here": ("Everyone in this is already on the list ({n}).", "여기 있는 {n}명은 모두 이미 명단에 있어요."),
+    "need_links": ("Nobody was found in this. Copy the whole results page, or the links to posts from their ⋯ menu.",
+                   "여기에서 사람을 찾지 못했어요. 검색 결과 화면 전체나, 글의 ⋯ 메뉴에서 복사한 링크를 붙여넣어 주세요."),
     "no_author": ("{n} links do not say who wrote the post. Paste that person's profile link instead.",
                   "링크 {n}개는 누가 썼는지 알 수 없어요. 그 사람의 프로필 링크를 붙여넣어 주세요."),
-    "paste_free": ("Paste LinkedIn links", "LinkedIn 링크 붙여넣기"),
-    "paste_free_ph": ("Links to posts or profiles, one per line", "글이나 프로필 링크를 한 줄에 하나씩"),
+    "paste_free": ("Paste the page or links", "복사한 화면이나 링크 붙여넣기"),
+    "paste_free_ph": ("The results page copied as it is, or links to posts and profiles", "검색 결과 화면을 그대로 복사한 것, 또는 글이나 프로필 링크"),
     "finding": ("Searching…", "찾는 중이에요…"),
-    "paste": ("Paste what you found on LinkedIn", "LinkedIn에서 본 내용 붙여넣기"),
-    "paste_ph": ("Post or profile links, or the text of the results page copied as it is",
-                 "글이나 프로필 링크, 또는 검색 결과 화면을 그대로 복사한 글"),
     "go_paste": ("Pick out the people", "사람 뽑기"),
     "paste_none": ("Nobody was found in this.", "여기에서 사람을 찾지 못했어요."),
     "paste_long": ("This is too long to read at once. Paste about half of it.", "한 번에 읽기에는 너무 길어요. 절반쯤 나눠서 붙여넣어 주세요."),
@@ -309,6 +312,104 @@ def from_text(text: str, found: list[dict], today: date) -> list[dict]:
     return [{**{f: str(p.get(f) or "") for f in ("name", "title", "company", "says")}, "linkedin": "", "source": "",
              "posted": age_date(p.get("age"), today), "sure": True}
             for p in found if str(p.get("name") or "").strip() and " ".join(str(p["name"]).lower().split()) in flat]
+
+
+# A results page copied as it is. LinkedIn writes how far away someone is ("• 3rd+") right after the name of whoever
+# wrote a post, and of everyone in a people search, but not after people only mentioned in a text or after company
+# pages. So that mark is what makes a line a person. The layout may change any day: what is not recognised stays empty.
+_DEG = re.compile(r"(?:^|\s*[•·]\s*|\s)(?:1st|2nd|3rd\s?\+?|[123]촌(?:\s?(?:\+|이상))?)(?:\s+degree connection)?(?=\s*(?:$|[•·]))", re.I)
+_TAG = re.compile(r"\s*<(https?://[^>\s]+)>")
+_AGE = re.compile(r"^(\d+\s*(?:mo|yr|[mhdwy]|분|시간|일|주|개월|달|년))(?:\s*(?:전|ago))?\s*(?:$|[•·])", re.I)
+_NOISE = re.compile(r"^(?:[•·|\-–]|premium.*|verified.*|인증.*|프리미엄.*|view .*(?:profile|graphic link).*|.*프로필 보기|status is .*|feed post.*|follow(?:ing)?|"
+                    r"connect|message|팔로우|팔로잉|1촌 맺기|일촌 맺기|메시지|(?:he|she|they)/\S+|out of network|\(?you\)?|open to work|hiring|influencer)$", re.I)
+_MORE = re.compile(r"^(?:follow|connect|message|팔로우|1촌 맺기|일촌 맺기|메시지|like|comment|repost|send|추천|댓글|퍼가기|보내기|feed post.*|\d[\d,]*(?: (?:comments?|reposts?|reactions?).*)?|"
+                   r"…?\s*(?:more|더보기|see more)|visible to .*|.*(?:ago|전) • .*)$", re.I)
+
+
+_END = re.compile(r"^(?:like|추천|feed post.*|피드 게시물.*|reactions?|반응)$", re.I)   # where a post stops
+_FIRM = re.compile(r"^[\d.,]+[KM만천]?\s*(?:followers|팔로워|명 팔로우)|^팔로워\s*[\d.,]+", re.I)   # under a company's name, which starts its own post
+
+
+def job(headline: str) -> tuple[str, str]:
+    """('VP Product', 'Acme') for 'VP Product at Acme | Speaker'. The company only when the line says so itself."""
+    h = " ".join(str(headline or "").split())
+    m = re.match(r"(.{2,90}?)(?:,)?\s+(?:at|@)\s*(?=[^a-z\s])(.+)$", h)
+    if not m or re.search(r"[|•·]", m[1]):
+        return h[:120], ""
+    return m[1].strip(" ,"), re.split(r"\s*(?:[|•·;,…(]|\s[-–—]\s|\.\s|\s(?:and|&)\s(?=.*\b(?:at|@)\b))", m[2])[0].strip(" .")[:80]
+
+
+def from_page(text: str, today: date) -> list[dict]:
+    """Everyone in a copied results page, in its order, each once. Links come along as 'Jane Doe <https://…>'."""
+    raw = [x for x in (" ".join(y.split()) for y in str(text or "").splitlines()) if x]
+    plain, links = [], []
+    for x in raw:
+        links.append(_TAG.findall(x))
+        plain.append(_TAG.sub("", x).strip())
+    heads = []   # (line of the name, line of the mark, name)
+    for i, x in enumerate(plain):
+        m = _DEG.search(x)
+        if not m or len(x) > 160:
+            continue
+        name, at = x[:m.start()].strip(" •·"), i
+        if not name or _NOISE.match(name):
+            name = ""
+            for j in range(i - 1, max(-1, i - 6), -1):
+                if plain[j] and not _NOISE.match(plain[j]) and not _DEG.search(plain[j]):
+                    name, at = plain[j], j
+                    break
+        name = re.sub(r"\s*[,(]?\s*(?:he/him|she/her|they/them)\)?$", "", name, flags=re.I).strip(" ,")
+        if not (2 <= len(name) <= 60) or re.search(r"[:!?]|https?|\d{3}", name) or re.match(r"linkedin (?:member|회원)", name, re.I):
+            continue
+        if heads and heads[-1][2] == name and i - heads[-1][1] <= 6:   # the same mark, written again for screen readers
+            heads[-1] = (heads[-1][0], i, name)
+            continue
+        while at and plain[at - 1] == name:
+            at -= 1
+        heads.append((at, i, name))
+    out: dict = {}
+    for k, (at, i, name) in enumerate(heads):
+        end = heads[k + 1][0] if k + 1 < len(heads) else len(plain)
+        end = next((j - (1 if _FIRM.search(plain[j]) else 0) for j in range(i + 1, end) if _END.match(plain[j]) or _FIRM.search(plain[j])), end)
+        rest = [j for j in range(i + 1, end) if plain[j] and plain[j] != name and not _NOISE.match(plain[j])]
+        urls = [u for j in range(max(0, at - 1), min(end, i + 3)) for u in links[j]]
+        prof = next((u for j in range(at, i + 1) for u in links[j] if "/in/" in u), "")
+        post = next((u for u in urls + [u for j in range(i, end) for u in links[j]] if "/in/" not in u), "")
+        line = next((j for j in rest[:2] if not _AGE.match(plain[j]) and not _MORE.match(plain[j])), None)
+        now = next((plain[j].split(":", 1)[1] for j in rest[:6] if re.match(r"(?:current|현재)\s*:", plain[j], re.I)), "")
+        age = next((_AGE.match(plain[j])[1] for j in rest[:4] if _AGE.match(plain[j])), "")
+        title, firm = job(plain[line]) if line is not None else ("", "")
+        if now and job(now)[1] and not firm:
+            title, firm = job(now)
+        body = [plain[j] for j in rest if j != line and not _AGE.match(plain[j]) and not _MORE.match(plain[j])]
+        r = {"name": name, "title": title, "company": firm, "linkedin": f"https://www.linkedin.com/in/{quote(_handle(prof))}" if prof else "",
+             "source": post, "posted": post_date(post) or age_date(age, today), "says": " ".join(body)[:300] if age else "", "sure": True}
+        out.setdefault(_profile(r) or (name.lower(), company.name_key(firm)), r)
+    return list(out.values())
+
+
+def from_names(text: str) -> list[dict]:
+    """People behind the links of a page in a layout we do not know: their name and profile only, not ticked."""
+    rows: dict = {}
+    for x in str(text or "").splitlines():
+        for m in re.finditer(r"([^<>]*)<(https?://[^>\s]+/in/[^>\s]+)>", x):
+            r, name = from_link(m[2]), " ".join(m[1].split()).strip(" •·,")
+            if r and 2 <= len(name) <= 60 and not _NOISE.match(name):
+                rows.setdefault(_profile(r), {**r, "name": name, "sure": False})
+    return list(rows.values())
+
+
+def fresh(rows: list[dict], people: dict) -> tuple[list[dict], int]:
+    """(those not on the list yet, how many are). Somebody with a listed name whose company we cannot compare is
+    shown but not ticked."""
+    new, here = [], 0
+    for r in rows:
+        if any(same({**r, "company": r.get("company") or ""}, x) for x in people.values() if x["company"] or _profile(x)):
+            here += 1
+            continue
+        twin = any(r["name"].lower() == x["name"].lower() for x in people.values())
+        new.append({**r, "sure": r["sure"] and not twin})
+    return new, here
 
 
 def event_of(program: dict) -> dict:
@@ -619,8 +720,12 @@ def _show_found(rows: list[dict], none: str) -> None:
 
 def cb_paste():
     ss().ppl_finding = True   # a message above the box must not fold it up
-    text = str(ss().get("ppl_paste") or "")
-    rows = from_links(text)
+    s, val = ss(), ss().get("ppl_paste") or {}
+    text = str(val.get("text") or "") if isinstance(val, dict) else ""
+    if not text or val.get("id") == (s.get("ppl_read") or {}).get("read"):
+        return
+    s.ppl_read = {"read": val.get("id"), "ok": False}
+    rows = from_page(text, date.today()) or from_names(text) or from_links(text)
     if not rows and text.strip():
         if not ai.available():
             n = len(_LINK.findall(text))
@@ -635,12 +740,15 @@ def cb_paste():
         except Exception as e:  # noqa: BLE001  (key, network or quota)
             ss().pg_flash = ("error", T("find_err", x=str(e)[:200]))
             return
-    _show_found(rows, "paste_none")
+    new, here = fresh(rows, _people())
+    _show_found(new, "paste_none")
     if rows:
-        ss().ppl_paste = ""
-        lost = sum(1 for u in _LINK.findall(text) if not from_link(u))
-        if lost:
-            ss().pg_flash = ("info", T("no_author", n=lost))
+        s.ppl_read["ok"] = True
+        lost = sum(1 for u in _LINK.findall(text) if not from_link(u)) if "<http" not in text else 0
+        if here:
+            s.pg_flash = ("info", T("here" if new else "all_here", n=here))
+        elif lost:
+            s.pg_flash = ("info", T("no_author", n=lost))
 
 
 def cb_find():
@@ -745,9 +853,9 @@ def _finder(ev: dict) -> None:
                         disabled=not kw)
         if on:
             st.caption(T("find_cap"))
-        st.text_area(T("paste" if on else "paste_free"), key="ppl_paste", placeholder=T("paste_ph" if on else "paste_free_ph"),
-                     height=110)
-        st.button(T("go_paste"), key="ppl_go_paste", on_click=cb_paste)
+        words = {"label": T("paste_free"), "ph": T("paste_free_ph"), "go": T("go_paste"), "links": STR["p_links"][lang() == "ko"],
+                 "chars": STR["p_chars"][lang() == "ko"], "wait": T("finding")}
+        PASTE(data={"words": words, "lang": lang(), **(s.get("ppl_read") or {})}, key="ppl_paste", default=None, on_change=cb_paste)
         found = s.get("ppl_found")
         if not found or found["pid"] != s.get("ppl_pid"):
             return
